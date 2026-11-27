@@ -17,7 +17,15 @@ from datetime import datetime
 from sqlalchemy import bindparam, delete, insert, select, update
 from sqlalchemy.orm import Session
 
-from ausschreibungen.importer.gruppen import Angaben, _eindeutig, gruppenschluessel, normalisieren, verfahrensschluessel
+from ausschreibungen.importer.gruppen import (
+    Angaben,
+    _eindeutig,
+    gruppenschluessel,
+    kennwoerter,
+    normalisieren,
+    titel_kennzeichnend,
+    verfahrensschluessel,
+)
 from ausschreibungen.model.tabellen import (
     BekanntmachungsgruppeZeile,
     BekanntmachungZeile,
@@ -84,6 +92,23 @@ def _mehrdeutig(sitzung: Session, gruppe_id: int, zeile: BekanntmachungZeile, an
     return False
 
 
+PRUEF_ARTEN = frozenset({"titel_frist_lose"})
+
+
+def vertraeglich(a: Angaben, b_name: str | None) -> bool:
+    """Titel + Frist ohne Auftraggeber verbinden nur bei gemeinsamem kennzeichnenden Wort im Namen oder
+    kennzeichnendem Titel (``gruppen.titel_kennzeichnend``)."""
+    return titel_kennzeichnend(a.titel) or bool(kennwoerter(a.auftraggeber_name) & kennwoerter(b_name))
+
+
+def _vertraeglich_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben) -> bool:
+    if titel_kennzeichnend(angaben.titel):
+        return True
+    return any(vertraeglich(angaben, name) for name in sitzung.scalars(
+        select(BekanntmachungZeile.auftraggeber_name).where(BekanntmachungZeile.gruppe_id == gruppe_id).distinct()
+    ))
+
+
 def mehrdeutige_referenzen(zeilen: list) -> set[str]:
     """Neuaufbau: Referenzschlüssel, unter denen eine Plattform mehrere Bekanntmachungen mit verschiedenen
     Titeln führt (siehe ``_mehrdeutig``)."""
@@ -113,9 +138,16 @@ def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: 
         vorhanden = dict(sitzung.execute(select(art.schluessel.schluessel, fk).where(art.schluessel.schluessel.in_(werte))).all())
         if art is GRUPPE:
             mehrdeutig = {w for a, w in schluessel if a in REFERENZ_ARTEN and w in vorhanden and _mehrdeutig(sitzung, vorhanden[w], zeile, angaben)}
+            mehrdeutig |= {w for a, w in schluessel if a in PRUEF_ARTEN and w in vorhanden and not _vertraeglich_mit_gruppe(sitzung, vorhanden[w], angaben)}
             schluessel = [(a, w) for a, w in schluessel if w not in mehrdeutig]
             vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
         kandidaten |= set(vorhanden.values())
+    if art is VERFAHREN and zeile.gruppe_id is not None:
+        # Dubletten gehören zum selben Verfahren
+        andere_verfahren = select(spalte).where(BekanntmachungZeile.gruppe_id == zeile.gruppe_id, spalte.is_not(None))
+        if zeile.id is not None:
+            andere_verfahren = andere_verfahren.where(BekanntmachungZeile.id != zeile.id)
+        kandidaten |= set(sitzung.scalars(andere_verfahren))
     if not kandidaten and not schluessel:
         setattr(zeile, art.spalte, None)
         return False
@@ -187,22 +219,48 @@ class Neuaufbau:
         return z
 
 
-def _aufbauen(art: _Art, zeilen: list, ohne: frozenset[str] | set[str] = frozenset()) -> tuple[dict[int, int], dict[int, list[tuple[str, str]]]]:
+def _aufbauen(
+    art: _Art, zeilen: list, ohne: frozenset[str] | set[str] = frozenset(), gruppe_von: dict[int, int] | None = None
+) -> tuple[dict[int, int], dict[int, list[tuple[str, str]]]]:
     """Union-Find über Zeilen-IDs; liefert Zeile → Wurzel und Wurzel → Schlüssel. ``ohne``: Schlüssel, die
-    nicht verbinden (mehrdeutige Referenzen)."""
+    nicht verbinden (mehrdeutige Referenzen). Schlüssel aus ``PRUEF_ARTEN`` verbinden nur verträgliche
+    Auftraggeber (``vertraeglich``); unverträgliche bilden eigene Haufen, der Schlüssel bleibt beim ersten.
+    ``gruppe_von`` (Verfahren): Zeilen derselben Dubletten-Gruppe gehören zum selben Verfahren."""
     uf = _UnionFind()
     erste: dict[str, int] = {}
+    haufen: dict[str, list[tuple[int, set[str]]]] = {}  # PRUEF-Schlüssel → [(erste Zeile, Kennwörter)]
     je_bekanntmachung: dict[tuple[str, str], int] = {}
+    erste_der_gruppe: dict[int, int] = {}
     schluessel_von: dict[int, list[tuple[str, str]]] = {}
+    mit_gruppe: set[int] = set()
     for z in zeilen:
-        schluessel = [(a, w) for a, w in art.regeln(z.angaben) if w not in ohne]
-        schluessel_von[z.id] = schluessel
+        schluessel = []
         uf.vereinen(je_bekanntmachung.setdefault((z.quelle, z.quell_id), z.id), z.id)  # Versionen bleiben zusammen
-        for _, wert in schluessel:
-            uf.vereinen(erste.setdefault(wert, z.id), z.id)
+        for a, wert in art.regeln(z.angaben):
+            if wert in ohne:
+                continue
+            if a not in PRUEF_ARTEN:
+                schluessel.append((a, wert))
+                uf.vereinen(erste.setdefault(wert, z.id), z.id)
+                continue
+            liste = haufen.setdefault(wert, [])
+            woerter = set(kennwoerter(z.angaben.auftraggeber_name))
+            treffer = 0 if liste and titel_kennzeichnend(z.angaben.titel) else next((i for i, (_, w) in enumerate(liste) if w & woerter), None)
+            if treffer is None:
+                liste.append((z.id, woerter))
+                treffer = len(liste) - 1
+            else:
+                uf.vereinen(liste[treffer][0], z.id)
+                liste[treffer][1].update(woerter)
+            if treffer == 0:
+                schluessel.append((a, wert))
+        if gruppe_von is not None and z.id in gruppe_von:
+            uf.vereinen(erste_der_gruppe.setdefault(gruppe_von[z.id], z.id), z.id)
+            mit_gruppe.add(z.id)
+        schluessel_von[z.id] = schluessel
     # Ohne jeden Schlüssel (auch in keiner anderen Version) gibt es keinen Verbund
     wurzeln = {i: uf.finden(i) for i in schluessel_von}
-    mit_schluessel = {wurzeln[i] for i, s in schluessel_von.items() if s}
+    mit_schluessel = {wurzeln[i] for i, s in schluessel_von.items() if s or i in mit_gruppe}
     wurzel_von = {i: w for i, w in wurzeln.items() if w in mit_schluessel}
     je_wurzel: dict[int, list[tuple[str, str]]] = defaultdict(list)
     for i, w in wurzel_von.items():
@@ -238,13 +296,16 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
     quelle_von = {z.id: z.quelle for z in zeilen}
     stufe_von = {z.id: z.art for z in zeilen}
     sitzung.execute(update(B).values(gruppe_id=None, verfahren_id=None))
+    gruppe_von: dict[int, int] = {}
     for art in (GRUPPE, VERFAHREN):
         sitzung.execute(delete(art.schluessel))
         sitzung.execute(delete(art.verbund))
         ohne = mehrdeutige_referenzen(zeilen) if art is GRUPPE else frozenset()
         if art is GRUPPE:
             ergebnis.mehrdeutig = len(ohne)
-        wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne)
+        wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne, None if art is GRUPPE else gruppe_von)
+        if art is GRUPPE:
+            gruppe_von = dict(wurzel_von)
         neue_id: dict[int, int] = {}
         wurzeln = sorted(je_wurzel)
         for start in range(0, len(wurzeln), stapel):
@@ -252,11 +313,11 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             objekte = []
             for wurzel in teil:
                 je_wurzel[wurzel] = _eindeutig(je_wurzel[wurzel])
-                erster_art, erster = je_wurzel[wurzel][0]
-                objekte.append(
-                    BekanntmachungsgruppeZeile(schluessel=erster, schluessel_art=erster_art, erstellt_am=jetzt)
-                    if art is GRUPPE else VerfahrenZeile(erstellt_am=jetzt)
-                )
+                if art is GRUPPE:
+                    erster_art, erster = je_wurzel[wurzel][0]
+                    objekte.append(BekanntmachungsgruppeZeile(schluessel=erster, schluessel_art=erster_art, erstellt_am=jetzt))
+                else:  # ein Verfahren kann allein über seine Dubletten-Gruppe entstehen
+                    objekte.append(VerfahrenZeile(erstellt_am=jetzt))
             sitzung.add_all(objekte)
             sitzung.flush()
             neue_id.update((w, o.id) for w, o in zip(teil, objekte))

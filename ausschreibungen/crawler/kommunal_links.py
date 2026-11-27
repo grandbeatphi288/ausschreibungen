@@ -2671,6 +2671,68 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         "/Politik-Verwaltung/Verwaltung/Ausschreibungen-und-Vergaben/Auftragsvergaben/", art=_V, titel_vorspann=r"(?:\d{4}-\d{2}-\d{2})?[\s_]*"),)),  # „2026-06-05_Brückenpruefungen“
 ))
 
+# --- Welle 29 (27.11.2026): Dateilisten kleiner Kommunen mit dem Gegenstand im Linktext (Recherche „Bauweg C1“) ---------
+# Zurückgestellt: Arzfeld (Dateinamen „…_vergabebekanntmachung.pdf“ – in RLP auch für Ausschreibungen üblich, Art
+# unklar), Horst-Herzhorn und Neudenau (Linktext ohne Gegenstand bzw. Dateiname des Formulars), Freilassing und Morbach
+# (Bekanntmachungen aller Art gemischt), Eschershausen-Stadtoldendorf (Einträge 2025), Vlotho (Umleitung), Barsbüttel
+# und Gnarrenburg (ohne Dateilinks im Abruf), Geestequelle, Löcknitz-Penkun, Gnoien (eigene CMS, nächstes Paket), VG
+# Selters (Tabelle: Maßnahme nur in der ersten Zeile einer Gruppe, daneben das Ablaufdatum der Information) und Amt Bad
+# Bramstedt-Land (Textblock je Auftrag mit Verfahren und Maßnahme über dem Link – Fall für kommunal-textbloecke).
+_IO_PDF = r"[^/]+\.pdf$"
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    # VG Eisenberg (Pfalz) „Bekanntmachung vergebener Aufträge“: „Information Zuschlagserteilung - Gegenstand“
+    Stelle("vg-eisenberg.de", "Verbandsgemeinde Eisenberg (Pfalz)", "RP", (Liste(
+        "/rathaus/ausschreibungen/vergebene-auftraege/", r"^/rathaus/ausschreibungen/vergebene-auftraege/" + _IO_PDF, _V,
+        titel_vorspann=r"Information Zuschlagserteilung\s*[-–]\s*", titel_nachspann=r"\s*\.pdf\b.*$"),)),
+    # Handewitt „Auftragsvergaben – Veröffentlichung“: Dateiname „(Vorlage) UVgO u. VOB Veröffentlichung Gegenstand.pdf“
+    Stelle("gemeinde-handewitt.de", "Gemeinde Handewitt", "SH", (Liste(
+        "/de/wirtschaft-bauen-umwelt/bauen-und-wohnen/wohnbebauung/auftragsvergaben-veroeffentlichung/",
+        r"^/de/wirtschaft-bauen-umwelt/bauen-und-wohnen/wohnbebauung/auftragsvergaben-veroeffentlichung/" + _IO_PDF, _V,
+        titel_vorspann=r"(?:Vorlage\s+)?UVgO u\. VOB Veröffentlichung\s*", titel_nachspann=r"\s*\.pdf\b.*$"),)),
+    Stelle("otterbach-otterberg.de", "Verbandsgemeinde Otterbach-Otterberg", "RP", (Liste(
+        "/service/ausschreibungen/vergebene-auftraege/", r"^/service/ausschreibungen/vergebene-auftraege/" + _IO_PDF, _V,
+        titel_nachspann=r"\s*\.pdf\b.*$"),)),
+    # VG Monsheim: je Vergabe ein Unterordner (zv-06-2026/…)
+    Stelle("vg-monsheim.de", "Verbandsgemeinde Monsheim", "RP", (Liste(
+        "/buergerservice-verwaltung/aktuelles/zentrale-vergabestelle/vergebene-auftraege/",
+        r"^/buergerservice-verwaltung/aktuelles/zentrale-vergabestelle/vergebene-auftraege/(?:[^/]+/)?" + _IO_PDF, _V,
+        titel_nachspann=r"\s*\.pdf\b.*$"),)),
+    # Stadland: Ausschreibungen (…-oeffentliche-ausschreibung.pdf) und Informationen über Zuschlagserteilungen in einer Liste
+    Stelle("stadland.de", "Gemeinde Stadland", "NI", (Liste(
+        "/gemeinde-rathaus/aktuelles/ausschreibungen/", r"^/gemeinde-rathaus/aktuelles/ausschreibungen/" + _IO_PDF,
+        art_muster=((r"zuschlagserteilung", _V), (r"ausschreibung", _A)), titel_nachspann=r"\s*\.pdf\b.*$"),)),
+))
+VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
+    # Amt Klützer Winkel: „Gemeinde …: Gegenstand“; Art aus dem Dateinamen (341 = Vergabebekanntmachung, 113 = Vorankündigung)
+    Stelle("kluetzer-winkel.de", "Amt Klützer Winkel", "MV", (_vp("/seite/304915/vergaben.html",
+        art_muster=((r"341|Vergabebekanntmachung|Beauftragung|Zuschlag", _V), (r"113|beabsichtigte|Vorankuendigung", _P), (r"Bekanntmachung", _A)),
+        auftraggeber_titel=r"^((?:Gemeinde|Stadt)\s[^:]+):"),)),
+    # Insel Poel: Ausschreibungen (121_Bekanntmachung_E…) und Vergaben (341, „Information über eine Beauftragung“) gemischt
+    Stelle("ostseebad-insel-poel.de", "Gemeinde Ostseebad Insel Poel", "MV", (_vp("/seite/756925/ausschreibungen-vergaben.html",
+        art_muster=((r"341|Beauftragung|Zuschlag", _V), (r"beabsichtigt", _P), (r"Bekanntmachung", _A))),)),
+    # Kalbe (Milde) „Ausschreibungen“: Bekanntmachungen öffentlicher Ausschreibungen und Vergaben gemischt
+    Stelle("stadt-kalbe-milde.de", "Stadt Kalbe (Milde)", "ST", (_vp("/seite/618539/ausschreibungen.html",
+        art_muster=((r"341|Beauftragung|Zuschlag|vergeben", _V), (r"beabsichtigt", _P), (r"Ausschreibung|Bekanntm", _A))),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    # VG Kastellaun: Ordner „Erfolge_Ausschreibungen“ = Bekanntmachungen der Zuschlagserteilung. Die Dateien antworten
+    # unserem User-Agent mit HTTP 403 (Abruf 27.11.2026), die Listenseite ist frei – Sperre, nur Listenangaben (docs/sperren.md)
+    Stelle("kastellaun.de", "Verbandsgemeinde Kastellaun", "RP", (Liste(
+        "/rathaus/verwaltung/oeffentliche-ausschreibungen/",
+        r"^/fileadmin/user_upload/downloads/2019/Rathaus/Öffentl\. Ausschreibung/Erfolge_Ausschreibungen/[^/]+\.pdf$", _V,
+        gesperrt=r"^/fileadmin/"),)),
+    # Bad Friedrichshall „Vergebene Aufträge“: Maßnahme als Überschrift, Linktext „Hier finden Sie die Informationen“
+    Stelle("friedrichshall.de", "Stadt Bad Friedrichshall", "BW", (Liste(
+        "/de/unser-bfh/ausschreibungen/vergebene-auftraege", r"^/fileadmin/Dateien/Ausschreibungen/Vergabe_Informationen/[^/]+\.pdf$", _V,
+        kontext="ueberschrift", titel_nachspann=r"\s*[–-]?\s*Hier finden Sie die Informationen\s*$"),)),
+))
+WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
+    # Schmalkalden: nur der Abschnitt „Abgeschlossene Ausschreibungen“ („Bekanntmachung vergebener Auftrag-Winterdienst“)
+    Stelle("schmalkalden.de", "Stadt Schmalkalden", "TH", (Liste(
+        "/ausschreibungen-2/", _WP_PDF, _V, bereich=(r"Abgeschlossene Ausschreibungen", r"</main>|<footer"),
+        titel_vorspann=r"Bekanntmachung vergebener Auftr(?:ag|äge)\s*[-–]?\s*", bindestrich=True),)),
+))
+
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
 
 FAMILIEN: dict[str, Familie] = {f.kennung: f for f in (IES, IONAS, CONTENTXXL, WORDPRESS, CONTAO, TYPO3, PIXELPIONIERE, VOGELSBERG, ZWECKVERBAENDE,

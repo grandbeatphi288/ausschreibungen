@@ -22,6 +22,13 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   Auftraggebers – fängt abweichende Schreibweisen („Stadt Kassel“ / „Stadt Kassel Umwelt- und
   Gartenamt“) ab
 * ``titel_frist``: normalisierter Titel + Angebotsfrist (UTC, minutengenau) + Auftraggeber
+* ``titel_frist_lose``: Titel + Frist *ohne* Auftraggeber. Verbindet nur, wenn die Auftraggeber-Namen
+  ein kennzeichnendes Wort teilen (``kennwoerter``: „Stadt Leonberg“ / „Stadt Leonberg Abteilung
+  Bauverwaltung“) oder der Titel selbst kennzeichnend ist (``titel_kennzeichnend``: Vergabestelle
+  „ZV KD Oberland“ und Bedarfsträger „Gemeinde Kreuth“ mit „Beschaffung eines Hilfeleistungs-
+  Löschgruppenfahrzeugs …“). Gemessen an den 807 Fällen, die nach dem ersten Umbau noch getrennt
+  waren (27.11.2026): 792 verbunden; „Trockenbauarbeiten“ der TU Darmstadt und des Bezirksamts
+  Hamburg-Mitte mit zufällig gleicher Frist bleiben getrennt. Prüfung in ``verbund.py``.
 
 Verfahrensschlüssel (ohne Stufe): dieselben drei, dazu
 
@@ -142,7 +149,43 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     if a.angebotsfrist and titel and auftraggeber:
         frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
         schluessel.append(("titel_frist", _kuerzen(f"tf:{praefix}{titel}|{frist}|{auftraggeber}")))
+    if a.angebotsfrist and titel and praefix:
+        # nur mit Prüfung der Auftraggeber (verbund._vertraeglich); Verfahren folgen den Gruppen
+        frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        schluessel.append(("titel_frist_lose", _kuerzen(f"tl:{praefix}{titel}|{frist}")))
     return schluessel
+
+
+# Wörter, die einen Auftraggeber nicht kennzeichnen (normalisiert); Vergleich über die ersten 6 Zeichen
+ALLGEMEINE_WOERTER = frozenset("""
+der die das des dem den und fuer fur von vom zu zum zur im in am an auf bei mit aus ueber unter
+stadt staedte gemeinde gemeinden markt landkreis kreis kreises amt aemter verwaltung verwaltungen stadtverwaltung
+gemeindeverwaltung landratsamt kreisverwaltung landeshauptstadt hansestadt kreisstadt grosse kreisangehoerige
+verbandsgemeinde samtgemeinde magistrat buergermeister buergermeisterin oberbuergermeister oberbuergermeisterin
+zentrale zentraler zentrales vergabestelle vergabestellen vergabe vergaben vergabeverfahrensstelle submissionsstelle
+submission beschaffung beschaffungsstelle beschaffungsamt einkauf zentraleinkauf abteilung abt fachbereich fb fachdienst
+referat sachgebiet sg bereich dezernat dienststelle geschaeftsbereich gb buero haupt hauptamt
+gmbh mbh ag aor kg ev eg kdoer adoer co gbr se anstalt oeffentlichen rechts koerperschaft eigenbetrieb betrieb betriebe
+land freistaat bund bundes bundesrepublik deutschland
+baden wuerttemberg bayern berlin brandenburg bremen hamburg hessen mecklenburg vorpommern niedersachsen nordrhein
+westfalen rheinland pfalz saarland sachsen anhalt schleswig holstein thueringen
+vertreten durch vertr hier sowie bzw st
+""".split())
+TITEL_KENNZEICHNEND_ZEICHEN = 25
+TITEL_KENNZEICHNEND_WOERTER = 4
+
+
+def kennwoerter(name: str | None) -> frozenset[str]:
+    """Kennzeichnende Wörter eines Auftraggeber-Namens (ohne Stadt, Gemeinde, Vergabestelle, Länder …),
+    gekürzt auf 6 Zeichen („Vermögens-“/„Vermögen“)."""
+    return frozenset(w[:6] for w in normalisieren(name).split() if w not in ALLGEMEINE_WOERTER and len(w) >= 3 and not w.isdigit())
+
+
+def titel_kennzeichnend(titel: str | None) -> bool:
+    """Lang genug, dass gleicher Titel und minutengenau gleiche Frist dieselbe Ausschreibung bedeuten, auch wenn
+    eine Plattform die Vergabestelle und die andere den Bedarfsträger nennt."""
+    t = normalisieren(titel)
+    return len(t) >= TITEL_KENNZEICHNEND_ZEICHEN and len(t.split()) >= TITEL_KENNZEICHNEND_WOERTER
 
 
 def _angaben(obj) -> Angaben:
