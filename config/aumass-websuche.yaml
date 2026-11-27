@@ -1,0 +1,25 @@
+# aumass-websuche: öffentliche Suche www.aumass.de/ausschreibungen, Welle 19 (21.11.2026, crawler/aumass_websuche.py). Die
+# Seite lädt ihre Treffer von POST plattform.aumass.de/Tender/WebSearch (fester Schlüssel aus dem Seitenskript, höchstens
+# 500 Treffer je Abfrage); der Adapter fragt je Gewerk (88), bei vollen 500 je Leistungsbereich und CPV-Abteilung, und
+# prüft die Vereinigung gegen die Abfrage ohne Filter. Dieselbe Datenbank und derselbe Host wie plattform-aumass: Spiegel,
+# Bekanntes nur als Fundstelle. Seit 22.11.2026 ist plattform-aumass pausiert (Nutzerentscheidung): die Websuche läuft
+# allein in eigener Kette; wird plattform-aumass wieder aktiv, läuft sie wieder in dessen Kette danach. Der Host sperrte unsere IP vom 13. bis 20.11. nach 30–53
+# Abrufen: 30 s Abstand, der erste Fehler beendet den Lauf, keine Umgehung. EU-weite Verfahren (-EU) übergangen.
+# robots.txt „Disallow: /“: Testphasen-Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), Daten nur im Heimnetz.
+kennung: aumass-websuche
+name: aumass – öffentliche Suche www.aumass.de
+basis_url: https://www.aumass.de/ausschreibungen
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: aumass
+rate_limit_sekunden: 30.0
+prioritaet: 2
+welle: 19
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: verbot
+befund_datum: 2026-11-21
+befund_quelle: https://www.aumass.de/kontakt/agb-bieter
+freigabe: testphase
+spiegel_von: plattform-aumass

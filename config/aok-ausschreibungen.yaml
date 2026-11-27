@@ -1,0 +1,24 @@
+# aok-ausschreibungen: Liste „Ausschreibungen und Aufträge der AOK Krankenkassen“ im Fachportal für Arbeitgeber (Welle 23,
+# 24.11.2026, crawler/aok_ausschreibungen.py). Fundort: Nachlese der Unternehmen, Klasse D (Kommunal-Scan 24.11.2026).
+# Befund 24.11.2026: 386 Veröffentlichungen in einer Tabelle (2019 bis heute), jede mit Verweis auf DTVP; 96 davon lagen schon
+# bei dtvp. Spiegel von dtvp: Bekanntes nur als Fundstelle, das Übrige aus dem DTVP-Projektraum unter dieser Kennung. Keine eigene
+# Kette, weil die Projektraum-Abrufe an www.dtvp.de gehen (läuft in der Kette von dtvp nach dtvp).
+# robots.txt (geprüft 24.11.2026): Pfad /fk/tools/weitere-inhalte/ausschreibungen/ nicht gesperrt (gesperrt sind u. a. /fk/typo3/,
+# Suche und Expertenforum). Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: aok-ausschreibungen
+name: AOK – Ausschreibungen und Aufträge der AOK Krankenkassen
+basis_url: https://www.aok.de/fk/tools/weitere-inhalte/ausschreibungen/
+land: DE
+region: bundesweit
+zugangsart: html
+produktfamilie: Website (keine Plattform)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 23
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-24
+befund_quelle: https://www.aok.de/robots.txt
+freigabe: testphase
+spiegel_von: dtvp

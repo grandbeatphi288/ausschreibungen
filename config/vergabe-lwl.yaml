@@ -1,0 +1,20 @@
+# vergabe-lwl: Vergabeplattform der Zentralen Einkaufskoordination des Landschaftsverbands Westfalen-Lippe
+# (AI NetServer unter www.lwl.org/NetServer), Erkundung 14.11.2026: 16 Ausschreibungen, 2 vergebene Aufträge,
+# 1 Vorinformation. robots.txt sperrt /NetServer nicht.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-lwl
+name: LWL – Zentrale Einkaufskoordination (Vergabeplattform)
+basis_url: https://www.lwl.org/NetServer/
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-14
+befund_quelle: https://www.lwl.org/robots.txt
+freigabe: testphase

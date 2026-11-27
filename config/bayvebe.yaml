@@ -1,0 +1,19 @@
+# BayVeBe – Bayerische Vergabebekanntmachungsplattform, Healy-Hudson-Familie (Welle 2, Adapter seit 11.11.2026).
+# Keine robots.txt (404, 7.11. und 11.11.2026), Nutzungsbedingungen ohne Abruf-Klausel (7.11.2026).
+# JSON-Listen V/I/Z und Modal wie deutsche-evergabe, eigene Endpunkte *_Bayern.
+kennung: bayvebe
+name: BayVeBe – Bayerische Vergabebekanntmachungsplattform
+basis_url: https://bayvebe.bayern.de/
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 2.0
+prioritaet: 2
+welle: 2
+status: aktiv
+befund_nutzung: frei
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://www.bayvebe.bayern.de/content/BAYERN/Nutzungsbedingungen_BayVeBe.pdf
+freigabe: frei

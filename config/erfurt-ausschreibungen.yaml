@@ -1,0 +1,19 @@
+# erfurt-ausschreibungen: Landeshauptstadt Erfurt – Ausschreibungen, Welle 14 (17.11.2026, crawler/kommunal_links.py): Bau-, Dienst- und Lieferleistungen, freiberufliche Leistungen und Interessenbekundungen als Rubriken mit Detailseiten (Detail verweist auf evergabe-online); seit 24.11.2026 auch „Zuschlag“ (vergebene Aufträge als Tabellenzeilen ohne Links, Liste.zeilen).
+# Fundort: Beschafferprofil im Datenservice. robots.txt (geprüft 17.11.2026): erlaubt (gesperrt nur /panorama/). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: erfurt-ausschreibungen
+name: Landeshauptstadt Erfurt – Ausschreibungen
+basis_url: https://www.erfurt.de/ef/de/leben/beruf/ausschreibungen/index.html
+land: DE
+region: Thüringen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.erfurt.de/robots.txt
+freigabe: testphase

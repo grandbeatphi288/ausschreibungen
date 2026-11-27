@@ -1,0 +1,21 @@
+# stadtwerke-jena: Ausschreibungen der Stadtwerke Jena Gruppe (Vergabestelle; Jenaer Bäder, Jenaer Nahverkehr, Stadtwerke
+# Energie), Welle 11 (17.11.2026, crawler/stadtwerke_jena.py): eine Seite mit Bootstrap-Akkordeon, je Vergabe Vergabenummer
+# und Gegenstand im Kopf, Submission, Links auf Bekanntmachung (PDF), TED bzw. Bekanntmachungsservice; 8 Vergaben.
+# Fundort: 7 Vergabeunterlagen-Links im Datenservice in 90 Tagen. robots.txt: HTTP 401 (keine lesbare robots.txt).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: stadtwerke-jena
+name: Stadtwerke Jena – Ausschreibungen
+basis_url: https://www.stadtwerke-jena.de/ueber-uns/einkauf-und-ausschreibung/ausschreibungen.html
+land: DE
+region: Thüringen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: unbekannt
+befund_datum: 2026-11-17
+befund_quelle: https://www.stadtwerke-jena.de/robots.txt
+freigabe: testphase

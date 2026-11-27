@@ -1,0 +1,1118 @@
+"""Vergabeseiten von Kommunen als Textblöcke, Welle 17 (20.11.2026): ``kommunal-textbloecke``.
+
+Befund der Wellen 15 und 16: Ein Teil der Klasse-A-Kommunen ohne Treffer in der Datenbank veröffentlicht Vergaben und
+Ausschreibungen nicht als Links (Detailseite, PDF), sondern als Text auf der Vergabeseite selbst – je Eintrag ein
+Akkordeon-Kasten, ein Absatz mit Überschrift oder eine Folge beschrifteter Absätze („Auftragsgegenstand: …“, „Tag der
+Veröffentlichung: …“, „Name des beauftragten Unternehmens: …“). Das Gerüst ``kommunal_links`` findet dort nichts.
+
+Je Stelle und Vergabeseite beschreibt eine ``Liste``, wo ein Eintrag beginnt (``kopf``: Regex auf das HTML, z. B.
+``<h3 class="accordion-headline"``); ein Eintrag reicht bis zum nächsten Kopf bzw. zum Ende des Bereichs. Aus dem Block
+(byte-genau) entstehen Textzeilen (Absätze, Zeilenumbrüche, Tabellenzeilen „Beschriftung: Wert“), aus denen die Felder
+über ihre Beschriftungen gelesen werden. Titel: Wert der Beschriftungen in ``Liste.titel`` oder die Kopfzeile. Art: fest
+(``Liste.art``), nach der Rubrik-Überschrift über dem Eintrag (``Liste.rubrik``/``art_muster``) oder aus dem Text (ex post
+bei beauftragtem Unternehmen bzw. Zuschlag, ex ante bei beabsichtigter Ausschreibung).
+
+Quell-ID ``<host><Pfad der Vergabeseite>#<JJJJ-MM-TT>-<Titel als Kennwort>`` (ohne Datum, wenn der Eintrag keines nennt;
+gleicht er einem anderen Eintrag derselben Seite, mit „-2“ usw.). Ändert eine Kommune den Text eines Eintrags, entsteht eine
+neue Version derselben Quell-ID; ändert sie Titel oder Datum, eine neue Quell-ID.
+
+Rohdatei ist ein ZIP: ``seite.url`` (Vergabeseite), ``schluessel.txt`` (Quell-ID), ``block.html`` (der Eintrag byte-genau
+aus der Seite) und, wo die Liste Rubriken hat, ``rubrik.html`` (die Rubrik-Überschrift byte-genau). PDFs, auf die der
+Block verweist (Winnweiler „Hier zum Download“), sind Begleitdateien.
+
+Welle 18, Rest (23.11.2026): Vergaben als Tabelle, eine Zeile je Auftrag (``Liste.tabelle``). Der Eintrag ist die
+Tabellenzeile, ihre Zellen tragen die Spaltenköpfe der ersten Zeile als Beschriftung („Auftragsgegenstand: …“); die
+Kopfzeile kommt byte-genau als ``kopf.html`` in die Rohdatei. Die Spaltenköpfe zählen für die Art wie eine Rubrik (Belm:
+„Ausführungszeitpunkt“ = ex ante). Seiten, die nur mit ihrer Abfrage Inhalt liefern (iKISS Kappeln), tragen sie im Pfad
+der Liste und in der Quell-ID.
+"""
+
+from __future__ import annotations
+
+import html as html_modul
+import io
+import re
+import zipfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import date, datetime
+from urllib.parse import unquote, urljoin, urlsplit
+
+from ausschreibungen.crawler import begleit
+from ausschreibungen.crawler import html_hilfen as h
+from ausschreibungen.crawler import kommunal_ceasy as kc
+from ausschreibungen.crawler import kommunal_dvv as kd
+from ausschreibungen.crawler import kommunal_weblication as wb
+from ausschreibungen.crawler.basis import Modus
+from ausschreibungen.model.schema import Bekanntmachung
+
+KENNUNG = "kommunal-textbloecke"
+ZIP_ZEIT = (2026, 1, 1, 0, 0, 0)
+_A, _V, _P = "auftragsbekanntmachung", "vergabebekanntmachung", "vorinformation"
+
+# Beschriftungen (Regex ohne Doppelpunkt; davor optional „a)“ bzw. „I.“)
+AUFTRAGGEBER = (r"(?:Name und Anschrift des |Name des )?(?:[Öö]ffentliche[rn]? )?Auftraggeber[s]?(?:\s*\(Vergabestelle\))?",)
+DATUM = (r"Ver[öo]ffentlicht\s+(?:am|ab)", r"Tag der Ver[öo]ffentlichung", r"Datum")
+NUMMER = (r"Vergabenummer", r"Vergabe-?\s*Nr\.?")
+VERFAHREN_LABEL = r"(?:Gewähltes |gewähltes )?Vergabeverfahren|Vergabeart|Verfahrensart"
+
+
+@dataclass(frozen=True)
+class Liste:
+    pfad: str
+    kopf: str  # Regex auf das HTML: Anfang eines Eintrags
+    bereich: tuple[str, str] | None = None  # Regex Anfang/Ende des Teils der Seite mit den Einträgen
+    titel: tuple[str, ...] = ()  # Beschriftungen für den Titel, die erste mit Wert gilt; leer: Kopfzeile
+    titel_zusatz: str | None = None  # Beschriftung, deren Wert mit „ – “ angehängt wird (Steimbke: Ort der Ausführung)
+    titel_vorspann: str | None = None  # Regex am Anfang des Titels, der wegfällt (Kirchlinteln „VOB - Freihändige Vergabe - “)
+    rubrik: str | None = None  # Regex auf die ganze Rubrik-Überschrift (letzte vor dem Eintrag)
+    art: str | None = None
+    art_muster: tuple[tuple[str, str], ...] = ()  # (Regex auf Rubrik und Kopfzeile, Art), vor den Regeln für den Text
+    auftraggeber: tuple[str, ...] = AUFTRAGGEBER  # leer: immer die Stelle (Murrhardt nennt das Stadtbauamt mit Telefon)
+    ausschluss: str | None = None  # Regex auf Titel und Kopfzeile
+    # Welle 18: Regex, ab dem der Rest des Titels wegfällt (Brüggen „… wurde an die Firma … erteilt.“, Bad Salzdetfurth
+    # „…, Auftragnehmer: …, Vergabedatum: …“)
+    titel_nachspann: str | None = None
+    # Welle 18, Rest (23.11.2026): Vergaben als Tabelle, eine Zeile je Auftrag (Helgoland, Niedernwöhren, Aichwald …). Mit
+    # ``tabelle`` ist jede Datenzeile einer Tabelle im Bereich ein Eintrag; ``kopf`` wählt die Tabellen über ihre erste
+    # Zeile (Spaltenköpfe), die als Beschriftungen der Zellen gilt („Auftragsgegenstand: …“). Eine Zeile, in der nur die
+    # erste Zelle gefüllt ist, gruppiert die folgenden Zeilen (VG Rüdesheim: Maßnahme über den Gewerken) und gilt für sie
+    # als Rubrik; mit ``titel_rubrik`` steht sie vor dem Titel.
+    tabelle: bool = False
+    titel_rubrik: bool = False
+    # Welle 18, Rest: Regex auf die Textzeilen für das Veröffentlichungsdatum, wenn es nicht allgemein beschriftet ist; die
+    # erste passende Zeile liefert das erste Datum TT.MM.JJJJ im Treffer (Helgoland „Publikation: …“, Niedernwöhren
+    # „Datum der Auftragsvergabe: …“, Verwaltungsportal-Bekanntmachung „19.02.2026 - Öffentliche Ausschreibung …“)
+    datum_muster: str | None = None
+    # 25.11.2026 (Wasserverband Nordangeln, Ninja Tables): Spaltennamen für Tabellen, deren erste Zeile leer ist; sie gelten
+    # statt der Kopfzeile als Beschriftungen der Zellen. Leer: die Kopfzeile der Tabelle.
+    spalten: tuple[str, ...] = ()
+    # 25.11.2026 (Edewecht): Regex auf den ganzen Text des Eintrags, der passen muss; sonst fällt er weg (Beiträge mit
+    # dem nie gepflegten Status „offen“ ohne Datum, nur die mit Auftragnehmer sind belegte Vergaben)
+    pflicht: str | None = None
+
+
+@dataclass(frozen=True)
+class Stelle:
+    host: str
+    name: str
+    land: str
+    listen: tuple[Liste, ...]
+    www: bool = True
+    http: bool = False  # 25.11.2026 (GUV Schwarza/Königseer Rinne): die Site antwortet nur über http (TLS-Fehler über https)
+
+    @property
+    def basis(self) -> str:
+        schema = "http" if self.http else "https"
+        return f"{schema}://www.{self.host}" if self.www else f"{schema}://{self.host}"
+
+
+@dataclass
+class Block:
+    schluessel: str  # Quell-ID
+    titel: str
+    kopfzeile: str
+    datum: date | None
+    fragment: bytes
+    rubrik: bytes | None
+    zeilen: list[str]
+    kopf: bytes | None = None  # Tabellen: die Zeile mit den Spaltenköpfen, byte-genau
+
+
+# --- Text und Felder ----------------------------------------------------------------------------
+
+_ZEILENENDE = re.compile(rb"<br\s*/?>|</(?:p|div|li|h[1-6]|tr|dt|dd|table|ul|ol|section|article|button|summary|figure)\s*>|<(?:p|li|tr|h[1-6])\b[^>]*>", re.I)
+_TRENNER = re.compile(r"^[_\-–=*·. ]{3,}$")
+
+
+def zeilen(fragment: bytes) -> list[str]:
+    """Textzeilen eines Blocks: Absätze, Listenpunkte, Überschriften und Zeilenumbrüche je eine Zeile, Tabellenzeilen
+    „erste Zelle: übrige Zellen“; Trennlinien (``____``, ``---``) fallen weg."""
+    t = re.sub(rb"<(script|style|svg)\b.*?</\1\s*>", b" ", fragment, flags=re.S | re.I)
+    # Absätze und Umbrüche innerhalb einer Tabellenzeile (Kindelbrück ``<td><p>Art und Umfang …</p></td>``) bleiben in der Zeile
+    t = re.sub(rb"<tr\b.*?</tr\s*>", lambda m: re.sub(rb"<br\s*/?>|</?(?:p|div)\b[^>]*>", b" ", m.group(0), flags=re.I), t, flags=re.S | re.I)
+    t = re.sub(rb"</t[dh]\s*>\s*<t[dh]\b[^>]*>", b"\x1f", t, flags=re.I)  # Zellgrenze in einer Zeile
+    t = _ZEILENENDE.sub(b"\n", t)
+    text = t.decode("utf-8", "replace")
+    text = html_modul.unescape(re.sub(r"<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", " ", text)).replace("\xa0", " ")
+    text = re.sub(r"[­​‌‍⁠﻿]", "", text)
+    aus = []
+    for roh in text.split("\n"):
+        zellen = [h.norm(z) or "" for z in roh.split("\x1f")]
+        zellen = [z for z in zellen if z]
+        if not zellen:
+            continue
+        z = zellen[0] if len(zellen) == 1 else f"{zellen[0].rstrip(':')}: {' '.join(zellen[1:])}"
+        if not _TRENNER.match(z):
+            aus.append(z)
+    return aus
+
+
+_ZELLE = re.compile(rb"<t([hd])\b[^>]*>(.*?)</t\1\s*>", re.I | re.S)
+_ZEILE = re.compile(rb"<tr\b.*?</tr\s*>", re.I | re.S)
+
+
+def _zelltext(zelle: bytes) -> str:
+    t = re.sub(rb"<br\s*/?>|</?(?:p|div|li)\b[^>]*>", b" ", zelle, flags=re.I)
+    t = re.sub(rb"<(script|style)\b.*?</\1\s*>", b" ", t, flags=re.S | re.I)
+    text = html_modul.unescape(re.sub(r"<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>", " ", t.decode("utf-8", "replace")))
+    text = re.sub(r"[­​‌‍⁠﻿]", "", text.replace("\xa0", " "))
+    return h.norm(text) or ""
+
+
+def zellen(zeile: bytes) -> list[str]:
+    return [_zelltext(m.group(2)) for m in _ZELLE.finditer(zeile)]
+
+
+def tabellen_zeilen(kopf: bytes, zeile: bytes, spalten: tuple[str, ...] = ()) -> list[str]:
+    """Welle 18, Rest: Textzeilen einer Tabellenzeile, je Zelle „Spaltenkopf: Wert“ (leere Zellen und „-“ fallen weg;
+    ohne Spaltenkopf nur der Wert). Silbentrennung im Kopf („Auftrags- gegenstand“) wird zusammengezogen. ``spalten``
+    (``Liste.spalten``) ersetzt die Köpfe einer leeren Kopfzeile."""
+    koepfe = list(spalten) or [re.sub(r"(?<=[a-zäöüß])- (?!und\b|oder\b|bzw\b|sowie\b)(?=[a-zäöüß])", "", k).rstrip(" :") for k in zellen(kopf)]
+    aus = []
+    for i, wert_ in enumerate(zellen(zeile)):
+        if not wert_ or wert_ in ("-", "–"):
+            continue
+        k = koepfe[i] if i < len(koepfe) else ""
+        aus.append(f"{k}: {wert_}" if k else wert_)
+    return aus
+
+
+_LABEL_ALLGEMEIN = re.compile(r"^(?:[a-z]\d?\)\s*|[IVX]+\.\s*)?[A-ZÄÖÜa-zäöü][^:]{1,60}:\s*$")
+
+
+def _ist_label(z: str) -> bool:
+    return bool(_LABEL_ALLGEMEIN.match(z))
+
+
+def wert(zeilen_: list[str], muster: str) -> str | None:
+    """Wert hinter der ersten Beschriftung ``muster``: auf derselben Zeile hinter dem Doppelpunkt oder (Beschriftung als
+    eigene Zeile, mit oder ohne Doppelpunkt) die nächste Zeile, sofern sie nicht selbst eine Beschriftung ist."""
+    for i, z in enumerate(zeilen_):
+        m = re.match(rf"^(?:[a-z]\d?\)\s*|[IVX]+\.\s*)?(?:{muster})\s*(?::\s*(.*)|$)", z, re.I)
+        if not m:
+            continue
+        w = (m.group(1) or "").strip()
+        if not w and i + 1 < len(zeilen_) and not _ist_label(zeilen_[i + 1]):
+            w = zeilen_[i + 1]
+        if w:
+            return w
+    return None
+
+
+# „Schiltach, den 30.10.2026“; Welle 18: kein Wochentag (Gutach „Dienstag, 09.06.2026 um 10:00“ ist die Angebotseröffnung)
+DATUM_ORT = re.compile(r"^(?!(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|Mo|Di|Mi|Do|Fr|Sa|So)\.?,)"
+                       r"[A-ZÄÖÜ][\w .()/-]{1,40},\s*(?:den\s*)?(\d{1,2}\.\s?\d{1,2}\.\s?\d{4})")
+DATUM_ALLEIN = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4})$")
+
+
+def datum_des_blocks(zeilen_: list[str], muster: str | None = None) -> date | None:
+    """Veröffentlichung: beschriftet („Veröffentlicht am“, „Tag der Veröffentlichung“, „Datum“, auch in Klammern wie bei
+    Kirchlinteln „(veröffentlicht am 02.11.2026 / 02.05.2027)“), sonst ein Datum allein in den ersten Zeilen (Immendingen,
+    Spaichingen) oder Ort und Datum am Ende („Schiltach, den 30.10.2026“, „Winnweiler, 06.11.2026gez. …“). Mit ``muster``
+    (``Liste.datum_muster``) gilt zuerst das erste Datum im Treffer der ersten passenden Zeile."""
+    if muster:
+        for z in zeilen_:
+            if (m := re.search(muster, z, re.I)) and (d := re.search(r"\d{1,2}\.\d{1,2}\.\d{4}", m.group(0))):
+                return h.datum_de(d.group(0))
+    text = "\n".join(zeilen_)
+    # Kirchlinteln ältere Einträge „(erteilt am 25.06.2026 / 25.12.2026)“: Tag der Erteilung, ab dem veröffentlicht wird
+    # Welle 18 (Sömmerda): auch „Datum der Veröffentlichung:“ (kam in den Seiten der Welle 17 nicht vor, Quell-IDs unverändert)
+    m = re.search(r"(?:Ver[öo]ffentlicht\s+(?:am|ab)|Tag der Ver[öo]ffentlichung|Datum der Ver[öo]ffentlichung|^Datum|\(erteilt am)\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{4})",
+                  text, re.I | re.M)
+    if m:
+        return h.datum_de(m.group(1))
+    for z in zeilen_[:3]:
+        if d := DATUM_ALLEIN.match(z):
+            return h.datum_de(d.group(1))
+    for z in reversed(zeilen_):
+        if d := DATUM_ORT.match(z):
+            return h.datum_de(re.sub(r"\s", "", d.group(1)))
+    return None
+
+
+def kennwort(text: str) -> str:
+    t = text.lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        t = t.replace(a, b)
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:80].strip("-") or "eintrag"
+
+
+def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None) -> str:
+    titel = next((w for muster in liste.titel if (w := wert(z, muster))), None) or (z[0] if z else "")
+    if liste.titel_vorspann and (v := re.match(liste.titel_vorspann, titel, re.I)) and titel[v.end():].strip():
+        titel = titel[v.end():].strip()
+    if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, titel, re.I)) and titel[:v.start()].strip():
+        titel = titel[:v.start()].strip()
+    if liste.titel_zusatz and (zusatz := wert(z, liste.titel_zusatz)):
+        # Welle 27 (Hohe Börde „Los 27 TischlerarbeitenOrt der Ausführung: …“): der Nachspann gilt auch für den Zusatz
+        if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, zusatz, re.I)) and zusatz[:v.start()].strip():
+            zusatz = zusatz[:v.start()].strip()
+        titel = f"{titel} – {zusatz}"
+    if liste.titel_rubrik and rubrik is not None and (gruppe := " ".join(zeilen(rubrik))):
+        titel = f"{gruppe} – {titel}"
+    return h.norm(titel.strip(" -–:→›»")) or titel  # Kernen: Pfeil des Akkordeon-Knopfs
+
+
+# --- Vergabeseite -------------------------------------------------------------------------------
+
+
+def _bereich(roh: bytes, liste: Liste) -> tuple[int, int]:
+    von, bis = 0, len(roh)
+    if liste.bereich:
+        anfang = re.search(liste.bereich[0].encode(), roh, re.I | re.S)
+        if anfang:
+            ende = re.search(liste.bereich[1].encode(), roh[anfang.end():], re.I | re.S)
+            von, bis = anfang.start(), (anfang.end() + ende.start() if ende else len(roh))
+    return von, bis
+
+
+def _tabellenzeilen(roh: bytes, von: int, bis: int, liste: Liste) -> Iterator[tuple[int, bytes, bytes, bytes | None]]:
+    """Welle 18, Rest: (Position, Zeile, Kopfzeile, Gruppenzeile) je Datenzeile der Tabellen im Bereich, deren erste
+    Zeile auf ``liste.kopf`` passt."""
+    for t in re.finditer(rb"<table\b.*?</table\s*>", roh[von:bis], re.I | re.S):
+        zeilen_ = list(_ZEILE.finditer(t.group(0)))
+        if not zeilen_ or not re.search(liste.kopf.encode(), zeilen_[0].group(0), re.I | re.S):
+            continue
+        kopf = zeilen_[0].group(0)
+        breite = len(zellen(kopf))
+        gruppe = None
+        for z in zeilen_[1:]:
+            werte = zellen(z.group(0))
+            if breite > 2 and werte and werte[0] and not any(werte[1:]) and len(werte) > 1:
+                gruppe = z.group(0)  # VG Rüdesheim: Maßnahme, darunter die Gewerke
+                continue
+            yield von + t.start() + z.start(), z.group(0), kopf, gruppe
+
+
+def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
+    """Einträge einer Vergabeseite in Reihenfolge der Seite."""
+    von, bis = _bereich(roh, liste)
+    rubriken = [(m.start(), m.group(0)) for m in re.finditer(liste.rubrik.encode(), roh, re.I | re.S)] if liste.rubrik else []
+    praefix = f"{host_kurz(seiten_url)}{_pfad(seiten_url)}"
+    if liste.tabelle:
+        kandidaten = [(a, fragment, kopf, gruppe if gruppe is not None else next((r for pos, r in reversed(rubriken) if pos < a), None))
+                      for a, fragment, kopf, gruppe in _tabellenzeilen(roh, von, bis, liste)]
+    else:
+        starts = [m.start() for m in re.finditer(liste.kopf.encode(), roh[von:bis], re.I | re.S)]
+        kandidaten = [(von + s, roh[von + s:(von + starts[i + 1] if i + 1 < len(starts) else bis)], None,
+                       next((r for pos, r in reversed(rubriken) if pos < von + s), None)) for i, s in enumerate(starts)]
+    aus: list[Block] = []
+    gesehen: dict[str, int] = {}
+    for _, fragment, kopf, rubrik in kandidaten:
+        z = tabellen_zeilen(kopf, fragment, liste.spalten) if kopf is not None else zeilen(fragment)
+        if not z:
+            continue
+        titel = _titel(liste, z, rubrik)
+        if not titel or (liste.ausschluss and re.search(liste.ausschluss, f"{titel} {z[0]}", re.I)):
+            continue
+        if liste.pflicht and not re.search(liste.pflicht, "\n".join(z), re.I | re.M):
+            continue
+        datum = datum_des_blocks(z, liste.datum_muster)
+        basis = f"{datum.isoformat()}-{kennwort(titel)}" if datum else kennwort(titel)
+        gesehen[basis] = gesehen.get(basis, 0) + 1
+        schluessel = f"{praefix}#{basis}" + (f"-{gesehen[basis]}" if gesehen[basis] > 1 else "")
+        aus.append(Block(schluessel, titel, z[0], datum, fragment, rubrik, z, kopf))
+    return aus
+
+
+def host_kurz(url: str) -> str:
+    return urlsplit(url).netloc.lower().removeprefix("www.")
+
+
+def _pfad(url: str) -> str:
+    """Pfad der Vergabeseite (entschlüsselt), Welle 18, Rest: mit Abfrage, wo die Seite nur mit ihr Inhalt liefert
+    (iKISS ``…php?ModID=255&FID=…``, Kappeln)."""
+    teile = urlsplit(url)
+    return unquote(teile.path) + (f"?{unquote(teile.query)}" if teile.query else "")
+
+
+# --- Rohdatei -----------------------------------------------------------------------------------
+
+
+def buendel(seiten_url: str, schluessel: str, block: bytes, rubrik: bytes | None, kopf: bytes | None = None) -> bytes:
+    """Rohdatei; bei Tabellen (Welle 18, Rest) zusätzlich ``kopf.html`` mit der Zeile der Spaltenköpfe."""
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as archiv:
+        teile = [("seite.url", seiten_url.encode("utf-8")), ("schluessel.txt", schluessel.encode("utf-8")), ("block.html", block)]
+        if rubrik is not None:
+            teile.append(("rubrik.html", rubrik))
+        if kopf is not None:
+            teile.append(("kopf.html", kopf))
+        for name, inhalt in teile:
+            archiv.writestr(zipfile.ZipInfo(name, date_time=ZIP_ZEIT), inhalt)
+    return puffer.getvalue()
+
+
+def entbuendeln(rohdaten: bytes) -> tuple[str, str, bytes, bytes | None]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(rohdaten)) as archiv:
+            namen = set(archiv.namelist())
+            if not {"seite.url", "schluessel.txt", "block.html"} <= namen:
+                raise ValueError(f"{KENNUNG}: ZIP ohne seite.url/schluessel.txt/block.html")
+            rubrik = archiv.read("rubrik.html") if "rubrik.html" in namen else None
+            return (archiv.read("seite.url").decode("utf-8"), archiv.read("schluessel.txt").decode("utf-8"),
+                    archiv.read("block.html"), rubrik)
+    except zipfile.BadZipFile as fehler:
+        raise ValueError(f"{KENNUNG}: Rohdatei ist kein ZIP") from fehler
+
+
+def kopf_aus(rohdaten: bytes) -> bytes | None:
+    """Zeile der Spaltenköpfe (``kopf.html``) bei Tabellen, sonst None."""
+    with zipfile.ZipFile(io.BytesIO(rohdaten)) as archiv:
+        return archiv.read("kopf.html") if "kopf.html" in archiv.namelist() else None
+
+
+def pdf_links(rohdaten: bytes) -> list[str]:
+    """PDFs, auf die der Eintrag verweist (derselbe Host wie die Vergabeseite)."""
+    seiten_url, _, block, _ = entbuendeln(rohdaten)
+    links = [urljoin(seiten_url, html_modul.unescape(m.group(1).decode("utf-8", "replace")).strip())
+             for m in re.finditer(rb'<a\b[^>]*\bhref="([^"#]+)"', block, re.I)]
+    return list(dict.fromkeys(l for l in links if re.search(r"\.pdf(?:$|\?)", urlsplit(l).path + "?", re.I) and host_kurz(l) == host_kurz(seiten_url)))
+
+
+# --- Stellen ------------------------------------------------------------------------------------
+
+_RUBRIK_H2 = r"<h2\b[^>]*>.*?</h2\s*>"
+_W18_FUSS = r"</main>|<footer"
+STELLEN: tuple[Stelle, ...] = (
+    # Kernen im Remstal: „Vergebene Aufträge“ als Akkordeon (Überschrift „Maßnahme; Gewerk“, darin „Bekanntmachung
+    # vergebener Aufträge nach VOB“ mit Baumaßnahme, Auftraggeber, Verfahren, Unternehmen)
+    Stelle("kernen.de", "Gemeinde Kernen im Remstal", "BW", (Liste(
+        "/de/leben-in-kernen/Bauen-Wohnen/Vergaben", r'<h2 class="h3">\s*<button\b', bereich=(r'class="accordion__list"', r"</main>"), art=_V),
+        # 24.11.2026 (Befund Kommunal-Scan): „Laufende Ausschreibungen“ mit demselben Akkordeon (21 am 24.11.); „Bekanntmachung /
+        # Vorinformation …“ sind Vorinformationen
+        Liste("/ausschreibungen/Laufende-Ausschreibungen", r'<h2 class="h3">\s*<button\b', bereich=(r'class="accordion__list"', r"</main>"),
+              art_muster=((r"Vorinformation", _P),)))),
+    # Immendingen: Rubriken „Beschränkte Ausschreibungen“ (§ 20 Abs. 4), „Öffentliche Ausschreibungen“,
+    # „Vergabebekanntmachungen“; jeder Eintrag ein Kasten mit allgemeiner Überschrift, der Gegenstand steht unter
+    # „Auftragsgegenstand“ (in den Vergabebekanntmachungen trotz Überschrift „§ 20 Abs. 4“ mit beauftragtem Unternehmen)
+    Stelle("immendingen.de", "Gemeinde Immendingen", "BW", (Liste(
+        "/startseite/wirtschaft+_+bauen/ausschreibungen.html", r'<h2 class="toggle_title"', bereich=(r"<main\b|l-content", r"</main>|<footer"),
+        titel=(r"Auftragsgegenstand",), rubrik=r'<h2 class="c-h2[^"]*"[^>]*>.*?</h2\s*>',
+        art_muster=((r"^Vergabebekanntmachung", _V), (r"^Beschränkte Ausschreibung", _P), (r"^Öffentliche Ausschreibung", _A))),)),
+    # Schiltach: „Vortransparenz“ (beabsichtigte beschränkte Ausschreibungen) und „Nachtransparenz“ (vergeben), Datum
+    # am Ende „Schiltach, den …“
+    Stelle("schiltach.de", "Stadt Schiltach", "BW", (Liste(
+        "/de/Rathaus/Ausschreibungen", r'<h3 class="accordion-headline"', bereich=(r"<main\b|mainContentArea", r"</main>|<footer"),
+        rubrik=_RUBRIK_H2, art_muster=((r"^Nachtransparenz", _V), (r"^Vortransparenz", _P))),)),
+    # Kirchlinteln (NOLIS-Kästen): „VOB - Freihändige Vergabe - <Gegenstand> - <Ort>“, Auftragsvergaben mit
+    # Auftragnehmer und „(veröffentlicht am … / …)“
+    Stelle("kirchlinteln.de", "Gemeinde Kirchlinteln", "NI", (Liste(
+        "/bauen-wirtschaft/ausschreibungen-vergaben-verkaeufe/vergabe-nach-vob/", r'<h5 class="zugeklappt"', bereich=(r"<main\b|nolis_content_site", r"</main>|<footer"),
+        titel_vorspann=r"(?:VOB|VOL|UVgO)\s*-\s*[^-]+?\s-\s"),)),
+    # Amt Sternberger Seenlandschaft: Informationen nach § 20 Abs. 3 VOB/A bzw. § 30 UVgO als Absätze (Kopf zentriert)
+    Stelle("amt-ssl.de", "Amt Sternberger Seenlandschaft", "MV", (Liste(
+        "/ausschreibungen/", r'<p class="ql-align-center">', titel=(r"Auftragsgegenstand",)),), www=False),
+    # Samtgemeinde Leinebergland: Ex-Posts als Folge von Absätzen; ein Eintrag beginnt mit der Maßnahme vor „Art der
+    # Arbeiten:“
+    Stelle("sg-leinebergland.de", "Samtgemeinde Leinebergland", "NI", (Liste(
+        "/umwelt-bauen/ausschreibungen/ex-posts/", r"<p>(?:(?!</p>).)*</p>\s*<p>Art der Arbeiten", bereich=(r"Aktuelle Auftragsvergaben", r"</main>|managerbox"),
+        art=_V),)),
+    # Verbandsgemeinde Winnweiler: „Information nach § 20 Absatz 3 …“ (vergeben) bzw. „… Absatz 4 … beabsichtigte“
+    Stelle("winnweiler-vg.de", "Verbandsgemeinde Winnweiler", "RP", (Liste(
+        "/verwaltung/ausschreibungen/", r'<p class="paragraph[^"]*">\s*<strong>\s*Information nach §', titel=(r"Auftragsgegenstand",),
+        titel_vorspann=r"Baumaßnahme:\s*",
+        art_muster=((r"Erteilung eines Auftrag", _V), (r"beabsichtigt", _P))),)),
+    # Spaichingen und Murrhardt (cEasy, Aufklapplisten ``cCore_swapList`` mit Datum ``cNews_articleDate``)
+    Stelle("spaichingen.de", "Stadt Spaichingen", "BW", (Liste(
+        "/de/Aktuelles/Ausschreibungen/Bauausschreibungen", r'<div\b[^>]*class="cCore_swapList ', rubrik=r'<h2 class="cCore_subHeadline">.*?</h2\s*>',
+        titel_vorspann=r"Bekanntmachung einer (?:Auftragsvergabe|Ausschreibung)\s*-\s*"),)),
+    Stelle("murrhardt.de", "Stadt Murrhardt", "BW", (Liste(
+        "/de/Aktuelles/Ausschreibungen-und-Vergaben", r'<div\b[^>]*class="cCore_swapList ', rubrik=r'<h2 class="cCore_subHeadline">.*?</h2\s*>',
+        auftraggeber=(), art_muster=((r"^Vergebene|^Zuschlag|^Auftragsvergabe", _V), (r"^Beschränkte Ausschreibung", _A))),)),
+    # Samtgemeinde Steimbke: Ex-ante-Transparenz, je Eintrag „Datum:“, „Auftraggeber:“, „Ort der Ausführung:“, „Art und
+    # voraussichtlicher Umfang der Arbeiten:“
+    Stelle("steimbke.de", "Samtgemeinde Steimbke", "NI", (Liste(
+        "/bauen-umwelt/vergaben/ex-ante-transparenz/", r"<p>\s*<strong>\s*Datum:", titel=(r"Art und voraussichtlicher Umfang der Arbeiten",),
+        titel_zusatz=r"Ort der Ausführung",
+        art=_P),)),
+    # Verbandsgemeinde Vordereifel: „Vergebene Aufträge“ als Absätze (Auftraggeber, Unternehmen, Verfahren, Gegenstand,
+    # „Veröffentlicht ab“); die aktuellen Ausschreibungen verweisen auf subreport (Plattform)
+    Stelle("vordereifel.de", "Verbandsgemeinde Vordereifel", "RP", (Liste(
+        "/aktuelles/ausschreibungen/", r'<p class="paragraph">\s*<strong>\s*Name des Auftraggebers', bereich=(r"Vergebene Auftr", r"</main>|accordion-item"),
+        titel=(r"Auftragsgegenstand",), art=_V),)),
+    # --- Welle 18 (20.11.2026): Textblock-Seiten aus der Sichtung der 306 Seiten mit 1–4 Treffern (docs/sichtung-welle18.tsv),
+    # Kopf-Muster je Seite gegen die Seiten vom 19.11. entworfen und nach dem Abruf vom 20.11. geprüft
+    # 001 Lengede: NOLIS-Akkordeon je Maßnahme (Auftraggeber/Auftragsgegenstand/Ort/Umfang/Zeitraum), ex ante, kein Datum
+    Stelle("lengede.de", "Gemeinde Lengede", "NI", (Liste(
+        "/bauen-wirtschaft/bauen/ausschreibungen-und-auftragsvergaben/ausschreibungen/", r'<h5 class="zugeklappt"',
+        bereich=(r"<main\b|nolis_content_site", r"<p><div id=.service_links|<div id=.service_links|</main>|<footer"), art=_P),)),
+    # 022 Alfdorf: je Eintrag eine Überschrift-Folge: Rubrik-h2 (leer, nur Überschrift) + Eintrags-h2 mit Titel, dann
+    # Datum allein (teils zweistellig „08.07.26“: vom Baustein nicht erkannt), Auftraggeber (Adresse, Ansprechperson), Felder
+    Stelle("alfdorf.de", "Gemeinde Alfdorf", "BW", (Liste(
+        "/rathaus-service/ausschreibungen",
+        r'<h2 class="[^"]*hw_content__first_title"><span>(?:(?!</h2).)*</span></h2><div class="ce-textpic[^"]*"><div class="ce-bodytext',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        rubrik=r'<h2 class="[^"]*hw_content__first_title"><span>[^<]*</span></h2><div class="ce-textpic[^"]*"></div>',
+        art_muster=((r"§\s?20\s*Abs\.\s?3|§\s?19\s*Abs", _V), (r"§\s?20\s*Abs\.\s?4", _P))),)),
+    # 036 Salzhemmendorf: „Abgeschlossene Vergabeverfahren“ (ex post): je Maßnahme fette Überschrift, dann Auftraggeber,
+    # Auftragsgegenstand/Gewerk, Auftragnehmer, Volumen; weitere Gewerke derselben Maßnahme bleiben im Block
+    Stelle("salzhemmendorf.de", "Flecken Salzhemmendorf", "NI", (Liste(
+        "/auftragsvergaben/",
+        r"(?:<p[^>]*>\s*<(?:strong|b)\b[^>]*>(?:(?!</p>).)+</(?:strong|b)>\s*</p>\s*){1,2}<p[^>]*>\s*Name und Anschrift des Auftraggebers",
+        bereich=(r'class="entry-content|Abgeschlossene Vergabeverfahren', r"</article>|<footer|entry-footer"),
+        titel_zusatz=r"Auftragsgegenstand\s*/\s*Gewerk", art=_V),)),
+    # 072 Hirrlingen: Einzelartikel „Öffentliche Ausschreibung“ (Gemeindemitteilung); Block beginnt beim Datum
+    # (<time>), der Titel ist die Zeile darunter (daher Datumsmuster als „Beschriftung“ für den Titel)
+    Stelle("hirrlingen.de", "Gemeinde Hirrlingen", "BW", (Liste(
+        "/mitteilung/Oeffentliche-Ausschreibung-article2596", r"<p class=.mb-2.><time datetime=",
+        bereich=(r"<div class='card-text mt-2-5'>", r"<footer class=.?footer|</main>|id=.page-footer"),
+        titel=(r"\d{1,2}\.\d{1,2}\.\d{4}",), auftraggeber=(), art=_A),)),
+    # 085 Gerbstedt: Einzelseite „Vergabemaßnahmen“ (Verwaltungsportal): Information in Anlehnung an § 20 Abs. 4 VOB/A
+    # (freihändige Vergabe nach Aufhebung), Felder ohne Doppelpunkt; kein Datum
+    Stelle("stadt-gerbstedt.de", "Stadt Gerbstedt", "ST", (Liste(
+        "/seite/158666/vergabema%C3%9Fnahmen.html", r'<p class="tiny_p">\s*Information in Anlehnung an (?:&sect;|§)\s?20',
+        bereich=(r'template-page template-page-effect', r'<div class="cleaner"|<footer'),
+        titel=(r"Auftragsgegenstand",), art=_P),)),
+    # 108 Baindt: TYPO3-Seite mit Rubriken (Öffentliche/Beschränkte Ausschreibungen), je Eintrag ein Absatz mit fettem
+    # Titel + Link auf ZIP; Datum nur im Linktext (nicht lesbar)
+    Stelle("baindt.de", "Gemeinde Baindt", "BW", (Liste(
+        "/rathaus-buergerservice/ausschreibungen", r'<div class="ce-bodytext">\s*<p>\s*<strong>',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), art=_A),)),
+    # 156 Altenholz: Einzelseite je vergebenem Auftrag unter /vergabestelle/ (Information nach § 20 Abs. 3 VOB/A); Datum als
+    # „Auftragsvergabe“ ohne Doppelpunkt (nicht lesbar)
+    Stelle("altenholz.de", "Gemeinde Altenholz", "SH", (Liste(
+        "/rathaus-service/vergabestelle/sanierung-tauchwand-regenrueckhaltebecken", r'<h1 class="uk-text-left">',
+        bereich=(r'<h1 class="uk-text-left">', r"</main>|<footer"), art=_V),)),
+    # 167 Dietenheim: Tabelle „Bereitgestellt am“: Datum | Text; B-Plan-Bekanntmachungen ausgeschlossen. Datum steht vor
+    # dem Text in einer Zelle, wird vom Baustein nicht erkannt („27.03.2024: Die Stadt …“)
+    Stelle("dietenheim.de", "Stadt Dietenheim", "BW", (Liste(
+        "/startseite/rathaus+dietenheim/oeffentliche+ausschreibungen.html", r"<td>\s*\d\d\.\d\d\.\d{4}\s*</td>\s*<td>",
+        bereich=(r"Bereitgestellt am", r"</table>"), titel=(r"Bauvorhaben",),
+        ausschluss=r"Bebauungsplan|Auslegung|Satzung|Flächennutzungsplan"),)),
+    # 187 Großdubrau: Beschafferprofil, Akkordeon je vergebenem Auftrag (Verfahren, Gegenstand, Ort, beauftragtes Unternehmen)
+    Stelle("grossdubrau.de", "Gemeinde Großdubrau", "SN", (Liste(
+        "/beschafferprofil-vergaben.html", r'<h2 class="acc-headline',
+        bereich=(r'plugin-accordion', r"</main>|<footer|id=.footer"),
+        titel=(r"Auftragsgegenstand bzw\. Art und Umfang der Leistung", r"Auftragsgegenstand"), art=_V),)),
+    # 210 Rehden: Ex-post-Veröffentlichungen, je Eintrag „Maßnahme:“, Firma/Anschrift, Auftragsvolumen. URL der Seite
+    # hat Abfrage ?rubrik=14000002 (hier weggelassen)
+    Stelle("rehden.de", "Samtgemeinde Rehden", "NI", (Liste(
+        "/portal/bekanntmachungen/ex-post-veroeffentlichungen-900000448-21910.html",
+        r"<p>\s*(?:<(?:em|span|strong)\b[^>]*>\s*)+Ma(?:ß|&szlig;|ss)nahme:",
+        bereich=(r"hat folgende Auftr", r'class="clearfloat"'), titel=(r"Maßnahme",), art=_V),)),
+    # 227 Altdorf (Böblingen): Rubriken 1-4 (beabsichtigte öffentliche/beschränkte Ausschreibungen, freihändige Vergaben,
+    # erfolgte Vergaben) als Listenpunkte mit fettem Stichwort; nur Monat im Text
+    Stelle("altdorf-boeblingen.de", "Gemeinde Altdorf", "BW", (Liste(
+        "/de/aktuelles/ausschreibungen-und-vergaben/index.php", r"<li>\s*<strong>",
+        bereich=(r"1\.\s*Beabsichtigte (?:Ö|&Ouml;)ffentliche Ausschreibungen</strong></h2>", r"Bekanntgabe erfolgter Vergaben VOB"),
+        rubrik=r"<h2>\s*<strong>\s*\d\.\s+[^<]*</strong>\s*</h2>|<p>\s*<strong>\s*2\.\s+[^<]*</strong>\s*</p>",
+        art_muster=((r"Beschränkte Ausschreibung", _P), (r"Freihändige", _V), (r"Öffentliche Ausschreibung", _A))),)),
+    # 240 Borgentreich nicht angebunden: die Einträge stehen nur unter ``Ausschreibungen.php?ModID=255&FID=…``, ohne Abfrage
+    # liefert die Seite keine (Abruf 20.11.2026)
+    # 252 Ottersberg: NOLIS-Akkordeon „Vergaben“ je Projekt mit Firmen (ex post), kein Datum
+    Stelle("flecken-ottersberg.de", "Flecken Ottersberg", "NI", (Liste(
+        "/bauen-wirtschaft/ausschreibungen-und-vergaben/vergaben/", r'<h5 class="zugeklappt"',
+        bereich=(r"<main\b|nolis_content_site", r"<p><div id=.service_links|<div id=.service_links|</main>|<footer"), art=_V),)),
+    # 277 Nottuln: Unterseite „Vergebene Aufträge“, ein Textblock je Auftrag (h3 + Absatz), kein Datum
+    Stelle("nottuln.de", "Gemeinde Nottuln", "NW", (Liste(
+        "/rathaus/oeffentliche-ausschreibungen/aktuelle-ausschreibungen/vergebene-auftraege-aus-den-oeffentlichen-ausschreibungen",
+        r'<div class="ce-bodytext">\s*<h3>', bereich=(r"TYPO3SEARCH_begin", r'<div class="col-md-4 side">'), art=_V),)),
+    # 290 Selters (Taunus): Einzelner Archiv-Artikel „Hinweis auf eine öffentliche Ausschreibung“; Block beginnt beim Los
+    # (Datum „24. November 2023“ steht davor, Format unbekannt)
+    Stelle("selters-taunus.de", "Gemeinde Selters (Taunus)", "HE", (Liste(
+        "/rathaus-politik/aktuelles/archiv-amtliche-bekanntmachungen/hinweis-auf-eine-oeffentliche-ausschreibung-nach-3-1-vob-a-1/",
+        r'<li class="[^"]*">\s*Los\s+\d+', bereich=(r'id-content-first-column', r"</main>"), art=_A),)),
+    # 304 Wöllstadt: ein Textblock „Planungsleistung …“ (Unterlagen in HAD), News-Spalte ausgeschlossen; kein Datum
+    Stelle("woellstadt.de", "Gemeinde Wöllstadt", "HE", (Liste(
+        "/oeffentliche-ausschreibungen-02508.html", r'<div class="wa-link-bold">\s*<p>\s*<strong>',
+        bereich=(r'<div class="wa-link-bold">', r'<div role="region" aria-label="Seitenleiste"|class="col-md-3'), art=_A),)),
+    # 002 Ottersweier: Einzelbekanntmachung (Öffentliche Ausschreibung nach VOB/A) als Tabelle Feld/Wert (Bauvorhaben, Bauherr, ...); kein Datum
+    Stelle("ottersweier.de", "Gemeinde Ottersweier", "BW", (Liste(
+        "/de/wirtschaft-handel/ausschreibungen/oeffentliche-ausschreibungen", r'<h4[^>]*>\s*(?:Öffentliche|Beschränkte) Ausschreibung',
+        bereich=(r'id="contentColLeft"', r'id="contentColRight"'), titel=(r"Bauvorhaben",),
+        auftraggeber=(r"Bauherr",), art=_A),)),
+    # 026 Niederwiesa: Beitrag je Ausschreibung (h4 im entry-content), Felder Ausschreibende Stelle/Verfahrensart/Angebotsfrist; kein Datum
+    Stelle("gemeinde-niederwiesa.de", "Gemeinde Niederwiesa", "SN", (Liste(
+        "/rathaus/bau/ausschreibungen/", r"<h4\b", bereich=(r'class="entry-content"', r"</article>"),
+        auftraggeber=(r"Ausschreibende Stelle",), art=_A),), www=False),
+    # 038 Untergruppenbach: Amtliche Bekanntmachung beschränkte Ausschreibung (Auftraggeber/Bauvorhaben/Submission); Datum nur in der Kopfzeile "zum 10.08.2026" (Baustein erkennt es nicht)
+    Stelle("untergruppenbach.de", "Gemeinde Untergruppenbach", "BW", (Liste(
+        "/rathaus-service/aktuelles/ausschreibungen", r"<p\b[^>]*>\s*<strong>\s*Amtliche Bekanntmachung zum",
+        bereich=(r"Beschränkte Ausschreibungen und Sonstige", r"TYPO3SEARCH_end"), titel=(r"Bauvorhaben",), art=_A),)),
+    # 073 Ilshofen: ein Textblock "Öffentliche Ausschreibung <Gegenstand>" mit Gewerken und Angebotsfrist im Fließtext; kein Datum
+    Stelle("ilshofen.de", "Stadt Ilshofen", "BW", (Liste(
+        "/rathaus-service/ausschreibungen", r'<p\b[^>]*>\s*Öffentliche Ausschreibung ', bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        titel_vorspann=r"Öffentliche Ausschreibung\s+", art=_A),)),
+    # 090 Thalheim/Erzgeb.: "Information über die geplante Vergabe von ..." als fette Überschrift-Absätze mit Interessensbekundung (Frist am Ende, kein Veröffentlichungsdatum)
+    Stelle("thalheim-erzgeb.de", "Stadt Thalheim/Erzgeb.", "SN", (Liste(
+        "/rathaus/ausschreibungen/", r"<strong>\s*Information (?:ü|&uuml;)ber die geplante Vergabe",
+        titel_vorspann=r"Information über die geplante Vergabe\s+(?:von\s+)?", art=_P),)),
+    # 112 Brüggen: Listenpunkte "Der Auftrag für … wurde an die Firma … erteilt" unter "Vergangene Ausschreibungen" (Rubriken Schulen/Hochbau/Tiefbau); kein Datum, Titel enthält den ganzen Satz
+    Stelle("brueggen.de", "Burggemeinde Brüggen", "NW", (Liste(
+        "/rathaus/aktuell/bekanntmachungen-auftragsvergaben", r"<li>\s*(?:<span>\s*)?Der Auftrag f(?:ü|&uuml;)r ",
+        bereich=(r"Vergangene Ausschreibungen", r"<h4[^>]*>\s*Kontakt"), titel_vorspann=r"Der Auftrag für\s+(?:die |den |das |dem |der )?",
+        titel_nachspann=r"\s+wurden?\s+(?:am\s+\S+\s+)?(?:an|der|die|dem)\s", art=_V),)),
+    # 159 Bad Salzdetfurth: je Auftrag ein Listenpunkt "Gegenstand, Auftragnehmer: …, Auftragsvolumen: …, Vergabedatum: …" in einer Zeile (Titel = ganze Zeile; Datum "Vergabedatum:" erkennt der Baustein nicht)
+    Stelle("bad-salzdetfurth.de", "Stadt Bad Salzdetfurth", "NI", (Liste(
+        "/Wirtschaft/Ausschreibungen-Vergaben/", r"<li>", bereich=(r'class="[^"]*ikiss-unordered-list', r"</ul>"), art=_V,
+        titel_nachspann=r",\s*Auftragnehmer\s*:"),)),
+    # 171 Ellwangen: Akkordeon-Kasten je Auftragsvergabe nach § 30 UVgO (frame-title, Auftraggeber/Auftragnehmer/Verfahrensart); Datum nur als Leistungszeitraum
+    Stelle("ellwangen.de", "Stadt Ellwangen (Jagst)", "BW", (Liste(
+        "/buerger/wirtschaft-handel/wettbewerbe-/-ausschreibungen-/-foerderungen/auftragsvergaben", r'<h2 class="frame-title">',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), ausschluss=r"^Vollzug des", art=_V),)),
+    # 190 Holle: je Auftrag ein Listenpunkt (fetter Gegenstand, darunter Auftragnehmer) unter "Erteilte Aufträge", Jahresüberschriften; kein Datum
+    Stelle("holle.de", "Gemeinde Holle", "NI", (Liste(
+        "/Wirtschaft/Informationen/Ausschreibungen-und-Auftr%C3%A4ge/", r"<li>\s*<strong>", bereich=(r'toggler_titel">\s*Erteilte Auftr', r"<aside\b|</section>"),
+        auftraggeber=(), art=_V),)),
+    # 212 Ruderting: Einzelseite Vorankündigung beschränkte Ausschreibung (EFRE Schule), Kopf mit Maßnahme; kein Datum
+    Stelle("ruderting.de", "Gemeinde Ruderting", "BY", (Liste(
+        "/seite/276295/vergabe.html", r'<div class="tender-header">', bereich=(r'class="tender-container"', r"content_skipped"),
+        titel=(r"Maßnahme",), art=_P),)),
+    # 229 Amt Eldenburg Lübz: Detailseite Stadt Lübz (Akkordeon, Information nach § 30 UVgO als Tabelle Feld/Wert); Einzelartikel, kein Datum
+    Stelle("amt-eldenburg-luebz.de", "Amt Eldenburg Lübz", "MV", (Liste(
+        "/Kommunalpolitik/Aktuelle-Liefer-und-Dienstleistungen/Stadt-L%C3%BCbz/", r'<h2 class="accordion-title"',
+        bereich=(r'class="accordion"', r"</main>|<footer"), titel_vorspann=r"Vergabebekanntmachung\s*-\s*", art=_V),)),
+    # 255 Görwihl: Akkordeon je vergebenem Auftrag (h3 toggle_title, h4-Felder Vergabestelle/Verfahren/Gegenstand/Unternehmen); aktuelle Ausschreibungen leer; kein Datum
+    Stelle("goerwihl.de", "Gemeinde Görwihl", "BW", (Liste(
+        "/rathaus--service/ausschreibungen-und-vergaben", r'<h3 class="toggle_title">', bereich=(r"Vergebene Auftr", r"content-custom\.vm end"),
+        auftraggeber=(r"Vergabestelle\s*/\s*Auftraggeber",), art=_V),)),
+    # 278 Obersontheim: je Auftrag Überschrift "Erteilung des Zuschlags für …" (h2) mit Absatz; Datum nur als Gemeinderatsbeschluss im Text
+    Stelle("obersontheim.de", "Gemeinde Obersontheim", "BW", (Liste(
+        "/startseite/rathaus/aktuelles/ausschreibungen/auftragserteilungen", r"<h2\b[^>]*>\s*(?:<span>\s*)?Erteilung des Zuschlags",
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_vorspann=r"Erteilung des Zuschlags f(?:ü|ue)r\s+(?:die |den |das |dem |der )?", art=_V),)),
+    # 296 Steinfeld: Amtsblatt-Bekanntmachung mit 7 Losen; je Los „Hier: <Gewerk>“, Vergabenummer, Verfahren, Unternehmen; Projektname steht nur davor, Datum „Amtliche Bekanntmachung vom …“ außerhalb
+    Stelle("steinfeld.de", "Gemeinde Steinfeld (Oldenburg)", "NI", (Liste(
+        "/portal/bekanntmachungen/informationen-ueber-vergebene-auftraege-gem-vob-a-900000801-25190.html", r"<p\b[^>]*>\s*<span\b[^>]*>\s*Hier:",
+        bereich=(r"Folgende Ausschreibung ist auf", r'class="fusstext"'), titel_vorspann=r"Hier:\s*", art=_V),)),
+    # 306 Zell im Wiesental: ein Textblock "Ausschreibung – <Gegenstand>" (Unterlagen auf Vergabe24); kein Datum
+    Stelle("zell-im-wiesental.de", "Stadt Zell im Wiesental", "BW", (Liste(
+        "/verwaltung-kontakt/ausschreibungen", r"<p\b[^>]*>\s*<strong>\s*Ausschreibung\s*(?:–|&ndash;|-)",
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_vorspann=r"Ausschreibung\s*[–-]\s*", art=_A),)),
+    # 005 Oederan: ein Textblock "Bekanntgabe von Ausschreibungen" (beschränkte Ausschreibung mit Losen); Titel unter
+    # "Baumaßnahme :"; Datum nur als "Versand der Unterlagen"/Submission (nicht als Veröffentlichungsdatum lesbar)
+    Stelle("oederan.de", "Stadt Oederan", "SN", (Liste(
+        "/stadt-buergerservice/das-bauamt-informiert/aktuelles-2", r"<p>\s*<strong>\s*Bekanntgabe von Ausschreibungen",
+        titel=(r"Baumaßnahme",), art=_A),)),
+    # 028 Gutach im Breisgau: dvv-Seite; "Aktuelle Ausschreibungen" als Feldblock ab Überschrift "Maßnahme" (1 Eintrag, Titel
+    # unter "Maßnahme"), "Bekanntmachung über Auftragsvergabe" als Aufklapp-Kästen (h2.toggle_title, "Die Gemeinde hat den
+    # Auftrag für ... an die Firma ... vergeben"); keine Datumsangaben
+    Stelle("gutach.de", "Gemeinde Gutach im Breisgau", "BW", (Liste(
+        "/start/bauen+_+wirtschaft/ausschreibungen.html", r'<h3 class="c-h3[^"]*"[^>]*>\s*Maßnahme\s*</h3>|<h2 class="toggle_title"',
+        bereich=(r"<main\b|<article\b", _W18_FUSS), titel=(r"Maßnahme",), titel_vorspann=r"(?:Bauvorhaben|Auftrag):\s*",
+        rubrik=r'<h2 class="c-h2[^"]*"[^>]*>.*?</h2\s*>',
+        art_muster=((r"^Bekanntmachung über Auftragsvergabe", _V), (r"^Aktuelle Ausschreibungen", _A))),)),
+    # 044 Kornwestheim: Vergabebekanntmachungen als Aufklapp-Kästen (h2.toggle_title) mit Feldern "1. Auftraggeber" bis
+    # "5. Beauftragtes Unternehmen"; Rubrik "Ausschreibungen" leer; keine Datumsangaben
+    Stelle("kornwestheim.de", "Stadt Kornwestheim", "BW", (Liste(
+        "/start/rathaus/ausschreibungen.html", r'<h2 class="toggle_title"', bereich=(r"Vergabebekanntmachungen\s*</h2>", _W18_FUSS),
+        auftraggeber=(r"\d\.\s*Auftraggeber",), art=_V),)),
+    # 081 Oldenburg in Holstein: NOLIS-ähnliche Akkordeons (h2.accordion-title) unter "Auftragsbekanntmachungen" mit
+    # Auftraggeber/Auftragnehmer/Umfang der Leistung; Rubrik "Ausschreibungen" leer; keine Datumsangaben
+    Stelle("oldenburg-holstein.de", "Stadt Oldenburg in Holstein", "SH", (Liste(
+        "/Verwaltung-Politik/Verwaltung-und-Politik/Vergaben-Ausschreibungen/", r'<h2 class="accordion-title"', bereich=(r'<div id="readthis"', _W18_FUSS),
+        titel_vorspann=r"Auftragsbekanntmachung:\s*", ausschluss=r"^(?:Ausschreibungen|Auftragsbekanntmachungen) (?:Ausschreibungen|Auftragsbekanntmachungen)$"),)),
+    # 095 Wietze: Einzelartikel (Nachrichtenseite 2024) Dienstleistungskonzession Freibad-Gastronomie; Datum "1. März 2024"
+    # in der Teaserzeile (Format dem Baustein unbekannt)
+    # 123 Hochdorf: zwei Überschriften (h3.frame-title) "Information über ... beabsichtigte beschränkte Ausschreibung(en)":
+    # eine nur als PDF-Link, eine als Text mit Auftraggeber/Auftragsgegenstand/Submission; keine Datumsangaben
+    Stelle("hochdorf.de", "Gemeinde Hochdorf", "BW", (Liste(
+        "/rathaus-service/gemeindeverwaltung/ausschreibungen", r'<h3 class="uid-\d+ frame-title">\s*(?:<a\b[^>]*>)?\s*Information über', titel=(r"Auftragsgegenstand",),
+        art=_P),)),
+    # 160 Belgern-Schildau: Ausschreibung mit Link zu evergabe.de (Titel = Linktext), Vergabe-ID/-nummer, Ort + Datum am
+    # Ende; der Verkauf von Hackschnitzel hat keinen Plattform-Link und fällt weg
+    Stelle("belgernschildau.de", "Stadt Belgern-Schildau", "SN", (Liste(
+        "/seite/303905/ausschreibungen.html", r'<p class="tiny_p"><a href="https://login\.evergabe\.de', art=_A),)),
+    # 172 Elsfleth: Sammelbekanntmachung, je Maßnahme ein Absatz mit fetter Überschrift (Sportanlage, Feuerwehr, Schützenweg);
+    # Submission steht nur am Ende; kein Veröffentlichungsdatum
+    Stelle("elsfleth.de", "Stadt Elsfleth", "NI", (Liste(
+        "/politik-und-verwaltung/ausschreibungen/", r'<p class="wp-block-paragraph">\s*<strong>', bereich=(r"<main\b", r"</main>"), art=_A),)),
+    # 195 Löffingen: Überschrift (h2.frame-title) "Ausschreibung <Gegenstand>" mit Submission/Ausführungszeitraum;
+    # Rubrik "Beabsichtigte beschränkte Ausschreibungen" (ex ante); keine Veröffentlichungsdaten
+    Stelle("loeffingen.de", "Stadt Löffingen", "BW", (Liste(
+        "/rathaus-service/ausschreibungen/beabsichtigte-beschraenkte-ausschreibung", r'<h2 class="frame-title">\s*Ausschreibung\s',
+        titel_vorspann=r"Ausschreibung\s+", art=_P),)),
+    # 214 Sehmatal: Unterseite "Vergebene Aufträge VOB/VOL", Akkordeon (h4.accordion-title) je Auftrag mit Feldern a) bis e)
+    Stelle("sehmatal.de", "Gemeinde Sehmatal", "SN", (Liste(
+        "/rathaus/ausschreibungen/vergebene-auftraege-nach-vob/vol", r'<h4 class="accordion-title\s*"',
+        auftraggeber=(r"Name",) + AUFTRAGGEBER, art=_V),)),
+    # 234 Argenbühl: cEasy-Aufklappliste (cCore_swapList) mit Datum, Teaser, Text, PDF-Download
+    Stelle("argenbuehl.de", "Gemeinde Argenbühl", "BW", (Liste(
+        "/de/Rathaus/Buergerservice/Ausschreibungen", r'<div\b[^>]*class="cCore_swapList ', art=_A),)),
+    # 246 Egenhausen: nur Überschrift "Beschränkte Ausschreibung: ..." mit Hinweisbild (Inhalt im Bild), kein Text
+    Stelle("egenhausen.de", "Gemeinde Egenhausen", "BW", (Liste(
+        "/bauen-gewerbe/bauvergaben-ausschreibungen/", r'<h2 class="wp-block-heading">', bereich=(r"<main\b", r"</main>"),
+        titel_vorspann=r"(?:Beschränkte|Öffentliche) Ausschreibung:\s*", art=_P),), www=False),
+    # 262 Jestetten: Textblöcke je Auftrag (fette Beschriftungen "Auftragsgegenstand:", "Ort der Ausführung:", "Auftraggeber:"),
+    # Rubrik-Überschriften (h4.frame-title) "Ex-Post-Transparenz" bzw. "Ex-Ante-Transparenz"; keine Datumsangaben
+    Stelle("jestetten.de", "Gemeinde Jestetten", "BW", (Liste(
+        "/leben-wohnen/bauen-wohnen/vergabe-von-bau-und-planungsleistungen-der-gemeinde", r"<strong>\s*Auftragsgegenstand\s*:?\s*</strong>",
+        titel=(r"Auftragsgegenstand",), rubrik=r'<h4 class="frame-title">.*?</h4\s*>',
+        art_muster=((r"Ex-Post", _V), (r"Ex-Ante", _P))),)),
+    # 279 Oftersheim: "Ankündigung einer beschränkten Ausschreibung" (h3 "1. ...", "2. ...") und "Ankündigung über die
+    # Ausschreibung einer freihändigen Vergabe" (Absatz unter h2); keine Datumsangaben
+    Stelle("oftersheim.de", "Gemeinde Oftersheim", "BW", (Liste(
+        "/3086260", r'<h3 class="c-h3[^"]*"[^>]*>\s*\d+\.\s|<h2 class="c-h2[^"]*"[^>]*>\s*Ankündigung über die Ausschreibung',
+        bereich=(r'<h2 class="c-h2[^"]*"[^>]*>\s*Ankündigung einer', r'<h2 class="c-h2[^"]*"[^>]*>\s*Veröffentlichungen über'),
+        titel_vorspann=r"\d+\.\s+", art=_P),)),
+    # 300 VG Heideland-Elstertal-Schkölen: Seite "Öffentliche Ausschreibungen (VOB/VOL)" mit Absätzen unter fetter Überschrift
+    # (derzeit Kita-Trägerschaft der Gemeinde Heideland); News-Ticker ausgeblendet
+    Stelle("vg-hes.de", "Verwaltungsgemeinschaft Heideland-Elstertal-Schkölen", "TH", (Liste(
+        "/seite/664388/%C3%B6ffentliche-ausschreibungen-(vob-vol).html", r'<p class="tiny_p"><strong>',
+        bereich=(r"<h1>Öffentliche Ausschreibungen", r'id="content_footer"'), art=_A),)),
+    # 006 Östringen: TYPO3-Slideblock „Information über beabsichtigte Beschränkte Ausschreibungen“ (ein Eintrag, Eigenbetrieb
+    # Wasserversorgung); Datum steht als „Veröffentlichung: 13.10.2026“ (Baustein kennt nur „Veröffentlicht am“ usw.)
+    Stelle("oestringen.de", "Stadt Östringen", "BW", (Liste(
+        "/buergerservice-verwaltung/aktuelle-aussschreibungen/stadt", r'<h4 class="frame-title">\s*Information (?:ü|&uuml;)ber beabsichtigte',
+        bereich=(r'<h4 class="frame-title">\s*Information (?:ü|&uuml;)ber beabsichtigte', r"<!--\s*TYPO3SEARCH_end"), titel=(r"Auftragsgegenstand",), art=_P, auftraggeber=()),)),
+    # 030 Hellenthal: ein Absatzblock unter „Bekanntmachung über beabsichtigte Ausschreibungen“ (Direktauftrag/Bauleistung),
+    # „Veröffentlicht am“; Gegenstand in „Art der Leistung:“; keine Auftraggeber-Beschriftung
+    Stelle("hellenthal.de", "Gemeinde Hellenthal", "NW", (Liste(
+        "/rathaus/rathaus/ausschreibungen", r'<h3 class="">\s*Bekanntmachung (?:ü|&uuml;)ber beabsichtigte Ausschreibungen',
+        bereich=(r"<h3 class=\"\">\s*Bekanntmachung (?:ü|&uuml;)ber beabsichtigte", r"<!--\s*TYPO3SEARCH_end|</main>"), titel=(r"Art der Leistung",), titel_vorspann=r"Bauleistung\s*-\s*", art=_P, auftraggeber=()),)),
+    # 050 Sömmerda: Ex-post-Informationen als beschriftete Absätze ab „Vergabe-Nr.:“
+    Stelle("soemmerda.de", "Stadt Sömmerda", "TH", (Liste(
+        "/stadt/aktuelles/vergabe-auftraege", r"<p>\s*(?:<strong>)?\s*Vergabe-Nr\.", titel=(r"Leistungen",), titel_zusatz=None,
+        art=_V),)),
+    # 082 Rellingen: je H4 „Vergabemitteilung vom TT.MM.JJJJ“ (Datum nur in der Überschrift, vom Baustein nicht gelesen),
+    # Felder Maßnahme/Leistung/Vergabeverfahren, „Der Auftrag wurde an die Fa. … vergeben“
+    Stelle("rellingen.de", "Gemeinde Rellingen", "SH", (Liste(
+        "/wirtschaft/service-links/vergabemitteilungen", r"<h4>(?:\s*<(?:strong|u|span)\b[^>]*>)*\s*Vergabemitteilung vom", bereich=(r"Aktuelle Vergaben", r"<footer"), titel=(r"Ma(?:ß|ss)nahme",),
+        art=_V, auftraggeber=()),)),
+    # 102 Amt Kleine Elster: je Maßnahme eine H2-Überschrift mit Absätzen (Ausschreibung / Zuschlag / Angebotsfrist)
+    Stelle("amt-kleine-elster.de", "Amt Kleine Elster (Niederlausitz)", "BB", (Liste(
+        "/verwaltung/aktuelles/aktuelle-ausschreibungen", r"<h2>", bereich=(r'<h1 class="main-headline">', r"</main>"),
+        titel_vorspann=r"Ausschreibung\s+(?=Neubau)"),)),
+    # 128 Altdorf: zwei beschränkte Ausschreibungen (ex ante) als Absätze „2026-02-34 Blitzschutzarbeiten“ + Ausführungszeitraum;
+    # Projekt (Kindergarten St. Georg) steht in der Zeile davor, kein Datum der Veröffentlichung
+    Stelle("markt-altdorf.de", "Markt Altdorf", "BY", (Liste(
+        "/ausschreibungen-fuer-bauangelegenheiten", r"<p>\s*\d{4}-\d{2}-\d+\s", bereich=(r'class="indexhead__text"', r"Die Ex-ante-Bekanntmachung"),
+        art=_P, auftraggeber=()),)),
+    # 162 Bondorf: ein Freitext-Absatz „Beschränkte Ausschreibung Gartenbauarbeiten.“ mit Frist, kein Datum
+    Stelle("bondorf.de", "Gemeinde Bondorf", "BW", (Liste(
+        "/rathaus-gemeinderat/oeffentliche-ausschreibungen", r"<p>\s*Beschr(?:ä|&auml;)nkte Ausschreibung\b", bereich=(r"Die Gemeinde ist verpflichtet", r"<div class=\"section contentpage-below|</main>|<footer"),
+        titel_vorspann=r"Beschränkte Ausschreibung\s+", art=_A, auftraggeber=()),)),
+    # 176 Fichtenberg: ein Absatz „Öffentliche Ausschreibung – Neubau von drei Löschwasserbehältern“, Firma beauftragt;
+    # Datum nur im PDF-Link („… KB, 24.08.2026“)
+    Stelle("fichtenberg.de", "Gemeinde Fichtenberg", "BW", (Liste(
+        "/rathaus-service/aktuelles/bau/lieferausschreibungen-/-vergabe", r'<p class="hw_fe_parsed_text">\s*<strong>\s*(?:Öffentliche|&Ouml;ffentliche) Ausschreibung',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_vorspann=r"[ÖO]ffentliche Ausschreibung\s*[–-]\s*", art=_V, auftraggeber=()),)),
+    # 203 Neumark (Vogtland): Joomla-Artikel „Information über die Zuschlagserteilung nach § 20 Abs. 3 Nr. 2 VOB/A“ mit
+    # „Maßnahme 1/2/3“; Datum und Auftraggeber stehen vor den Maßnahmen (nicht im Block)
+    Stelle("neumark-vogtland.de", "Gemeinde Neumark", "SN", (Liste(
+        "/aktuelles/amtliche-bekanntmachungen/freihaendige-vergaben-ab-einem-auftragswert-von-mehr-als-15-000-00-eur-ohne-umsatzsteuer",
+        r"<p>(?:\s*<(?:span|strong)\b[^>]*>)*\s*Ma(?:ß|ss)nahme\s+\d+:", bereich=(r"com-content-article__body", r"</div>"),
+        titel=(r"Ma(?:ß|ss)nahme\s+\d+",), art=_V, auftraggeber=()),), www=False),
+    # 220 VG Hainich-Werratal: ein Eintrag „Bekanntmachung über vergebenen Auftrag (UVgO)“; Datum nur „(Zuschlagserteilung: 09.03.2026)“
+    Stelle("vg-hainich-werratal.de", "Verwaltungsgemeinschaft Hainich-Werratal", "TH", (Liste(
+        "/seite/538179/ausschreibungen-und-auftragsvergaben.html", r"<strong>\s*Bekanntmachung (?:ü|&uuml;)ber vergebene[rn]? Auftra",
+        bereich=(r"Dienst- und Lieferauftr", r"Gem(?:ä|&auml;)ß\s*§\s*30 UVgO\s*-\s*Vergabebekanntmachung"),
+        titel=(r"Art und Umfang der Leistung",), art=_V),)),
+    # 248 Ellerau: WordPress-Seite; Einträge je H4 (Kauf Feuerwehrfahrzeug = VgV offenes Verfahren), der Mietvertrag „Parkcafé“
+    # ist keine Vergabe; „Veröffentlicht am Do. 24.02.2022“ (Wochentag vor dem Datum, nicht lesbar) steht vor der H4 im Tabellenkopf
+    Stelle("ellerau.de", "Gemeinde Ellerau", "SH", (Liste(
+        "/auftragsvergaben/", r"<h4>", bereich=(r'class="entry-content', r"</article>"),
+        ausschluss=r"Mietvertrag|Gewerberaum", art=_A, auftraggeber=()),), www=False),
+    # 264 Kahla: Bekanntmachungen § 20 Abs. 3 VOB/A und § 30 UVgO als Folge von Absätzen, „Angaben zum Auftraggeber:“,
+    # Gegenstand „Art und Umfang der Leistung“, Datum am Ende „Kahla, den 27.09.2024“
+    Stelle("kahla.de", "Stadt Kahla", "TH", (Liste(
+        "/cs/Ausschreibungen_und_Auslegungen.php", r"<b>\s*Bekanntmachung (?:ü|&uuml;)ber vergebene Auftr", bereich=(r"Start Inhalt", r"Ende Inhalt"),
+        titel=(r"Art und Umfang der Leistung",), auftraggeber=(r"Angaben zum Auftraggeber",), art=_V),), www=False),
+    # 282 Rechberghausen: Rubrik „Vergebene Aufträge“, je Maßnahme eine H4-Überschrift, darunter die Firma; kein Datum
+    Stelle("rechberghausen.de", "Gemeinde Rechberghausen", "BW", (Liste(
+        "/de/buergerservice-rathaus/rathaus/ausschreibungen/vergebene-auftraege", r'<h4 class="">', bereich=(r"Informationen (?:ü|&uuml;)ber aktuelle Vergabebekanntmachungen", r"<!--\s*No index start 2|<div id=\"layout03\""),
+        art=_V, auftraggeber=()),)),
+    # 035 Oßling: Verwaltungsportal-Aufklapper „5. öffentliche Ausschreibungen“ mit vergebener Baumaßnahme (kein Datum);
+    # die Abschnitte 1-4 sind leer („Zur Zeit keine …“), der Fahrzeugverkauf danach ist keine Vergabe
+    Stelle("ossling.de", "Gemeinde Oßling", "SN", (Liste(
+        "/seite/788229/ausschreibung.html", r'<p class="tiny_p">Baumaßnahme\b', bereich=(r"5\. öffentliche Ausschreibungen", r"<hr>"),
+        art=_V, auftraggeber=()),)),
+    # 068 Klingenberg (VG): Verwaltungsportal; Transparenzbekanntmachung (Datum allein in der ersten Zeile, beabsichtigte
+    # Vergabe) und je Los ein Aufklapper „Ex post nach § 20 Abs. 3 VOB/A“ mit Auftragsgegenstand und beauftragtem Unternehmen
+    Stelle("gemeinde-klingenberg.de", "Verwaltungsgemeinschaft Klingenberg", "SN", (Liste(
+        "/seite/809288/ausschreibungen-vob-vol.html",
+        r'<p class="tiny_p">\d{2}\.\d{2}\.\d{4}</p><p class="tiny_p">Transparenzbekanntmachung|<details class="ds-wrap-collabsible"',
+        bereich=(r'<div class="template-page', r'id="content_footer"'),
+        titel=(r"Auftragsgegenstand", r"LEADER-Vorhaben"), art_muster=((r"Transparenzbekanntmachung", _P),),
+        auftraggeber=()),)),
+    # 084 Sibbesse: GeoCMS, Ex-post-Transparenz; je Eintrag fett Maßnahme nach <hr />; Datum steht allein als LETZTE Zeile
+    # („10.06.2026“), vom Baustein nicht erkannt (nur Datum in den ersten Zeilen)
+    Stelle("sibbesse.de", "Gemeinde Sibbesse", "NI", (Liste(
+        "/de/exposttransparenz.html", r"<hr\s*/>\s*<p><strong>", bereich=(r"Vergebene Auftr(?:&auml;|ä)ge gem", r"gcmedialist|</article>"), art=_V),)),
+    # 104 Amt Mittelholstein: TYPO3-News-Liste; Datum, Schulverband (nur als Label), Titel steht im Teaser nach
+    # „Ausschreibungsbekanntmachung:“
+    Stelle("amt-mittelholstein.de", "Amt Mittelholstein", "SH", (Liste(
+        "/verwaltung-politik/ausschreibungen-vergaben/ausschreibungen-vob/vol/vof/uvgo", r'<article class="news news-list news-list-item"',
+        bereich=(r"<main\b", r"</main>"), titel=(r"Ausschreibungsbekanntmachung", r"Ausschreibung"), art=_A, auftraggeber=()),)),
+    # 147 Thurnau: TYPO3, je Vergabe eine Überschrift „… – Ex-post-Transparenz“, darunter Lead (Gegenstand), Aktenzeichen,
+    # Zuschlag; kein Datum
+    Stelle("thurnau.de", "Markt Thurnau", "BY", (Liste(
+        "/bauen-wohnen/vergaben-/-beauftragungen", r'<h2 class="element-header\b[^"]*">\s*<span>[^<]*Ex-post-Transparenz',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel=(r"[^:]*Ex-post-Transparenz",), art=_V, auftraggeber=()),)),
+    # 164 Burgau: cEasy-Freitext; Überschrift h3 „Beschränkte Ausschreibung gemäß VOB“ (nach Leerzeilen), darunter Gegenstand,
+    # Submission, Ausführung; kein Veröffentlichungsdatum
+    Stelle("burgau.de", "Stadt Burgau", "BY", (Liste(
+        "/Aktuelles/Ausschreibungen", r"<br\s*/>\s*(?:Beschränkte|Öffentliche|Freihändige)[^<]*</h3>",
+        bereich=(r'class="mainEditorContentArea', r'class="mainExtraContentArea'),
+        titel=(r"(?:Beschränkte|Öffentliche|Freihändige)\s[^:]*",), art=_A, auftraggeber=()),)),
+    # 183 Schluchsee: TYPO3-Akkordeon, je Ausschreibung Überschrift und PDF-Link; kein Datum
+    Stelle("gemeinde-schluchsee.de", "Gemeinde Schluchsee", "BW", (Liste(
+        "/rathaus/ausschreibungen-und-bekanntmachungen/oeffentliche-ausschreibungen", r'<div class="accordion-item card"',
+        bereich=(r'<div class="accordion"', r"TYPO3SEARCH_end"), art=_A),)),
+    # 204 Neustadt (Hessen): Akkordeon je Vergabebekanntmachung nach § 30 UVgO (Überschrift „Gegenstand - Nummer“), Felder
+    # Auftraggeber, beauftragtes Unternehmen, Verfahrensart, Art und Umfang; kein Datum
+    Stelle("neustadt-hessen.de", "Stadt Neustadt (Hessen)", "HE", (Liste(
+        "/rathaus-politik/rathaus-stadt-neustadt/vergabebekanntmachungen.html", r'<div class="accordion-item wbc-blog-item', art=_V),)),
+    # 223 Weinsberg: Einzelartikel (IONAS), Datum „29. September 2026“ (Monatsname) wird vom Baustein nicht erkannt;
+    # Listenseite /gewerbe-und-bauen/ausschreibungen/ unbekannt in diesem Baustein
+    Stelle("weinsberg.de", "Stadt Weinsberg", "BW", (Liste(
+        "/nachrichten/2026/september/oeffentliche-ausschreibung-nach-vob-a/", r'<h1 id="[^"]*" class="headline article-headline',
+        bereich=(r"<main\b", r"</main>"), titel=(r"Die Stadt Weinsberg schreibt[^:]*",), art=_A, auftraggeber=()),)),
+    # 239 Bobritzsch-Hilbersdorf: Verwaltungsportal, geplante Ausschreibung (h5 Gegenstand, Art/Umfang/Leistungszeitraum),
+    # Datum nur „Ort, 6. Mai 2024“ (Monatsname, nicht erkannt)
+    Stelle("bobritzsch-hilbersdorf.de", "Gemeinde Bobritzsch-Hilbersdorf", "SN", (Liste(
+        "/seite/219430/vergabeinformation.html", r'<h5>[^<]*[A-Za-zÄÖÜäöü][^<]*</h5>\s*<p class="tiny_p"><strong>Art der Leistung',
+        bereich=(r"<h2>Informationen", r'id="content_footer"'), art=_P, auftraggeber=()),)),
+    # 250 Eschau: Einzelmeldung (Aktuelles) mit Teilnahmewettbewerb des ZV AMME; Datum allein nach der Überschrift, Titel
+    # in der Zeile darunter
+    Stelle("eschau.de", "Markt Eschau", "BY", (Liste(
+        "/markt-eschau/aktuelles/oeffentlicher-teilnahmewettbewerb-nach-voba/", r'<section class="meldung\b',
+        titel=(r"\d{1,2}\.\d{1,2}\.\d{4}",), art=_A, auftraggeber=()),)),
+    # 266 Kitzscher: Detailseite je Maßnahme (Oberschule, Los 8), Unterlagen auf evergabe.de; kein Datum
+    Stelle("kitzscher.de", "Stadt Kitzscher", "SN", (Liste(
+        "/wirtschaft/stadtentwicklung/bau-und-planungsleistungen/vergabe-bauleistungen-oberschule-kitzscher", r'<h1 id="pagetitle"',
+        bereich=(r'<h1 id="pagetitle"', r"</article>"), titel=(r"Maßnahme",), titel_zusatz=r"Los \d+", art=_A, auftraggeber=()),), www=False),
+    # 287 Samerberg: Newsartikel, Datum allein vor der Überschrift, Titel in der Zeile darunter
+    Stelle("samerberg.de", "Gemeinde Samerberg", "BY", (Liste(
+        "/ausschreibung-winterdienst-fuer-die-gemeinde-samerberg", r'<div class="text-center pubdate">',
+        bereich=(r'class="container news-detail"', r"</main>"), titel=(r"\d{1,2}\.\d{1,2}\.\d{4}",), art=_A, auftraggeber=()),), www=False),
+    # 303 Weisweil: WordPress-Beitrag; Datum „17. Mai 2023“ (Monatsname) liegt vor dem Block und wird nicht gelesen
+    Stelle("weisweil.de", "Gemeinde Weisweil", "BW", (Liste(
+        "/oeffentliche-ausschreibung-von-bauleistungen/", r'<div class="entry-content">\s*<p><strong>',
+        bereich=(r'<div class="entry-content">', r"</article>"), titel=(r"Öffentliche Ausschreibung von Bauleistungen",), art=_A, auftraggeber=()),)),
+    # --- Welle 18, Rest (23.11.2026): Tabellen (eine Zeile je Auftrag, ``tabelle``) und Textseiten -----------------------------
+    Stelle("helgoland.de", "Gemeinde Helgoland", "SH", (Liste(
+        "/rathaus/rathausundpolitik/vergabebekanntmachung/", r"Auftragsgegenstand", tabelle=True, titel=(r"Auftragsgegenstand[^:]*",),
+        datum_muster=r"^Publikation:.*", art=_V, auftraggeber=()),)),
+    Stelle("sg-niedernwoehren.de", "Samtgemeinde Niedernwöhren", "NI", (Liste(
+        "/rathaus-politik/ausschreibungen/", r"Auftragsgegenstand", tabelle=True, titel=(r"Auftragsgegenstand",), titel_zusatz=r"Ort der Auftragsausführung",
+        datum_muster=r"^Datum der Auftragsvergabe:.*", art=_V),)),
+    # Hopsten: Tabellen „Ex-ante-Veröffentlichungen“ und „Ex-post-Veröffentlichungen“, je Zeile ein Bekanntmachungs-PDF
+    Stelle("hopsten.de", "Gemeinde Hopsten", "NW", (Liste(
+        "/wirtschaft/ausschreibungen/", r"Kurzbeschreibung", tabelle=True, titel=(r"Kurzbeschreibung",), datum_muster=r"^Veröffentlichung:.*",
+        rubrik=r"<(h\d|strong|b)\b[^>]*>(?:(?!</\1).){0,200}Ex-(?:ante|post)(?:(?!</\1).){0,200}</\1\s*>",
+        art_muster=((r"Ex-ante", _P), (r"Ex-post", _V)), auftraggeber=()),)),
+    Stelle("aichwald.de", "Gemeinde Aichwald", "BW", (Liste(
+        "/start/rathaus+_+service/ausschreibungen+_+vergaben.html", r"Beauftragtes Unternehmen|Zeitraum der Ausschreibung", tabelle=True,
+        titel=(r"Auftrag", r"Bauvorhaben"), titel_zusatz=r"Leistung", datum_muster=r"^Datum:.*", ausschluss=r"derzeit keine",
+        rubrik=r"<h\d[^>]*>.*?</h\d\s*>", art_muster=((r"Beabsichtigte", _P), (r"Zuschlag|Beschränkte Ausschreibungen ohne", _V)), auftraggeber=()),)),
+    Stelle("nussloch.de", "Gemeinde Nußloch", "BW", (Liste(
+        "/rathaus-service/oeffentliche-bekanntmachungen/auftragsvergaben-nach-20-abs-3-vob/a/seite-1/suche-none", r"beendete Ausschreibung", tabelle=True,
+        titel=(r"beendete Ausschreibung",), art=_V, auftraggeber=()),)),
+    # Belm: Ex-ante-Tabelle (Ausführungszeitpunkt) und Ex-post-Tabelle (Auftragnehmer); Spaltenköpfe entscheiden die Art
+    Stelle("belm.de", "Gemeinde Belm", "NI", (Liste(
+        "/Bauen-Wohnen/Bauen-Baugebiete/Vergabe-von-Auftr%C3%A4gen/", r"Auftragsgegenstand", tabelle=True, titel=(r"Auftragsgegenstand",),
+        titel_zusatz=r"Ort der Vertrags-? ?ausführung", art_muster=((r"Ausführungszeitpunkt", _P),), auftraggeber=()),)),
+    Stelle("dargun.de", "Stadt Dargun", "MV", (Liste(
+        "/ausschreibung-vergabe.html", r"Aktenzeichen", tabelle=True, titel=(r"Bezeichnung",), datum_muster=r"^Datum:.*", art=_V, auftraggeber=()),)),
+    Stelle("vg-montabaur.de", "Verbandsgemeinde Montabaur", "RP", (Liste(
+        "/leben-erleben/wirtschaft/zentrale-vergabestelle/aktuelle-ausschreibungen/", r"ELViS", tabelle=True,
+        titel=(r"Öffentliche Ausschreibung[^:]*", r"Ausschreibung nach UVgO", r"Beschränkte Ausschreibungen[^:]*", r"Ausschreibungen nach VgV[^:]*"),
+        ausschluss=r"Liegen momentan nicht vor", art=_A, auftraggeber=()),)),
+    # VG Rüdesheim: Maßnahme als Gruppenzeile über den Gewerken
+    Stelle("vg-ruedesheim.de", "Verbandsgemeinde Rüdesheim", "RP", (Liste(
+        "/ihre-verbandsgemeinde/service/zentrale-vergabestelle/aktuelle-ausschreibungen/", r"Öffentliche Ausschreibungen|Auftragsgegenstand", tabelle=True,
+        titel=(r"Öffentliche Ausschreibungen[^:]*", r"Auftragsgegenstand"), titel_rubrik=True, rubrik=r"<h\d[^>]*>.*?</h\d\s*>",
+        art_muster=((r"beabsichtigte", _P), (r"Öffentliche Ausschreibung", _A)), auftraggeber=()),)),
+    Stelle("lg-buttstaedt.de", "Stadt Buttstädt", "TH", (Liste(
+        "/buergerservice/ausschreibungen/vergabe-von-auftraegen", r"Name und Anschrift des Auftraggebers", tabelle=True,
+        titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"), titel_zusatz=r"Ort", datum_muster=r"^Erstellt am:.*", auftraggeber=()),), www=False),
+    Stelle("lucka.de", "Stadt Lucka", "TH", (Liste(
+        "/wirtschaft-wohnen-lucka/ausschreibungen-stadt-lucka", r"Vergabeverfahren", tabelle=True, titel=(r"Bauvorhaben", r"Leistung"),
+        titel_zusatz=r"Auftragsgegenstand", art_muster=((r"Zeitraum der Ausführung", _P),), auftraggeber=()),)),
+    Stelle("herzlake.de", "Samtgemeinde Herzlake", "NI", (Liste(
+        "/machen/bauen-wohnen/ex-post-transparenz/", r"beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand[^:]*",), art=_V),)),
+    Stelle("altheim-info.de", "Gemeinde Altheim", "BW", (Liste(
+        "/aktuelles/ausschreibungen-und-vergaben/", r"Vergebene Aufträge|Aktuelle Ausschreibungen", tabelle=True,
+        titel=(r"Vergebene Aufträge", r"Aktuelle Ausschreibungen"), ausschluss=r"Momentan gibt es keine",
+        titel_vorspann=r"\d{2}\.\d{2}\.\d{4}\s*", titel_nachspann=r"\s*\(PDF\)$", datum_muster=r"^Vergebene Aufträge:\s*\d{2}\.\d{2}\.\d{4}",
+        art_muster=((r"Vergebene", _V),), auftraggeber=()),), www=False),
+    # Voerde: Einträge verweisen auf das Deutsche Ausschreibungsblatt (Vergabenummer S-VOERDE-…)
+    Stelle("voerde.de", "Stadt Voerde (Niederrhein)", "NW", (Liste(
+        "/wirtschaft-arbeit/ausschreibungen", r"Vergabenummer", tabelle=True, titel=(r"Auftrag",), art=_A, auftraggeber=()),)),
+    Stelle("vg-eutin-suesel.de", "Stadt Eutin", "SH", (Liste(
+        "/Stadt-Eutin/Rathaus/Ausschreibungen/", r"Fachdienst", tabelle=True, titel=(r"Inhalt",), datum_muster=r"^Datum:.*",
+        titel_nachspann=r"(?<=Eutin)\s+(?:Die|Der|Das|In)\s.*$", auftraggeber=()),)),  # Zelle: Titel fett, dann Absätze Text
+    Stelle("lg-uder.de", "Verwaltungsgemeinschaft Uder", "TH", (Liste(
+        "/verwaltung/ausschreibungen/vergabe/vergabeinformation", r"Ausführende Firma", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V,
+        auftraggeber=()),)),
+    Stelle("jettingen.de", "Gemeinde Jettingen", "BW", (Liste(
+        "/de/Rathaus/-Vergaben-Ausschreibungen", r"Bauvorhaben", tabelle=True, titel=(r"Bauvorhaben",), titel_zusatz=r"Leistung",
+        rubrik=r"<h\d[^>]*>.*?</h\d\s*>", art_muster=((r"Beabsichtigte", _P), (r"Vergebene", _V), (r"Öffentliche", _A)), auftraggeber=()),)),
+    Stelle("luehe.de", "Samtgemeinde Lühe", "NI", (Liste(
+        "/veroeffentlichung/typ/2241/Auftragsvergaben.html", r"Ausgabe", tabelle=True, titel=(r"Ausgabe",), datum_muster=r"^Er\s?schie\s?nen:.*",
+        art_muster=((r"Ex-Ante", _P), (r"Ex-Post|Bieterinformation", _V), (r"Vergabeunterlagen", _A)), auftraggeber=()),)),
+    # Friedland: Bekanntmachungen aller Art je Jahr; nur Zeilen mit „Vergabe“
+    Stelle("friedland-nl.de", "Stadt Friedland (Niederlausitz)", "BB", (Liste(
+        "/bekanntmachungen/index.php", r"Veröffentlicht am", tabelle=True, titel=(r"Titel",), datum_muster=r"^Veröffentlicht am:.*",
+        ausschluss=r"^(?!.*Vergabe)", titel_nachspann=r"\s+Bereitgestellt von.*$", art=_V, auftraggeber=()),)),
+    # Textseiten (Einzelartikel bzw. Bekanntmachung als Felder)
+    Stelle("durach-allgaeu.de", "Gemeinde Durach", "BY", (Liste(
+        "/news/detail/beschraenkte-ausschreibung", r"<h1\b", bereich=(r"<h1\b", r"TYPO3SEARCH_end"), titel=(r"Beschränkte Ausschreibung",), art=_P,
+        auftraggeber=()),), www=False),
+    Stelle("unterneukirchen.de", "Verwaltungsgemeinschaft Unterneukirchen", "BY", (Liste(
+        "/ausschreibung-errichtung-eines-allwetterplatzes-in-84556-kastl/", r"<h2\b", bereich=(r"<main\b", r"Vorheriger Beitrag|<footer"),
+        titel=(r"Maßnahme",), art=_A),)),
+    # Kappeln (iKISS): die Seite liefert nur mit ihrer Abfrage ``ModID=255&FID=…`` Inhalt
+    Stelle("kappeln.de", "Stadt Kappeln", "SH", (Liste(
+        "/Unsere-Stadt/Mitteilungen/%C3%96ffentliche-Bekanntmachung-Auftragsvergabe-zur-Instandsetzung-des-%C3%B6stlichen-Trichters-des-Heringszaunes.php"
+        "?ModID=255&FID=2989.68808.1", r"<article\b", bereich=(r"<article\b", r"Kurzmen|<footer"), titel=(r"Auftragsgegenstand",), art=_V),)),  # Datum vor der Überschrift
+    Stelle("bruchhausen-vilsen.de", "Samtgemeinde Bruchhausen-Vilsen", "NI", (Liste(
+        "/portal/bekanntmachungen/bekanntmachung-von-erteilten-bauauftraegen-nach-vob-a-900000168-21890.html?rubrik=900000002",
+        r"Die Samtgemeinde Bruchhausen-Vilsen gibt", bereich=(r"Inhaltsbereich", r"javascript:history\.back"), titel=(r"Baumaßnahme",),
+        titel_zusatz=r"Angebot für", datum_muster=r"Amtliche Bekanntmachung vom \d{2}\.\d{2}\.\d{4}", art=_V),)),
+    # Langelsheim (iKISS): Überschrift (h5) je Verfahren unter der Rubrik (h2); die Datei-Links liefern unserem User-Agent
+    # HTTP 404 (siehe kommunal_links), der Eintrag steht im Text
+    Stelle("langelsheim.de", "Stadt Langelsheim", "NI", (Liste(
+        "/Verwaltung-Politik/Ausschreibung-Vergabe/Ausschreibungen/", r"<h5\b", bereich=(r"<h1", r"Weitere Informationen"),
+        rubrik=r"<h2\b[^>]*>.*?</h2\s*>", art_muster=((r"Absicht", _P), (r"Öffentliche Ausschreibung", _A)), auftraggeber=()),)),
+    # Nachtrag 23.11.2026 (Hinweis der Kommunal-Scan-Sitzung): Pleidelsheim (Hirsch & Wölfl), je Eintrag ein Akkordeon-Rahmen
+    # mit h2-Titel; die Ausschreibung verweist auf ihr PDF (Begleitdatei), die Vergaben stehen nur im Text (Art der Vergabe,
+    # Leistung, Unternehmen). Beide Seiten hier, damit der Host in einer Kennung bleibt; kein Datum auf den Seiten.
+    Stelle("pleidelsheim.de", "Gemeinde Pleidelsheim", "BW", tuple(Liste(
+        f"/rathaus-buergerservice-gemeinderat/ausschreibungen/{pfad}", r'<div id="c\d+" class=" frame frame-accordion',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), art=art, auftraggeber=())
+        for pfad, art in (("oeffentliche-und-beschraenkte-ausschreibungen", _A), ("veroeffentl-von-vergaben", _V)))),
+    # 25.11.2026 (Nachlese der Unternehmen, Klasse E): Berliner Wasserbetriebe AöR, drei Tabellen geplanter EU-weiter
+    # Ausschreibungen für Ingenieurleistungen (Werke, Netze, Rahmenverträge Netze; Stand Juni 2026), je Zeile eine
+    # Vorinformation. Laufende Verfahren stehen auf der Plattform der Vergabekooperation Berlin (Konto), nicht hier. Titel:
+    # „Ort/Maßnahme“ (Netze: Projektnummer und Straße), sonst die Kurzbeschreibung (Werke; Maßnahme „n.n.“). Kein Datum.
+    Stelle("bwb.de", "Berliner Wasserbetriebe", "BE", (Liste(
+        "/de/ausschreibungen-und-vergabe.php", r"Leistungsbeginn, geplant", tabelle=True, bereich=(r"<main\b", r"</main>"),
+        titel=(r"Ort/Maßnahme(?=:(?!\s*n\.\s?n\.))", r"Kurzbeschreibung"), art=_P, auftraggeber=()),)),
+    # 25.11.2026 (Zweckverbands-Nachlese mit Sitemap): Verbände mit vergebenen Aufträgen nur auf der eigenen Seite.
+    # Wasserbeschaffungsverband Mittelschwansen: Tabelle nach § 20 VOB/A (Monat, Verfahren, Leistung, Ort, Unternehmen)
+    Stelle("wbv-mittelschwansen.de", "Wasserbeschaffungsverband Mittelschwansen", "SH", (Liste(
+        "/ausschreibungen", r"beauftragten", tabelle=True, titel=(r"Art und Umfang der Leistung",), titel_zusatz=r"Ort der Ausführung",
+        art=_V, auftraggeber=()),)),
+    # Wasserverband Nordangeln: „Ausschreibungsergebnisse“ auf der Seite Aktuelles, Ninja-Tables-Tabelle mit leerer
+    # Kopfzeile; die Spalten entsprechen der Vorlage des Landes (wie Mittelschwansen). Drei gleiche Zeilen (Mai 2026,
+    # Grundhof) stehen so in der Tabelle und zählen je für sich („-2“, „-3“).
+    Stelle("wv-nordangeln.de", "Wasserverband Nordangeln", "SH", (Liste(
+        "/aktuelles/", r'data-placeholder="Add New"', tabelle=True, bereich=(r">Ausschreibungsergebnisse<", r"<footer|</main>"),
+        spalten=("Auftragsvergabe", "Vergabeverfahren", "Art und Umfang der Leistung", "Ort der Ausführung", "Name des beauftragten Unternehmens"),
+        titel=(r"Art und Umfang der Leistung",), titel_zusatz=r"Ort der Ausführung", art=_V, auftraggeber=()),)),
+    # Gewässerunterhaltungsverband Schwarza/Königseer Rinne: je Auftrag ein Absatz (Gegenstand) und darunter eine Liste
+    # (Vergabeverfahren, beauftragtes Unternehmen, Zeitraum); nur über http erreichbar
+    Stelle("gewaesserunterhaltungsverband-schwarza-koenigseer-rinne.de", "Gewässerunterhaltungsverband Schwarza/Königseer Rinne", "TH", (Liste(
+        "/Informationspflicht-zu-Vergaben/", r"<p>(?:(?!</p>).)*</p>\s*<ul>", bereich=(r"Folgende Auftr", r"</main>|<footer|cm_content_footer"),
+        # iHWSK-Gutachten: der Nachsatz „unter Berücksichtigung der Ermittlung der Starkregengefährdung …“ bleibt im Volltext
+        titel_nachspann=r"\s+unter Berücksichtigung der Ermittlung der Starkregengefährdung.*$", art=_V, auftraggeber=()),), www=False, http=True),
+    # Regionalverband Ostwürttemberg: vergebene Aufträge nach § 30 UVgO als Akkordeon (Projekt als Kopf, Angaben beschriftet)
+    Stelle("ostwuerttemberg.org", "Regionalverband Ostwürttemberg", "BW", (Liste(
+        "/verband/vergebene_auftraege/", r'<div class="card">', bereich=(r'class="accordion"', r'class="footer"'),
+        titel_zusatz=r"Auftragsgegenstand", art=_V),)),
+    # VHS-Zweckverband Rhein-Sieg: Akkordeon „Öffentliche Bekanntmachungen“, darin auch Satzung und Korruptionsbekämpfung;
+    # nur Kästen mit „Vergabe“ im Kopf
+    Stelle("vhs-rhein-sieg.de", "Volkshochschulzweckverband Rhein-Sieg", "NW", (Liste(
+        "/oeffentliche-bekanntmachungen/", r'<div class="panel acc-group">', bereich=(r"Öffentliche Bekanntmachungen", r"</main>|<footer"),
+        ausschluss=r"^(?!.*Vergabe)", titel_vorspann=r'Bekanntmachung Vergabe\s*"?', titel_nachspann=r'"$', art=_V),)),
+    # ZV Nord-Ost-Gruppe Neunburg vorm Wald: „Vergabeinformationen“, je Auftrag ein Textbaustein a) Leistung b) Verfahren
+    # c) Unternehmen d) Zeitraum unter den Jahresüberschriften „Gewerke 2026“ …
+    Stelle("nog-neunburg.de", "Zweckverband zur Wasserversorgung der Nord-Ost-Gruppe Neunburg vorm Wald", "BY", (Liste(
+        "/bekanntmachungen/", r'<div id="c\d+" class="csc-default[^"]*">\s*<!--\s*(?:Header|Text|Image block): \[begin\] -->',
+        # nur Bausteine, deren erste Zeile „a) …“ ist (nicht die Jahresüberschriften, Kontakt und Aktuelles darunter)
+        bereich=(r"Gewerke 20\d\d", r"</body>"), ausschluss=r"^(?!.* a\) )", titel_vorspann=r"a\)\s*", art=_V, auftraggeber=()),)),
+    # Welle 25 (25.11.2026): Bezirk Schwaben, Akkordeon „Ex-Post-Bekanntmachungen“ (Kopf „Gegenstand: TT.MM.JJJJ“, darin
+    # Auftraggeber, Verfahren mit Vergabenummer BS_JJJJ_NNN, Auftragsgegenstand, Ort, Zeitraum, beauftragtes Unternehmen)
+    Stelle("bezirk-schwaben.de", "Bezirk Schwaben", "BY", (Liste(
+        "/ausschreibungen/", r'<div id="" class="card accordion-item\b', bereich=(r"Ex-Post-Bekanntmachungen", r"accordion-footer"),
+        titel=(r"Auftragsgegenstand",), art=_V, datum_muster=r"^.+:\s*\d{1,2}\.\d{1,2}\.\d{4}$"),)),
+    # Welle 26 (25.11.2026): Gemeinde Edewecht, „Ex-post/ante-Transparenz“ – je Verfahren ein Beitrag (Titel, Vergabeverfahren,
+    # Ort; nach Zuschlag Auftragnehmer und Auftragsdatum). Nur die Beiträge mit Auftragnehmer: 177 weitere tragen den
+    # Status „offen“ ohne jedes Datum (bis 2019 zurück), sie sind keine erkennbar laufenden Ausschreibungen
+    Stelle("edewecht.de", "Gemeinde Edewecht", "NI", (Liste(
+        "/aktuell/ausschreibungen/ex-post-transparenz/", r'<article class="post-\d+ ausschreibung type-ausschreibung\b',
+        art=_V, pflicht=r"^Auftragnehmer:", datum_muster=r"^Auftragsdatum:\s*\d{1,2}\.\d{1,2}\.\d{4}"),), www=False),
+    # --- Welle 27 (27.11.2026): weitere Ex-post-Listen aus dem Abgleich der Städte und kleinen Kommunen ---------------
+    # Halberstadt (GeoCMS-Seite, ohne Dateien): eine Tabelle nach § 20 Abs. 3 VOB/A und § 30 UVgO mit Auftraggeber
+    # (auch Verbandsgemeinde Egelner Mulde, Entsorgungswirtschaft Harz u. a.), Vergabenummer, Datum, Verfahren,
+    # Gegenstand, Ort und beauftragtem Unternehmen
+    Stelle("halberstadt.de", "Stadt Halberstadt", "ST", (Liste(
+        "/de/vergebene-auftraege.html", r"Vergabenummer", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V),)),
+    # Hohe Börde (TYPO3): Akkordeon „In Auftrag gegebene Bauvorhaben“ je Zeitraum, darin je Auftrag ein Absatz mit der
+    # Maßnahme fett und darunter Auftraggeber, Verfahren, Auftragsgegenstand, Ort, Auftragnehmer; kein Tagesdatum. Die
+    # Absätze sind unregelmäßig (``<p><i><strong>``, ``<p><br><strong>``, elf Aufträge in einem Absatz, Angaben über zwei
+    # Absätze verteilt): ein Eintrag beginnt deshalb bei jeder fetten Maßnahme
+    Stelle("hoheboerde.de", "Gemeinde Hohe Börde", "ST", (Liste(
+        "/wirtschaft-bauen-verkehr/ausschreibung-e-vergabe", r"<strong>\s*[^<\s]", bereich=(r"In Auftrag gegebene Bauvorhaben", r"</main>|<footer"),
+        # „Auftragsgegenstand: Los 27 TischlerarbeitenOrt der Ausführung: …“ (Zeilenumbruch fehlt teils)
+        titel_zusatz=r"Auftragsgegenstand", titel_nachspann=r"\s*Ort der Ausführung\s*:.*$", pflicht=r"Auftragnehmer", art=_V),)),
+    # --- Welle 28 (27.11.2026) ---
+    # Norderstedt (iKISS) „vergebene Aufträge“: Akkordeon je Auftrag (Überschrift „Gebäudewirtschaft / Maßnahme - Gewerk“),
+    # darin Auftraggeber, Kontakt, Verfahren, Ort, Gegenstand, beauftragtes Unternehmen und Monat („11/2026“)
+    Stelle("norderstedt.de", "Stadt Norderstedt", "SH", (Liste(
+        "/Politik-und-Rathaus/Ausschreibungen/Vergebene-Auftr%C3%A4ge/", r'<h2 class="accordion-title"',
+        # Ende großschreibungsgenau: die Akkordeons tragen selbst ``<div class="randspalte …">``
+        bereich=(r'<div id="readthis"', r"</main>|<footer|(?-i:Randspalte)"), art=_V),)),
+    # Buxtehude (NOLIS) „Vergabewesen“: Tabelle der Zuschlagserteilungen; die Köpfe sind verrutscht – unter „Ort der
+    # Ausführung“ steht die Leistung, unter dem ersten „Zeitraum der Ausführung“ der Ort
+    Stelle("buxtehude.de", "Hansestadt Buxtehude", "NI", (Liste(
+        "/stadt-verwaltung/vergabewesen/", r"Name des Auftragnehmers", tabelle=True, titel=(r"Ort der Ausführung",),
+        titel_zusatz=r"Zeitraum der Ausführung", art=_V, auftraggeber=()),)),
+    # Leinefelde-Worbis (IONAS) „Bekanntmachungen“: Akkordeon je Vergabe („Auftragsvergabe in Anlehnung an § 20 Abs. 3
+    # VOB/A“), darin „Leistung: …“, Verfahren, „Vergabenummer: 14/2026“ und das beauftragte Unternehmen
+    Stelle("leinefelde-worbis.de", "Stadt Leinefelde-Worbis", "TH", (Liste(
+        "/de/rathaus/stadtverwaltung/ausschreibungen-bekanntmachungen/bekanntmachungen/", r'<li class="accordion-item"',
+        bereich=(r'class="xhtmlcomponent component-accordion', r"</main>|<footer"), titel=(r"Leistung",), art=_V, auftraggeber=()),)),
+)
+NACH_HOST = {s.host: s for s in STELLEN}
+
+
+def stelle_und_liste(seiten_url: str) -> tuple[Stelle, Liste]:
+    stelle = NACH_HOST.get(host_kurz(seiten_url))
+    if stelle:
+        for liste in stelle.listen:
+            if unquote(liste.pfad) == _pfad(seiten_url):
+                return stelle, liste
+    raise ValueError(f"{KENNUNG}: {seiten_url} ist keine angebundene Vergabeseite")
+
+
+def zerlegen(qid: str) -> tuple[Stelle, Liste]:
+    seite, raute, _ = qid.partition("#")
+    host, _, pfad = seite.partition("/")
+    if not raute or host not in NACH_HOST:
+        raise LookupError(f"{qid}: keine Quell-ID von {KENNUNG} (<host><Pfad>#<Eintrag>)")
+    stelle = NACH_HOST[host]
+    liste = next((l for l in stelle.listen if unquote(l.pfad) == "/" + pfad), None)
+    if liste is None:
+        raise LookupError(f"{qid}: keine angebundene Vergabeseite von {stelle.name}")
+    return stelle, liste
+
+
+# --- Adapter ------------------------------------------------------------------------------------
+
+
+class KommunalTextbloeckeAdapter(h.ListenAdapter):
+    kennung = KENNUNG
+    datei_endung = "zip"
+    liste_sortiert = False
+    abschnitte_einzeln = True
+
+    def abschnitte(self) -> Iterable[str | None]:
+        return [f"{s.basis}{l.pfad}" for s in STELLEN for l in s.listen]
+
+    def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
+        _, liste = stelle_und_liste(abschnitt)
+        antwort = self.abrufer.get(abschnitt)
+        h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
+        yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=kd._berlin(b.datum),
+                         daten={"seite": abschnitt, "block": b.fragment.decode("utf-8", "surrogateescape"),
+                                "rubrik": b.rubrik.decode("utf-8", "surrogateescape") if b.rubrik is not None else None,
+                                "kopf": b.kopf.decode("utf-8", "surrogateescape") if b.kopf is not None else None})
+               for b in bloecke(antwort.content, abschnitt, liste)]
+
+    def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
+        d = eintrag.daten
+        rubrik = d["rubrik"].encode("utf-8", "surrogateescape") if d.get("rubrik") is not None else None
+        kopf = d["kopf"].encode("utf-8", "surrogateescape") if d.get("kopf") is not None else None
+        return buendel(d["seite"], eintrag.schluessel, d["block"].encode("utf-8", "surrogateescape"), rubrik, kopf), d["seite"], eintrag.schluessel
+
+    def einzel_url(self, qid: str, version: int | None = None) -> str:
+        stelle, liste = zerlegen(qid)
+        return f"{stelle.basis}{liste.pfad}"
+
+    def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
+        url = self.einzel_url(qid)
+        for seite in self.seiten(url, "full", None):
+            for e in seite:
+                if e.schluessel == qid:
+                    inhalt, url, _ = self.detail(e)
+                    return inhalt, url
+        raise LookupError(f"{qid}: auf der Vergabeseite nicht (mehr) veröffentlicht")
+
+    def begleitdateien(self, inhalt: bytes, qid: str) -> list[bytes]:
+        pdfs = []
+        for url in pdf_links(inhalt):
+            antwort = self.abrufer.get(url)
+            if antwort.status_code in (404, 410):
+                continue
+            h.antwort_pruefen(antwort, f"Bekanntmachungs-PDF {qid}")
+            if begleit.ist_pdf(antwort.content):
+                pdfs.append(antwort.content)
+        return pdfs
+
+    def gesamtzahl(self) -> tuple[int, str, int]:
+        schluessel = {e.schluessel for url in self.abschnitte() for seite in self.seiten(url, "full", None) for e in seite}
+        return len(schluessel), f"Einträge der {len(list(self.abschnitte()))} Vergabeseiten von {len(STELLEN)} Stellen", 0
+
+    @classmethod
+    def parse(cls, rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:
+        return bekanntmachung_aus_zip(rohdaten, abgerufen_am, kwargs.get("veroeffentlicht_am"))
+
+
+# --- Parser -------------------------------------------------------------------------------------
+
+
+def _art(liste: Liste, rubrik: str, kopfzeile: str, titel: str, text: str, url: str) -> str:
+    if kc.ex_post_beleg(titel, text):  # 24.11.2026: das Dokument selbst vor Liste und Rubrik
+        return _V
+    if liste.art:
+        return liste.art
+    for muster, art in liste.art_muster:
+        if re.search(muster, rubrik, re.I | re.M) or re.search(muster, kopfzeile, re.I | re.M):
+            return art
+    # beauftragtes Unternehmen bzw. Auftragnehmer genannt: vergeben (vor „beabsichtigt“, Immendingen „§ 20 Abs. 4“)
+    if re.search(r"beauftragte[sn]? Unternehmen|Auftragnehmer|Den Auftrag erhält|Erteilung eines Auftrag|vergebene[rn]? Auftr|Zuschlag(?:s)?erteilung", text, re.I):
+        return _V
+    return kc.bekanntmachungsart(titel, text, url, _A)
+
+
+def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None) -> Bekanntmachung:
+    seiten_url, schluessel, block, rubrik_html = entbuendeln(rohdaten)
+    stelle, liste = stelle_und_liste(seiten_url)
+    kopf = kopf_aus(rohdaten)
+    z = tabellen_zeilen(kopf, block, liste.spalten) if kopf is not None else zeilen(block)
+    if not z:
+        raise ValueError(f"{KENNUNG}: leerer Eintrag ({schluessel})")
+    titel = _titel(liste, z, rubrik_html)
+    text = "\n".join(z)
+    rubrik = " ".join(zeilen(rubrik_html)) if rubrik_html is not None else ""
+    if kopf is not None:  # Welle 18, Rest: bei Tabellen zählen die Spaltenköpfe zur Rubrik (Belm „Ausführungszeitpunkt“ = ex ante)
+        rubrik = f"{rubrik} {' '.join(zellen(kopf))}".strip()
+    art = _art(liste, rubrik, z[0], titel, text, seiten_url)
+    name, adresse = None, None
+    for muster in liste.auftraggeber:
+        if w := wert(z, muster):
+            teile = [t.strip() for t in w.split(",")]
+            if re.search(r"[A-Za-zÄÖÜäöü]{3}", teile[0]) and not re.search(r"\bTel|@|\d{4,}", teile[0]):
+                name, adresse = teile[0], h.adresse_aus_zeilen(teile[1:])
+            break
+    datum = datum_des_blocks(z, liste.datum_muster)
+    nummer = None
+    for muster in NUMMER:
+        if w := wert(z, muster):
+            nummer = w
+            break
+    if not nummer and (m := wb.NUMMER_TEXT.search(text)):
+        nummer = m.group(1).rstrip(".,")
+    verfahren = wb._verfahren(wert(z, VERFAHREN_LABEL), text[:1500])
+    ordnung = h.vergabeordnung(text[:1500])
+    frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin") if art == _A else None
+    return h.bekanntmachung(
+        rohdaten,
+        quelle=KENNUNG,
+        quell_id=schluessel,
+        quell_url=seiten_url,
+        abgerufen_am=abgerufen_am,
+        bekanntmachungsart=art,
+        titel=titel,
+        auftraggeber_name=name or stelle.name,
+        auftraggeber=adresse,
+        referenznummer=nummer,
+        verfahrensart=verfahren,
+        verfahrensart_eforms=h.verfahrensart_eforms(verfahren),
+        vergabeordnung=ordnung,
+        auftragsart=wb._auftragsart(ordnung, titel, text[:800]),
+        angebotsfrist=frist,
+        veroeffentlicht_am=kd._berlin(datum) or veroeffentlicht_am,
+        volltext=text,
+        volltext_quelle="seite",
+        bundesland=stelle.land,
+        land="DE",
+    )
+
+
+def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None) -> Bekanntmachung:
+    return bekanntmachung_aus_zip(rohdaten, abgerufen_am, veroeffentlicht_am)

@@ -1,0 +1,19 @@
+# arnstadt-vergaben: Stadt Arnstadt – Vergaben für Leistungen, Welle 14 (17.11.2026, crawler/kommunal_links.py): PDF-Liste mit Gegenstand und Vergabenummer (vor allem Bekanntmachungen vergebener Aufträge).
+# Fundort: Beschafferprofil im Datenservice. robots.txt (geprüft 17.11.2026): keine robots.txt (HTTP 404). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: arnstadt-vergaben
+name: Stadt Arnstadt – Vergaben für Leistungen
+basis_url: https://www.arnstadt.de/stadt-verwaltung/ausschreibungen/leistungen
+land: DE
+region: Thüringen
+zugangsart: html
+produktfamilie: TYPO3
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.arnstadt.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,19 @@
+# vergabeplattform-bwi: Vergabeplattform der BWI GmbH (IT-Dienstleister der Bundeswehr, AI NetServer; Startseite
+# leitet per meta refresh auf /NetServer), Erkundung 14.11.2026: 30 Ausschreibungen, 19 vergebene Aufträge (meist
+# Einzelaufträge aus dynamischen Beschaffungssystemen), keine Vorinformationen. Keine robots.txt (HTTP 404).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabeplattform-bwi
+name: BWI GmbH – Vergabeplattform
+basis_url: https://vergabeplattform.bwi.de/NetServer/
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://vergabeplattform.bwi.de/robots.txt
+freigabe: testphase

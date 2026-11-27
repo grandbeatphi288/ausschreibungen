@@ -1,0 +1,19 @@
+# vergabekooperation-berlin: AI-NetServer-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: erste Listenseiten
+# Ausschreibungen 50, vergebene Aufträge 50, Vorinformationen 4.
+# Nutzungsbedingungen geprüft 8.11.2026 (keine Klausel gegen den Abruf, docs/platforms.md): Freigabe frei, 2 s Abstand.
+kennung: vergabekooperation-berlin
+name: vergabekooperation.berlin
+basis_url: https://vergabekooperation.berlin/NetServer/
+land: DE
+region: Berlin
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer (AI AG)
+rate_limit_sekunden: 2.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: frei
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://vergabekooperation.berlin/NetServer/index.jsp?function=Generic&Page=teilnahmebedingungen.jsp&thContext=home
+freigabe: frei

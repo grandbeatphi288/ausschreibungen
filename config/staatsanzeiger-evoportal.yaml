@@ -1,0 +1,23 @@
+# staatsanzeiger-evoportal: AI Vergabeportal des Staatsanzeigers Baden-Württemberg (evoportal.vergabe.staatsanzeiger.de/ui),
+# Welle 10 (16.11.2026). Dasselbe Produkt wie xvergabe.de (crawler/xvergabe.py, Pfade mit Präfix /ui): Liste per Fragment
+# /ui/notices-search?page=n (ab 0, 20 je Seite, neueste zuerst), Verfahren per /ui/award-procedure-fragment?procedureId=….
+# Erkundung 16.11.2026: 135 Bekanntmachungen (überwiegend Kommunen in BW); Fundort: 21 Vergabeunterlagen-Links im
+# Datenservice in 90 Tagen. robots.txt: HTTP 401 (keine lesbare robots.txt).
+# AGB des Staatsanzeiger-Verbunds verbieten Crawling/Datenbankaufbau (Befund 7.11.2026, vergabe24): nur Testphase,
+# Testphasen-Freigabe des Nutzers (8.11. und 11.11.2026, alle Plattformen), 5 s Abstand, Daten nur im Heimnetz.
+kennung: staatsanzeiger-evoportal
+name: Staatsanzeiger Baden-Württemberg – AI Vergabeportal
+basis_url: https://evoportal.vergabe.staatsanzeiger.de/ui/notices
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 10
+status: aktiv
+befund_nutzung: verbot
+befund_robots: unbekannt
+befund_datum: 2026-11-16
+befund_quelle: https://evoportal.vergabe.staatsanzeiger.de/robots.txt
+freigabe: testphase

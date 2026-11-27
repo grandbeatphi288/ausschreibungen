@@ -1,0 +1,17 @@
+# beschaffungen-barmer: AI-NetServer-Instanz, Erkundung 12.11.2026: 27 Ausschreibungen, 8 Vorinformationen, keine robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: beschaffungen-barmer
+name: BARMER – Beschaffungen
+basis_url: https://beschaffungen.barmer.de/NetServer/
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 4
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://beschaffungen.barmer.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,1014 @@
+# Kategorien-Katalog (Phase 9, GOAL.md Abschnitt 9). Versioniert: jede inhaltliche Änderung erhöht
+# `version`; `ausschreibungen categorize --all` ordnet danach alle Datensätze neu zu (ohne Neu-Import).
+#
+# Aufbau: zwei Ebenen. Oberkategorien entsprechen den CPV-Abteilungen (zwei Ziffern), Unterkategorien
+# fassen CPV-Gruppen/-Klassen zusammen, die im Bestand vorkommen (Messung 10.11.2026 an 11.173
+# Datensätzen). Lieferleistungen (CPV 03–44, 48) sind feiner aufgelöst als die übrigen.
+#
+# Regeln je Kategorie:
+#   cpv:          CPV-Präfixe (2 bis 8 Ziffern), je Präfix genau eine Kategorie; der längste passende
+#                 Präfix eines CPV-Codes bestimmt die Kategorie
+#   stichwoerter: Wortteile (klein, mindestens 4 Zeichen, ohne Gefahr von Treffern mitten in anderen
+#                 Wörtern oder in Behördennamen wie „Tiefbauamt“), gesucht in Titel und Beschreibungen;
+#                 ohne jeden Treffer auch im Volltext. „~wort“ = schwaches Stichwort: zählt nur, wenn
+#                 sonst keine Unterkategorie gefunden wird (z. B. „~neubau“: Neubau einer Brücke ist kein Hochbau)
+# Ohne Regeltreffer gilt die Oberkategorie der CPV-Abteilung; ganz ohne CPV und ohne Stichwort
+# „nicht-zugeordnet“. Höchstens 250 Kategorien (Invariante 4). Die Auftragsart ist keine Kategorie.
+version: 1
+stand: "2026-11-10"
+kategorien:
+  - id: nicht-zugeordnet
+    name: Nicht zugeordnet
+
+  # ===================== Lieferungen =====================
+  - id: landwirtschaft
+    name: Land- und forstwirtschaftliche Erzeugnisse
+    cpv: ["03"]
+  - id: landwirtschaft-pflanzen
+    name: Pflanzen, Saatgut, Gehölze
+    eltern: landwirtschaft
+    cpv: ["031", "0345"]
+    stichwoerter: [saatgut, jungpflanzen, baumschulware, pflanzgut]
+  - id: landwirtschaft-holz
+    name: Holz (Rohholz, Brennholz)
+    eltern: landwirtschaft
+    cpv: ["0341", "0342"]
+    stichwoerter: [rohholz, brennholz, stammholz]
+
+  - id: energie
+    name: Energie und Brennstoffe
+    cpv: ["09"]
+  - id: energie-strom
+    name: Strom
+    eltern: energie
+    cpv: ["0931"]
+    stichwoerter: [stromlieferung, ökostrom, elektrische energie, strombezug, lieferung von strom]
+  - id: energie-gas
+    name: Erdgas
+    eltern: energie
+    cpv: ["0912"]
+    stichwoerter: [erdgas, gaslieferung]
+  - id: energie-kraftstoffe
+    name: Kraftstoffe, Heizöl, Schmierstoffe
+    eltern: energie
+    cpv: ["0913", "0914", "0920", "0921"]
+    stichwoerter: [kraftstoff, heizöl, dieselkraftstoff, tankkarte, schmierstoff, adblue]
+  - id: energie-holz-pellets
+    name: Holzbrennstoffe (Pellets, Hackschnitzel)
+    eltern: energie
+    cpv: ["0911"]
+    stichwoerter: [pellets, hackschnitzel, holzhackgut]
+  - id: energie-waerme
+    name: Fernwärme und Wärmelieferung
+    eltern: energie
+    cpv: ["0932"]
+    stichwoerter: [fernwärme, wärmelieferung, nahwärme]
+  - id: energie-solar
+    name: Solarenergie, Photovoltaik
+    eltern: energie
+    cpv: ["0933"]
+    stichwoerter: [photovoltaik, pv-anlage, solaranlage, solarmodul]
+
+  - id: rohstoffe
+    name: Bergbauerzeugnisse, Steine, Salz
+    cpv: ["14"]
+  - id: rohstoffe-streusalz
+    name: Streusalz und Streumittel
+    eltern: rohstoffe
+    cpv: ["1441"]
+    stichwoerter: [streusalz, auftausalz, streugut, streumittel]
+  - id: rohstoffe-gestein
+    name: Sand, Kies, Schotter, Natursteine
+    eltern: rohstoffe
+    cpv: ["141", "142"]
+    stichwoerter: [schotter, splitt, natursteine, wasserbausteine]
+
+  - id: lebensmittel
+    name: Lebensmittel und Getränke
+    cpv: ["15"]
+  - id: lebensmittel-nahrung
+    name: Nahrungsmittel
+    eltern: lebensmittel
+    cpv: ["151", "152", "153", "154", "155", "156", "158"]
+    stichwoerter: [lebensmittel, nahrungsmittel, backwaren, molkereiprodukte, fleischwaren, tiefkühlkost]
+  - id: lebensmittel-getraenke
+    name: Getränke, Wasser, Kaffee
+    eltern: lebensmittel
+    cpv: ["159"]
+    stichwoerter: [getränke, mineralwasser, wasserspender, kaffee]
+  - id: lebensmittel-tierfutter
+    name: Futtermittel
+    eltern: lebensmittel
+    cpv: ["157"]
+    stichwoerter: [futtermittel, tierfutter, hundefutter]
+
+  - id: landmaschinen
+    name: Land- und forstwirtschaftliche Maschinen
+    cpv: ["16"]
+  - id: landmaschinen-traktoren
+    name: Traktoren, Kommunaltechnik
+    eltern: landmaschinen
+    cpv: ["167"]
+    stichwoerter: [traktor, schlepper, kommunaltraktor, geräteträger]
+  - id: landmaschinen-gartengeraete
+    name: Mäh- und Gartengeräte
+    eltern: landmaschinen
+    cpv: ["163", "164"]
+    stichwoerter: [rasenmäher, mähgerät, aufsitzmäher, laubbläser, freischneider]
+
+  - id: bekleidung
+    name: Bekleidung, Schuhe, Ausrüstung
+    cpv: ["18"]
+  - id: bekleidung-dienstkleidung
+    name: Dienst- und Berufskleidung
+    eltern: bekleidung
+    cpv: ["1811", "182"]
+    stichwoerter: [dienstkleidung, berufskleidung, arbeitskleidung, uniform]
+  - id: bekleidung-schutzkleidung
+    name: Schutzkleidung und PSA
+    eltern: bekleidung
+    cpv: ["1813", "1814"]
+    stichwoerter: [schutzkleidung, schutzausrüstung, einsatzkleidung, feuerwehrschutz, warnschutz]
+  - id: bekleidung-schuhe
+    name: Schuhe und Stiefel
+    eltern: bekleidung
+    cpv: ["188"]
+    stichwoerter: [schuhwerk, sicherheitsschuh, stiefel]
+  - id: bekleidung-taschen
+    name: Taschen, Koffer, Rucksäcke
+    eltern: bekleidung
+    cpv: ["189"]
+    stichwoerter: [rucksack, rucksäcke, koffer]
+
+  - id: textil-leder
+    name: Leder, Textilstoffe, Kunststoffe
+    cpv: ["19"]
+
+  - id: druckerzeugnisse
+    name: Druckerzeugnisse und Bücher
+    cpv: ["22"]
+  - id: druckerzeugnisse-buecher
+    name: Bücher, Zeitschriften, Medien
+    eltern: druckerzeugnisse
+    cpv: ["221", "222"]
+    stichwoerter: [bücher, schulbücher, zeitschriften, medienbeschaffung, fachliteratur]
+  - id: druckerzeugnisse-drucksachen
+    name: Drucksachen, Formulare, Wertpapiere
+    eltern: druckerzeugnisse
+    cpv: ["224", "225", "228", "229"]
+    stichwoerter: [drucksachen, formulare, briefumschläge, kuvert, broschüre, flyer]
+
+  - id: chemie
+    name: Chemische Erzeugnisse
+    cpv: ["24"]
+  - id: chemie-labor
+    name: Laborchemikalien, Gase, Reagenzien
+    eltern: chemie
+    cpv: ["241", "243", "2496"]
+    stichwoerter: [chemikalien, technische gase, reagenzien, flüssigstickstoff]
+  - id: chemie-duenger
+    name: Dünger und Pflanzenschutzmittel
+    eltern: chemie
+    cpv: ["244"]
+    stichwoerter: [dünger, pflanzenschutzmittel]
+
+  - id: buero-it
+    name: Büro- und IT-Ausstattung
+    cpv: ["30"]
+  - id: buero-papier
+    name: Papier (Kopierpapier, Spezialpapier)
+    eltern: buero-it
+    cpv: ["301976"]
+    stichwoerter: [kopierpapier, druckerpapier, recyclingpapier, papierlieferung, büropapier, lieferung von papier]
+  - id: buero-material
+    name: Büromaterial und Bürobedarf
+    eltern: buero-it
+    cpv: ["3019"]
+    stichwoerter: [büromaterial, bürobedarf, schreibwaren, büroartikel]
+  - id: buero-toner
+    name: Toner, Tinte, Druckerverbrauchsmaterial
+    eltern: buero-it
+    cpv: ["30125", "301921"]
+    stichwoerter: [toner, tinte, druckerpatronen]
+  - id: buero-kopierer-drucker
+    name: Kopierer, Drucker, Multifunktionsgeräte
+    eltern: buero-it
+    cpv: ["3012", "302321"]
+    stichwoerter: [kopierer, multifunktionsgerät, drucksysteme, druckerflotte, laserdrucker]
+  - id: buero-maschinen
+    name: Büromaschinen (Frankier-, Falz-, Aktenvernichter)
+    eltern: buero-it
+    cpv: ["301", "3013", "3014", "3015", "3017", "3018"]
+    stichwoerter: [frankiermaschine, aktenvernichter, kuvertiermaschine, falzmaschine]
+  - id: it-arbeitsplatz
+    name: PC, Notebooks, Tablets
+    eltern: buero-it
+    cpv: ["3021", "30213"]
+    stichwoerter: [notebook, laptop, tablets, tablet-pc, arbeitsplatzrechner, desktop-pc, endgeräte, thin client, arbeitsplatz-pc]
+  - id: it-server-speicher
+    name: Server, Speichersysteme, Rechenzentrum-Hardware
+    eltern: buero-it
+    cpv: ["30211", "30233", "30234"]
+    stichwoerter: [server, speichersystem, storage, rechenknoten, hpc-cluster]
+  - id: it-monitore-zubehoer
+    name: Monitore, Peripherie, IT-Zubehör
+    eltern: buero-it
+    cpv: ["3020", "3023", "30231", "30236", "30237"]
+    stichwoerter: [monitore, bildschirm, dockingstation, headset, tastatur, peripherie, it-zubehör]
+  - id: it-hardware-sonstige
+    name: IT-Hardware allgemein
+    eltern: buero-it
+    cpv: ["302", "3022", "3024"]
+    stichwoerter: [it-hardware, it-ausstattung]
+
+  - id: elektro
+    name: Elektrische Maschinen, Geräte, Beleuchtung
+    cpv: ["31"]
+  - id: elektro-stromerzeuger
+    name: Stromerzeuger, Netzersatzanlagen, USV
+    eltern: elektro
+    cpv: ["311", "31154", "31682"]
+    stichwoerter: [stromerzeuger, netzersatzanlage, notstrom, stromerzeugungsaggregat, usv-anlage, unterbrechungsfreie]
+  - id: elektro-schaltanlagen
+    name: Transformatoren, Schaltanlagen, Verteiler
+    eltern: elektro
+    cpv: ["3117", "312", "3168"]
+    stichwoerter: [transformator, schaltanlage, mittelspannung, niederspannung, stromverteiler, power distribution, leistungsschalter]
+  - id: elektro-kabel
+    name: Kabel und Leitungen
+    eltern: elektro
+    cpv: ["313"]
+    stichwoerter: [glasfaserkabel, lwl-kabel, erdkabel, kabeltrommel]
+  - id: elektro-batterien
+    name: Batterien und Akkumulatoren
+    eltern: elektro
+    cpv: ["314"]
+    stichwoerter: [batterie, akkumulator, batteriespeicher]
+  - id: elektro-beleuchtung
+    name: Leuchten und Beleuchtung
+    eltern: elektro
+    cpv: ["315"]
+    stichwoerter: [leuchten, led-beleuchtung, beleuchtungsanlage, straßenleuchte, lampen]
+  - id: elektro-sicherheitstechnik
+    name: Alarm-, Brandmelde- und Zutrittstechnik
+    eltern: elektro
+    cpv: ["3162", "3163", "31644"]
+    stichwoerter: [brandmeldeanlage, einbruchmeldeanlage, alarmanlage, zutrittskontrolle, alarmübertragung, rauchwarnmelder]
+
+  - id: kommunikation
+    name: Kommunikations-, Funk- und Medientechnik
+    cpv: ["32"]
+  - id: kommunikation-funk
+    name: Funktechnik, Digitalfunk
+    eltern: kommunikation
+    cpv: ["320", "3223", "3225", "3226", "3234"]
+    stichwoerter: [funkgerät, digitalfunk, funktechnik, betriebsfunk, zugfunk, analogfunk]
+  - id: kommunikation-telefonie
+    name: Telefonanlagen und Endgeräte
+    eltern: kommunikation
+    cpv: ["3252", "3254", "3255"]
+    stichwoerter: [telefonanlage, telekommunikationsanlage, voip, smartphone, mobiltelefon]
+  - id: kommunikation-netzwerk
+    name: Netzwerktechnik
+    eltern: kommunikation
+    cpv: ["324"]
+    stichwoerter: [netzwerktechnik, netzwerkkomponenten, switche, wlan, router, firewall, it-infrastruktur]
+  - id: kommunikation-medientechnik
+    name: Audio-, Video- und Präsentationstechnik
+    eltern: kommunikation
+    cpv: ["3232", "3233", "32351"]
+    stichwoerter: [medientechnik, präsentationstechnik, beamer, displays, digitale tafel, interaktive tafel, veranstaltungstechnik, av-geräte, audiotechnik]
+  - id: kommunikation-videoueberwachung
+    name: Videoüberwachung
+    eltern: kommunikation
+    cpv: ["323235"]
+    stichwoerter: [videoüberwachung, kameraanlage, cctv]
+
+  - id: medizin
+    name: Medizinische Geräte, Arzneimittel, Hygiene
+    cpv: ["33"]
+  - id: medizin-geraete
+    name: Medizintechnik und Diagnostik
+    eltern: medizin
+    cpv: ["331", "3311", "3312", "3315", "3316", "3317", "3318"]
+    stichwoerter: [medizintechnik, ultraschall, röntgen, computertomograph, endoskop, beatmungsgerät, defibrillator, diagnostik]
+  - id: medizin-verbrauch
+    name: Medizinisches Verbrauchsmaterial
+    eltern: medizin
+    cpv: ["3313", "3314", "3369"]
+    stichwoerter: [medizinprodukte, verbandmaterial, einmalartikel, katheter]
+  - id: medizin-arzneimittel
+    name: Arzneimittel und Impfstoffe
+    eltern: medizin
+    cpv: ["336"]
+    stichwoerter: [arzneimittel, rabattvertrag, rabattvereinbarung, impfstoff, medikamente]
+  - id: medizin-krankenhausmoebel
+    name: Krankenhausbetten und -einrichtung
+    eltern: medizin
+    cpv: ["3319"]
+    stichwoerter: [krankenhausbetten, pflegebetten, intensivbetten, patientenliegen]
+  - id: medizin-hygiene
+    name: Hygiene- und Pflegeartikel
+    eltern: medizin
+    cpv: ["337"]
+    stichwoerter: [hygieneartikel, desinfektionsmittel, handtuchpapier, toilettenpapier, inkontinenz]
+
+  - id: fahrzeuge
+    name: Fahrzeuge und Verkehrstechnik
+    cpv: ["34"]
+  - id: fahrzeuge-pkw
+    name: Pkw und Dienstwagen
+    eltern: fahrzeuge
+    cpv: ["3411"]
+    stichwoerter: [personenkraftwagen, dienstwagen, dienstfahrzeug, elektrofahrzeug, e-fahrzeug]
+  - id: fahrzeuge-nutzfahrzeuge
+    name: Nutzfahrzeuge, Transporter, Lkw
+    eltern: fahrzeuge
+    cpv: ["3413", "34142", "34143"]
+    stichwoerter: [nutzfahrzeug, transporter, lastkraftwagen, pritschenwagen, kastenwagen]
+  - id: fahrzeuge-feuerwehr
+    name: Feuerwehr- und Rettungsfahrzeuge
+    eltern: fahrzeuge
+    cpv: ["341442", "34114"]
+    stichwoerter: [feuerwehrfahrzeug, löschfahrzeug, tanklöschfahrzeug, drehleiter, rettungswagen, krankentransportwagen, einsatzleitwagen, gerätewagen, mannschaftstransportwagen]
+  - id: fahrzeuge-kommunal
+    name: Kommunal- und Sonderfahrzeuge
+    eltern: fahrzeuge
+    cpv: ["3414", "341444", "341445", "341447"]
+    stichwoerter: [kehrmaschine, müllfahrzeug, abfallsammelfahrzeug, kommunalfahrzeug, winterdienstfahrzeug, saugwagen, sonderfahrzeug]
+  - id: fahrzeuge-busse
+    name: Busse
+    eltern: fahrzeuge
+    cpv: ["3412"]
+    stichwoerter: [linienbus, elektrobus, kleinbus, gelenkbus]
+  - id: fahrzeuge-schiene
+    name: Schienenfahrzeuge
+    eltern: fahrzeuge
+    cpv: ["346"]
+    stichwoerter: [schienenfahrzeug, triebwagen, lokomotive, stadtbahnwagen, straßenbahnwagen]
+  - id: fahrzeuge-wasser-luft
+    name: Wasser- und Luftfahrzeuge
+    eltern: fahrzeuge
+    cpv: ["345", "347"]
+    stichwoerter: [rettungsboot, arbeitsboot, schiffsneubau, hubschrauber, drohne, luftfahrzeug]
+  - id: fahrzeuge-fahrraeder
+    name: Fahrräder und Zweiräder
+    eltern: fahrzeuge
+    cpv: ["344"]
+    stichwoerter: [fahrräder, dienstfahrrad, e-bike, pedelec, lastenrad]
+  - id: fahrzeuge-teile
+    name: Fahrzeugteile, Anhänger, Aufbauten
+    eltern: fahrzeuge
+    cpv: ["342", "343"]
+    stichwoerter: [fahrzeugteile, anhänger, aufbauten, abrollbehälter]
+  - id: fahrzeuge-verkehrstechnik
+    name: Verkehrszeichen, Signal- und Verkehrstechnik
+    eltern: fahrzeuge
+    cpv: ["3492", "3499"]
+    stichwoerter: [verkehrszeichen, lichtsignalanlage, verkehrsleittechnik, parkscheinautomat, schutzplanke, straßenausstattung]
+
+  - id: sicherheit
+    name: Sicherheits-, Feuerwehr- und Verteidigungsausrüstung
+    cpv: ["35"]
+  - id: sicherheit-feuerwehr
+    name: Feuerwehrausrüstung und -beladung
+    eltern: sicherheit
+    cpv: ["3511"]
+    stichwoerter: [feuerwehrtechnische beladung, atemschutz, feuerlöscher, feuerwehrausrüstung, feuerwehrschläuche, rettungsgerät]
+  - id: sicherheit-polizei
+    name: Polizei- und Schutzausrüstung
+    eltern: sicherheit
+    cpv: ["3512", "358"]
+    stichwoerter: [polizeiausrüstung, schutzweste, ballistisch]
+  - id: sicherheit-verteidigung
+    name: Waffen, Munition, Militärgerät
+    eltern: sicherheit
+    cpv: ["353", "354", "355", "356", "357"]
+    stichwoerter: [munition, handwaffen, militärfahrzeug]
+
+  - id: sport-spiel
+    name: Sport, Spiel, Musik
+    cpv: ["37"]
+  - id: sport-geraete
+    name: Sportgeräte und -ausstattung
+    eltern: sport-spiel
+    cpv: ["374"]
+    stichwoerter: [sportgeräte, turngeräte, fitnessgeräte, sporthallenausstattung]
+  - id: sport-spielgeraete
+    name: Spielplatz- und Spielgeräte
+    eltern: sport-spiel
+    cpv: ["3752", "3753"]
+    stichwoerter: [spielplatzgeräte, spielgeräte, spielzeug]
+  - id: sport-musik
+    name: Musikinstrumente
+    eltern: sport-spiel
+    cpv: ["373"]
+    stichwoerter: [musikinstrument, klavier, konzertflügel]
+
+  - id: labor-messtechnik
+    name: Labor-, Mess- und Prüfgeräte, Optik
+    cpv: ["38"]
+  - id: labor-analytik
+    name: Laborgeräte und Analysensysteme
+    eltern: labor-messtechnik
+    cpv: ["384", "3891", "3895"]
+    stichwoerter: [laborgerät, analysegerät, spektrometer, chromatograph, zentrifuge, sequenzierer, laborausstattung]
+  - id: labor-mikroskope
+    name: Mikroskope, Optik, Kameras
+    eltern: labor-messtechnik
+    cpv: ["385", "386"]
+    stichwoerter: [mikroskop, optische systeme, lasersystem, hochgeschwindigkeitskamera]
+  - id: labor-messgeraete
+    name: Mess-, Prüf- und Steuergeräte
+    eltern: labor-messtechnik
+    cpv: ["3800", "382", "383", "388"]
+    stichwoerter: [messgerät, messsystem, messtechnik, prüfstand, prüfgerät, sensorik, steuerungssystem, datenlogger]
+  - id: labor-geo-wetter
+    name: Geo-, Vermessungs- und Wetterinstrumente
+    eltern: labor-messtechnik
+    cpv: ["381"]
+    stichwoerter: [vermessungsgerät, wetterstation, pegelmessung]
+
+  - id: moebel-einrichtung
+    name: Möbel, Einrichtung, Haushalt, Reinigungsmittel
+    cpv: ["39"]
+  - id: moebel-buero
+    name: Büromöbel
+    eltern: moebel-einrichtung
+    cpv: ["3911", "3912", "3913"]
+    stichwoerter: [büromöbel, bürostühle, schreibtische, büroeinrichtung, aktenschränke]
+  - id: moebel-schule-kita
+    name: Schul- und Kitamöbel
+    eltern: moebel-einrichtung
+    cpv: ["3916"]
+    stichwoerter: [schulmöbel, kitamöbel, kita-möbel, schülertische, kindergartenmöbel]
+  - id: moebel-einrichtung-sonstige
+    name: Einrichtung und Mobiliar allgemein
+    eltern: moebel-einrichtung
+    cpv: ["391", "3914", "3915", "3917", "3919", "393"]
+    stichwoerter: [möblierung, mobiliar, laboreinrichtung, bibliothekseinrichtung, möbel]
+  - id: moebel-kueche
+    name: Küchen und Großküchentechnik
+    eltern: moebel-einrichtung
+    cpv: ["39141", "3922"]
+    stichwoerter: [großküche, küchentechnik, gastronomietechnik, kücheneinrichtung, spülmaschine]
+  - id: moebel-haushaltsgeraete
+    name: Haushalts- und Elektrogeräte
+    eltern: moebel-einrichtung
+    cpv: ["397"]
+    stichwoerter: [haushaltsgeräte, elektrogeräte, waschmaschine, kühlschrank, wäschetrockner]
+  - id: moebel-textilien
+    name: Heimtextilien, Vorhänge, Bettwaren
+    eltern: moebel-einrichtung
+    cpv: ["395"]
+    stichwoerter: [vorhänge, gardinen, bettwäsche, matratzen, heimtextilien, teppich]
+  - id: moebel-reinigungsmittel
+    name: Reinigungsmittel und Reinigungsgeräte
+    eltern: moebel-einrichtung
+    cpv: ["398"]
+    stichwoerter: [reinigungsmittel, reinigungsartikel, putzmittel, reinigungsgeräte, reinigungsmaschine]
+
+  - id: wasser-versorgung
+    name: Wasser (Lieferung)
+    cpv: ["41"]
+
+  - id: maschinen
+    name: Industrie- und Arbeitsmaschinen, Anlagen
+    cpv: ["42"]
+  - id: maschinen-pumpen
+    name: Pumpen, Kompressoren, Armaturen
+    eltern: maschinen
+    cpv: ["4212", "4213"]
+    stichwoerter: [pumpen, pumpwerk, kompressor, armaturen, schieber, ventile]
+  - id: maschinen-foerdertechnik
+    name: Aufzüge, Hebe- und Fördertechnik
+    eltern: maschinen
+    cpv: ["424"]
+    stichwoerter: [hebebühne, gabelstapler, teleskoplader, fördertechnik, regalbediengerät, krananlage, brückenkran]
+  - id: maschinen-klima-filter
+    name: Klima-, Lüftungs- und Filtergeräte
+    eltern: maschinen
+    cpv: ["425"]
+    stichwoerter: [klimagerät, klimaanlage, umluftkühlgerät, lüftungsgerät, luftreiniger, filterelemente, kältemaschine, absaugung, wärmetauscher]
+  - id: maschinen-werkzeug
+    name: Werkzeugmaschinen und Werkzeuge
+    eltern: maschinen
+    cpv: ["426", "4267"]
+    stichwoerter: [werkzeugmaschine, drehmaschine, fräsmaschine, werkstattausrüstung, werkzeuge]
+  - id: maschinen-energieanlagen
+    name: Kraftwerks- und Energieanlagen, Kessel, Turbinen
+    eltern: maschinen
+    cpv: ["421", "4215", "4216"]
+    stichwoerter: [turbine, kesselanlage, blockheizkraftwerk, generator, kraftwerk]
+  - id: maschinen-sonder
+    name: Sondermaschinen, Robotik, Prozesstechnik
+    eltern: maschinen
+    cpv: ["429"]
+    stichwoerter: [roboter, cobot, sondermaschine, prozessanlage, beschichtungsanlage, reinraum]
+
+  - id: baumaschinen
+    name: Bau- und Bergbaumaschinen
+    cpv: ["43"]
+  - id: baumaschinen-geraete
+    name: Baumaschinen und Baugeräte
+    eltern: baumaschinen
+    cpv: ["432"]
+    stichwoerter: [bagger, radlader, baumaschine, minibagger, straßenwalze]
+
+  - id: baumaterial
+    name: Baumaterial, Bauelemente, Metallwaren
+    cpv: ["44"]
+  - id: baumaterial-baustoffe
+    name: Baustoffe
+    eltern: baumaterial
+    cpv: ["441"]
+    stichwoerter: [baustoffe, baumaterial, asphaltmischgut, zement, pflastersteine, transportbeton]
+  - id: baumaterial-fenster-tueren
+    name: Fenster, Türen, Tore (Lieferung)
+    eltern: baumaterial
+    cpv: ["4422"]
+    stichwoerter: [fenster, türen, rolltor, schiebetor]
+  - id: baumaterial-metallbau
+    name: Stahl- und Metallkonstruktionen, Container
+    eltern: baumaterial
+    cpv: ["4421", "446"]
+    stichwoerter: [stahlkonstruktion, container, modulbau, raummodul, metallkonstruktion]
+  - id: baumaterial-schliesstechnik
+    name: Schließanlagen, Tresore
+    eltern: baumaterial
+    cpv: ["445", "4442"]
+    stichwoerter: [schließanlage, schließzylinder, tresor, wertschutz, schlüsselschrank]
+  - id: baumaterial-rohre
+    name: Rohre, Leitungsbauteile, Kanalbaustoffe
+    eltern: baumaterial
+    cpv: ["4412", "4416"]
+    stichwoerter: [kanalrohre, rohrleitungsmaterial, schachtbauteile, hydranten]
+
+  - id: software
+    name: Software und Informationssysteme
+    cpv: ["48"]
+  - id: software-lizenzen
+    name: Softwarelizenzen und Standardsoftware
+    eltern: software
+    cpv: ["4800", "4831", "4832", "4876", "4877", "4878"]
+    stichwoerter: [lizenzen, softwarelizenz, microsoft, standardsoftware, subskription]
+  - id: software-fachanwendungen
+    name: Fach- und Branchensoftware
+    eltern: software
+    cpv: ["481", "482", "484", "485", "4870"]
+    stichwoerter: [fachverfahren, fachanwendung, software für, softwarelösung, dokumentenmanagement, krankenhausinformationssystem, schulverwaltungssoftware]
+  - id: software-systeme
+    name: Server- und Systemsoftware, Datenbanken
+    eltern: software
+    cpv: ["486", "4882"]
+    stichwoerter: [betriebssystem, virtualisierung, datenbank, backup-software, rack-server]
+
+  # ===================== Bauleistungen =====================
+  - id: bau
+    name: Bauleistungen
+    cpv: ["45"]
+  - id: bau-vorbereitung-abbruch
+    name: Abbruch, Erdarbeiten, Baustellenvorbereitung
+    eltern: bau
+    cpv: ["451", "45112"]
+    stichwoerter: [abbruch, rückbau, erdarbeiten, erdbau, baustelleneinrichtung, aushub, kampfmittel, baugrube, herrichten]
+  - id: bau-hochbau
+    name: Hochbau, Neubau und Sanierung von Gebäuden
+    eltern: bau
+    cpv: ["4520", "4521"]
+    stichwoerter: ["~neubau", hochbauarbeiten, "~ersatzneubau", generalunternehmer, gebäudesanierung, generalsanierung, "~erweiterungsbau", schlüsselfertig]
+  - id: bau-strassenbau
+    name: Straßen-, Wege- und Platzbau
+    eltern: bau
+    cpv: ["45233", "45237"]
+    stichwoerter: [straßenbauarbeiten, fahrbahn, deckenerneuerung, gehweg, radweg, asphaltarbeiten, pflasterarbeiten, straßenausbau]
+  - id: bau-tiefbau-kanal
+    name: Tiefbau, Kanal- und Leitungsbau
+    eltern: bau
+    cpv: ["4523", "45231", "45232"]
+    stichwoerter: [tiefbauarbeiten, kanalbau, kanalsanierung, entwässerung, kabelgraben, leitungsbau, rohrleitungsbau, breitbandausbau, glasfaserausbau, hausanschlüsse, trinkwasserleitung, lwl-ausbau]
+  - id: bau-gleisbau
+    name: Gleis- und Bahnbau
+    eltern: bau
+    cpv: ["45234"]
+    stichwoerter: [gleisbau, gleiserneuerung, weichenerneuerung, weichenbau, bahnübergang, oberleitung]
+  - id: bau-bruecken-ingenieurbau
+    name: Brücken- und Ingenieurbau
+    eltern: bau
+    cpv: ["4522"]
+    stichwoerter: [brücke, brückenbau, ingenieurbau, tunnel, stützwand, lärmschutzwand, durchlass]
+  - id: bau-wasserbau
+    name: Wasserbau, Deiche, Wasseranlagen
+    eltern: bau
+    cpv: ["4524", "45252"]
+    stichwoerter: [wasserbauarbeiten, hochwasserschutz, deichbau, deichsanierung, schleuse, gewässerausbau, renaturierung, kläranlage, uferbefestigung]
+  - id: bau-dach-fassade
+    name: Dach- und Fassadenarbeiten, Zimmerer
+    eltern: bau
+    cpv: ["45261", "45443"]
+    stichwoerter: [dacharbeiten, dachdecker, dachabdichtung, dachsanierung, dachkonstruktion, dachbeläge, fassade, klempner, spengler, zimmerarbeiten, zimmererarbeiten, zimmerer, zimmer- und holzbau, holzbauarbeiten]
+  - id: bau-rohbau
+    name: Rohbau, Beton-, Mauer-, Stahlbau- und Gerüstarbeiten
+    eltern: bau
+    cpv: ["45262", "45223"]
+    stichwoerter: [rohbau, betonarbeiten, mauerarbeiten, stahlbetonarbeiten, gerüst, stahlbau, metallbau, schlosserarbeiten]
+  - id: bau-elektroinstallation
+    name: Elektroinstallation
+    eltern: bau
+    cpv: ["4531"]
+    stichwoerter: [elektroinstallation, elektroarbeiten, elektrotechnik, starkstrom, schwachstrom, blitzschutz, sicherheitsbeleuchtung]
+  - id: bau-haustechnik
+    name: Heizung, Lüftung, Sanitär, Kälte
+    eltern: bau
+    cpv: ["4533", "4535"]
+    stichwoerter: [heizung, lüftung, sanitär, hlsk, klimatechnik, raumlufttechnik, sprinkler, kältetechnik, gebäudetechnik, wärmepumpe, gebäudeautomation, msr-technik, "mess-, steuer- und regeltechnik", strangsanierung, badsanierung]
+  - id: bau-daemmung-brandschutz
+    name: Dämm- und Abdichtungsarbeiten, baulicher Brandschutz
+    eltern: bau
+    cpv: ["4532", "45343"]
+    stichwoerter: [dämmarbeiten, wärmedämmung, abdichtung, brandschutzarbeiten, brandschutzklappen, abschottung, baulicher brandschutz]
+  - id: bau-ausbau
+    name: Ausbau (Tischler, Trockenbau, Boden, Fliesen, Putz)
+    eltern: bau
+    cpv: ["4541", "4542", "4543", "4545"]
+    stichwoerter: [tischlerarbeiten, schreinerarbeiten, innentüren, fensterarbeiten, fensterbau, fenstersanierung, trockenbau, bodenbelag, estrich, fliesenarbeiten, putzarbeiten, stuckarbeiten, parkett, innenausbau]
+  - id: bau-maler
+    name: Maler-, Lackier- und Glaserarbeiten
+    eltern: bau
+    cpv: ["4544"]
+    stichwoerter: [malerarbeiten, maler- und, lackierarbeiten, anstricharbeiten, beschichtungsarbeiten, glaserarbeiten, verglasung]
+  - id: bau-aufzuege
+    name: Aufzugs- und Förderanlagen (Einbau)
+    eltern: bau
+    cpv: ["45313"]
+    stichwoerter: [aufzugsanlage, personenaufzug, lastenaufzug, fahrtreppe, aufzüge]
+  - id: bau-landschaftsbau
+    name: Garten-, Landschafts- und Sportplatzbau
+    eltern: bau
+    cpv: ["451127", "45236"]
+    stichwoerter: [landschaftsbau, garten- und, galabau, sportplatz, kunstrasen, freianlagen, außenanlagen, spielplatz]
+  - id: bau-sonstige
+    name: Sonstige Baufachleistungen (Zäune, Geländer, Montage)
+    eltern: bau
+    cpv: ["4525", "4534"]
+    stichwoerter: [zaunbau, zaunanlage, umzäunung, einfriedung]
+
+  # ===================== Dienstleistungen =====================
+  - id: instandhaltung
+    name: Reparatur und Wartung
+    cpv: ["50"]
+  - id: instandhaltung-fahrzeuge
+    name: Wartung und Reparatur von Fahrzeugen, Schiffen
+    eltern: instandhaltung
+    cpv: ["501", "502"]
+    stichwoerter: [kfz-reparatur, fahrzeugwartung, werkstattleistungen, depotinstandsetzung, schiffsreparatur]
+  - id: instandhaltung-gebaeudetechnik
+    name: Wartung von Gebäudetechnik
+    eltern: instandhaltung
+    cpv: ["507", "50413"]
+    stichwoerter: [wartung der heizung, wartung der lüftung, wartung von heizungs, wartung und instandhaltung der, prüfung und wartung, aufzugswartung, haustechnische wartung, störungsdienst, störungsmanagement, wartung der aufzug, wartung der brandmelde]
+  - id: instandhaltung-it
+    name: Wartung von IT- und Kommunikationstechnik
+    eltern: instandhaltung
+    cpv: ["503"]
+    stichwoerter: [hardwarewartung, it-wartung]
+  - id: instandhaltung-medizin
+    name: Wartung von Medizin- und Labortechnik
+    eltern: instandhaltung
+    cpv: ["504"]
+    stichwoerter: [wartung medizinischer, medizintechnische wartung]
+
+  - id: installation
+    name: Installationsdienste
+    cpv: ["51"]
+
+  - id: gastgewerbe
+    name: Verpflegung, Gastgewerbe, Unterkunft
+    cpv: ["55"]
+  - id: gastgewerbe-verpflegung
+    name: Verpflegung und Catering
+    eltern: gastgewerbe
+    cpv: ["553", "555"]
+    stichwoerter: [verpflegung, catering, mittagessen, schulverpflegung, essenslieferung, kantine, speiseversorgung]
+  - id: gastgewerbe-unterkunft
+    name: Hotel und Unterkunft
+    eltern: gastgewerbe
+    cpv: ["551", "552"]
+    stichwoerter: [unterbringung, unterkunft, hotelzimmer, beherbergung, gemeinschaftsunterkunft]
+
+  - id: transport
+    name: Transport und Beförderung
+    cpv: ["60"]
+  - id: transport-personen
+    name: Personenbeförderung, Schülerverkehr, ÖPNV
+    eltern: transport
+    cpv: ["6011", "6013", "6014", "6017"]
+    stichwoerter: [schülerbeförderung, schülerspezialverkehr, schülerverkehr, personenbeförderung, linienverkehr, busverkehr, fahrdienst, omnibus-fahr]
+  - id: transport-gueter
+    name: Gütertransport, Umzüge
+    eltern: transport
+    cpv: ["6000", "6010", "6016", "6018", "602"]
+    stichwoerter: [gütertransport, umzug, umzugsleistungen, transportleistungen, spedition]
+
+  - id: logistik
+    name: Logistik, Reisen, Hilfsdienste Verkehr
+    cpv: ["63"]
+  - id: logistik-reisen
+    name: Reisebüro- und Reisedienste
+    eltern: logistik
+    cpv: ["635"]
+    stichwoerter: [reisebüro, reisemanagement, reiseleistungen]
+
+  - id: post-telekom
+    name: Post und Telekommunikation
+    cpv: ["64"]
+  - id: post-kurier
+    name: Post- und Kurierdienste
+    eltern: post-telekom
+    cpv: ["641"]
+    stichwoerter: [postdienstleistungen, kurierdienst, briefzustellung, postzustellung, paketdienst]
+  - id: telekom-dienste
+    name: Telekommunikationsdienste, Mobilfunk, Internet
+    eltern: post-telekom
+    cpv: ["642"]
+    stichwoerter: [mobilfunk, telekommunikationsdienst, internetanbindung, gigabit, festnetz, datenleitungen]
+
+  - id: versorgung-dienste
+    name: Versorgungsdienste (Netzbetrieb)
+    cpv: ["65"]
+
+  - id: finanzen
+    name: Finanz- und Versicherungsdienste
+    cpv: ["66"]
+  - id: finanzen-versicherung
+    name: Versicherungen
+    eltern: finanzen
+    cpv: ["665"]
+    stichwoerter: [versicherung, haftpflicht, beihilfeablöse]
+  - id: finanzen-bank
+    name: Bank-, Kredit- und Finanzdienstleistungen
+    eltern: finanzen
+    cpv: ["661", "666"]
+    stichwoerter: [kommunalkredit, darlehen, kontoführung, zahlungsverkehr]
+
+  - id: immobilien
+    name: Immobiliendienste
+    cpv: ["70"]
+
+  - id: planung
+    name: Architektur-, Ingenieur- und Planungsleistungen
+    cpv: ["71"]
+  - id: planung-architektur
+    name: Architekten- und Objektplanung
+    eltern: planung
+    cpv: ["712"]
+    stichwoerter: [objektplanung gebäude, architektenleistungen, generalplaner, generalplanung, architekturleistungen, planungswettbewerb, innenarchitektur]
+  - id: planung-fachplanung
+    name: Fachplanung (Tragwerk, TGA, Bauphysik)
+    eltern: planung
+    cpv: ["71312", "71314", "71315", "71320", "71321", "71327"]
+    stichwoerter: [tragwerksplanung, technische ausrüstung, technischen ausrüstung, fachplanung, tga-planung, bauphysik, brandschutzplanung, elektroplanung]
+  - id: planung-ingenieur
+    name: Ingenieurplanung Verkehrsanlagen, Ingenieurbauwerke, Wasser
+    eltern: planung
+    cpv: ["71311", "71322", "71323"]
+    stichwoerter: [verkehrsanlagen, ingenieurbauwerke, siedlungswasserwirtschaft, straßenplanung]
+  - id: planung-projektsteuerung
+    name: Projektsteuerung, Bauüberwachung, SiGeKo
+    eltern: planung
+    cpv: ["715", "71248", "71317"]
+    stichwoerter: [projektsteuerung, bauüberwachung, bauoberleitung, sigeko, sicherheits- und gesundheitsschutz, projektmanagement, bauherrenvertretung]
+  - id: planung-gutachten
+    name: Gutachten, Prüfungen, Untersuchungen
+    eltern: planung
+    cpv: ["716", "71319", "719"]
+    stichwoerter: [gutachten, gutachter, sachverständig, prüfleistungen, schadstoff, bauwerksprüfung, bauwerksmonitoring, ortsveränderlich]
+  - id: planung-vermessung-geo
+    name: Vermessung, Geotechnik, Geoinformation
+    eltern: planung
+    cpv: ["7133", "7135"]
+    stichwoerter: [vermessungsleistung, vermessungsarbeiten, laserscan, befliegung, geotechnik, bodengutachten, geodäsie, kartierung, baugrunduntersuchung, geoinformation]
+  - id: planung-stadt-landschaft
+    name: Stadt-, Raum- und Landschaftsplanung
+    eltern: planung
+    cpv: ["714"]
+    stichwoerter: [stadtplanung, bebauungsplan, landschaftsplanung, freiraumplanung, städtebau, verkehrskonzept, flächennutzungsplan]
+
+  - id: it-dienste
+    name: IT-Dienstleistungen
+    cpv: ["72"]
+  - id: it-dienste-entwicklung
+    name: Softwareentwicklung und -anpassung
+    eltern: it-dienste
+    cpv: ["7221", "7223", "7224", "7226"]
+    stichwoerter: [softwareentwicklung, programmierung, app-entwicklung, webentwicklung, plattformentwicklung, weiterentwicklung der software]
+  - id: it-dienste-beratung
+    name: IT-Beratung und -Projekte
+    eltern: it-dienste
+    cpv: ["721", "7222"]
+    stichwoerter: [it-beratung, it-dienstleistungen, it-projektunterstützung]
+  - id: it-dienste-betrieb
+    name: IT-Betrieb, Hosting, Cloud, Support
+    eltern: it-dienste
+    cpv: ["723", "724", "725", "726"]
+    stichwoerter: [hosting, rechenzentrumsleistung, cloud-dienst, cloudlösung, it-betrieb, managed service, service desk, helpdesk, it-support, plattformservices]
+  - id: it-dienste-sicherheit
+    name: Netzwerk- und IT-Sicherheitsdienste
+    eltern: it-dienste
+    cpv: ["727"]
+    stichwoerter: [it-sicherheit, informationssicherheit, penetrationstest, sicherheitsaudit]
+
+  - id: forschung
+    name: Forschung und Entwicklung
+    cpv: ["73"]
+  - id: forschung-auftrag
+    name: Auftragsforschung und Studien
+    eltern: forschung
+    cpv: ["731", "732", "733"]
+    stichwoerter: [forschungsvorhaben, forschungsleistung, studie, machbarkeitsstudie, evaluation, entwicklungsleistung]
+
+  - id: verwaltung
+    name: Öffentliche Verwaltung, Verteidigung, Sozialversicherung
+    cpv: ["75"]
+
+  - id: oel-gas-dienste
+    name: Dienstleistungen Öl- und Gasindustrie
+    cpv: ["76"]
+
+  - id: gruen-forst
+    name: Land-, Forst- und Grünflächendienste
+    cpv: ["77"]
+  - id: gruen-pflege
+    name: Grünflächenpflege
+    eltern: gruen-forst
+    cpv: ["7731", "7732", "7733"]
+    stichwoerter: [grünflächenpflege, grünpflege, mäharbeiten, rasenpflege, unterhaltungspflege, beweidung, pflegearbeiten]
+  - id: gruen-baumpflege
+    name: Baumpflege und Gehölzarbeiten
+    eltern: gruen-forst
+    cpv: ["77211", "7734"]
+    stichwoerter: [baumpflege, baumfällung, gehölzpflege, baumkontrolle, gehölzschnitt]
+  - id: gruen-forstdienste
+    name: Forstdienstleistungen
+    eltern: gruen-forst
+    cpv: ["772"]
+    stichwoerter: [forstarbeiten, holzernte, forstbezirk, waldpflege]
+  - id: gruen-landwirtschaft
+    name: Landwirtschaftliche und tierbezogene Dienste
+    eltern: gruen-forst
+    cpv: ["771", "774", "775"]
+    stichwoerter: [landwirtschaftliche dienstleistung, tierhaltung]
+
+  - id: unternehmensdienste
+    name: Unternehmensbezogene Dienstleistungen
+    cpv: ["79"]
+  - id: dienste-recht
+    name: Rechtsberatung
+    eltern: unternehmensdienste
+    cpv: ["791"]
+    stichwoerter: [rechtsberatung, rechtsanwält, anwaltliche, juristische beratung]
+  - id: dienste-wirtschaftspruefung
+    name: Wirtschaftsprüfung, Steuerberatung, Buchhaltung
+    eltern: unternehmensdienste
+    cpv: ["792"]
+    stichwoerter: [wirtschaftsprüfung, jahresabschluss, steuerberatung, buchhaltung]
+  - id: dienste-beratung
+    name: Unternehmens- und Organisationsberatung
+    eltern: unternehmensdienste
+    cpv: ["794"]
+    stichwoerter: [beratungsleistungen, organisationsberatung, managementberatung, prozessberatung, regierungsberatung, konzepterstellung]
+  - id: dienste-marktforschung
+    name: Markt- und Meinungsforschung, Statistik
+    eltern: unternehmensdienste
+    cpv: ["793"]
+    stichwoerter: [marktforschung, befragung, umfrage, meinungsforschung]
+  - id: dienste-marketing
+    name: Werbung, Marketing, Öffentlichkeitsarbeit
+    eltern: unternehmensdienste
+    cpv: ["7934", "7941", "7982"]
+    stichwoerter: [werbeagentur, werbemittel, werbekampagne, marketing, öffentlichkeitsarbeit, kampagne, kommunikationsagentur, social media, pressearbeit, employer brand, arbeitgebermarke]
+  - id: dienste-personal
+    name: Personaldienste und Arbeitnehmerüberlassung
+    eltern: unternehmensdienste
+    cpv: ["796"]
+    stichwoerter: [arbeitnehmerüberlassung, personaldienstleistung, personalvermittlung, zeitarbeit]
+  - id: dienste-sicherheit
+    name: Sicherheits- und Bewachungsdienste
+    eltern: unternehmensdienste
+    cpv: ["797"]
+    stichwoerter: [sicherheitsdienst, bewachung, wachdienst, objektschutz, pförtner, empfangsdienst, einlasskontrolle, kontrolldienst]
+  - id: dienste-druck
+    name: Druck- und Kopierdienste
+    eltern: unternehmensdienste
+    cpv: ["798"]
+    stichwoerter: [druckleistungen, druckerei, digitaldruck, scandienst]
+  - id: dienste-veranstaltung
+    name: Veranstaltungen, Messen, Konferenzen
+    eltern: unternehmensdienste
+    cpv: ["7995"]
+    stichwoerter: [veranstaltung, kongress, konferenz, eventagentur, tagungsorganisation]
+  - id: dienste-sprache
+    name: Übersetzen und Dolmetschen
+    eltern: unternehmensdienste
+    cpv: ["7953", "7954"]
+    stichwoerter: [übersetzung, dolmetsch, sprachdienstleistung]
+  - id: dienste-buero
+    name: Büro-, Callcenter- und Verwaltungsdienste
+    eltern: unternehmensdienste
+    cpv: ["795", "7999"]
+    stichwoerter: [callcenter, telefonservice, bürodienste, aktenarchivierung, poststellendienst]
+
+  - id: bildung
+    name: Bildung und Ausbildung
+    cpv: ["80"]
+  - id: bildung-weiterbildung
+    name: Weiterbildung, Schulungen, Trainings
+    eltern: bildung
+    cpv: ["805"]
+    stichwoerter: [schulung, fortbildung, weiterbildung, seminar, training, trainerpool, coaching, qualifizierung, lehrgang]
+  - id: bildung-arbeitsmarkt
+    name: Arbeitsmarktdienstleistungen (Maßnahmen, Aktivierung)
+    eltern: bildung
+    cpv: ["804"]
+    stichwoerter: [maßnahme zur aktivierung, aktivierung und beruflichen, jobcenter, arbeitsmarkt, sgb ii, sgb iii, berufsorientierung, ausbildungsbegleitung, berufliche eingliederung]
+  - id: bildung-schule
+    name: Schul-, Hochschul- und Berufsausbildung
+    eltern: bildung
+    cpv: ["801", "802", "803"]
+    stichwoerter: [berufsausbildung, hochschullehre, unterricht, nachhilfe, schulbegleitung]
+  - id: bildung-fahrschule
+    name: Fahrschul- und Sicherheitstrainings
+    eltern: bildung
+    cpv: ["8041"]
+    stichwoerter: [fahrschule, fahrsicherheitstraining, führerschein]
+
+  - id: gesundheit-soziales
+    name: Gesundheits- und Sozialwesen
+    cpv: ["85"]
+  - id: gesundheit-dienste
+    name: Medizinische und pflegerische Dienste
+    eltern: gesundheit-soziales
+    cpv: ["851"]
+    stichwoerter: [ärztliche, medizinische versorgung, pflegedienst, arbeitsmedizin, telemedizin, rettungsdienst, labordienstleistung, betriebsärztlich]
+  - id: soziale-dienste
+    name: Soziale Dienste, Betreuung, Jugendhilfe
+    eltern: gesundheit-soziales
+    cpv: ["853"]
+    stichwoerter: [sozialarbeit, jugendhilfe, eingliederungshilfe, beratungsstelle, kinderbetreuung, migrationsberatung, opferhilfe, betreuungsleistung]
+
+  - id: umwelt-entsorgung
+    name: Abfall, Abwasser, Reinigung, Umwelt
+    cpv: ["90"]
+  - id: entsorgung-abfall
+    name: Abfallentsorgung und -verwertung
+    eltern: umwelt-entsorgung
+    cpv: ["905"]
+    stichwoerter: [abfallentsorgung, entsorgung, abfuhr, verwertung, bioabfall, sperrmüll, altpapier, recycling, sonderabfall, containerdienst]
+  - id: entsorgung-abwasser
+    name: Abwasser, Kanalreinigung und -inspektion
+    eltern: umwelt-entsorgung
+    cpv: ["904"]
+    stichwoerter: [kanalreinigung, kanalinspektion, tv-inspektion, abwasserbehandlung, klärschlamm, kanalnetz, fettabscheider, kanaluntersuchung]
+  - id: reinigung-gebaeude
+    name: Reinigungsdienste (Gebäude, Glas, Industrie)
+    eltern: umwelt-entsorgung
+    cpv: ["9091"]
+    stichwoerter: [gebäudereinigung, unterhaltsreinigung, glasreinigung, büroreinigung, sonderreinigung, grundreinigung, reinigungsleistungen]
+  - id: reinigung-strasse-winterdienst
+    name: Straßenreinigung und Winterdienst
+    eltern: umwelt-entsorgung
+    cpv: ["906"]
+    stichwoerter: [winterdienst, straßenreinigung, schneeräumung, glättebekämpfung, kehrleistungen]
+  - id: umwelt-dienste
+    name: Umwelt- und Naturschutzdienste, Altlasten
+    eltern: umwelt-entsorgung
+    cpv: ["907", "9065", "9066", "9069"]
+    stichwoerter: [umweltschutz, naturschutz, ökokonto, ökopunkte, altlasten, umweltberatung, artenschutz, ausgleichsmaßnahme]
+  - id: reinigung-schaedlinge
+    name: Schädlingsbekämpfung und Desinfektion
+    eltern: umwelt-entsorgung
+    cpv: ["9092"]
+    stichwoerter: [schädlingsbekämpfung, rattenbekämpfung, eichenprozessionsspinner, desinfektionsleistung]
+
+  - id: kultur-sport-dienste
+    name: Kultur, Sport, Freizeit, Medien
+    cpv: ["92"]
+  - id: kultur-medien
+    name: Film, Rundfunk, Kultur- und Museumsdienste
+    eltern: kultur-sport-dienste
+    cpv: ["921", "922", "923", "925"]
+    stichwoerter: [filmproduktion, videoproduktion, ausstellung, museum, kulturveranstaltung, theater]
+
+  - id: sonstige-dienste
+    name: Sonstige Dienstleistungen (Facility, Wäscherei)
+    cpv: ["98"]
+  - id: dienste-facility
+    name: Facility Management, Hausmeisterdienste
+    eltern: sonstige-dienste
+    cpv: ["983"]
+    stichwoerter: [hausmeister, facility management, facility-management, gebäudemanagementleistung, objektbetreuung]
+  - id: dienste-waescherei
+    name: Wäscherei und Textilpflege
+    eltern: sonstige-dienste
+    cpv: ["9831"]
+    stichwoerter: [wäscherei, wäscheservice, textilpflege, mietwäsche]

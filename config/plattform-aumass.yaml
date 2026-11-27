@@ -1,0 +1,22 @@
+# aumass (plattform.aumass.de), Welle 2, Adapter seit 11.11.2026. robots.txt „User-agent: * / Disallow: /“ (7.11. und
+# 11.11.2026): Testphasen-Freigabe des Nutzers (8.11. und 11.11.2026), 5 s Abstand, Daten nur im Heimnetz.
+# AGB: aumass als „Herausgeber der Datenbank“ (Datenbankherstellerrecht), keine ausdrückliche Crawling-Klausel.
+# Pausiert (Nutzerentscheidung 22.11.2026): aumass-websuche liest dieselbe Datenbank über die öffentliche Suche und hat
+# mehr (auch Ex ante/Ex post); der Host sperrte unsere IP vom 13. bis 20.11. jede Nacht nach 30–53 Abrufen dieses
+# Adapters. Bestand und Adapter bleiben; zurück auf „aktiv“ nur auf Wunsch des Nutzers.
+kennung: plattform-aumass
+name: aumass – Plattform für Ausschreibungen
+basis_url: https://plattform.aumass.de/Tender/Search
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: aumass
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 2
+status: pausiert
+befund_nutzung: eingeschraenkt
+befund_robots: verbot
+befund_datum: 2026-11-11
+befund_quelle: https://www.aumass.de/kontakt/agb-bieter
+freigabe: testphase

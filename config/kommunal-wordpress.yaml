@@ -1,0 +1,21 @@
+# kommunal-wordpress: Vergabeseiten auf WordPress als PDF-Linklisten, Welle 11 (17.11.2026, crawler/kommunal_links.py):
+# Verbandsgemeinde Bad Breisig, Gemeinde Rastede (Titel aus dem Absatz vor dem Link), Amt Goldberg-Mildenitz und
+# Lahn-Dill-Kreis (Titel aus der Überschrift davor), Kyffhäuserkreis. Erkundung aus dem Kommunal-Scan (Klasse A mit
+# WordPress-Generator, Nachlese). robots.txt (geprüft 17.11.2026): überall ohne Crawl-delay, Seiten und /wp-content/
+# erlaubt. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-wordpress
+name: Kommunen auf WordPress (Linklisten)
+basis_url: https://www.bad-breisig.de/verwaltung/aktuelles/offentliche-ausschreibungen/
+land: DE
+region: Rheinland-Pfalz, Niedersachsen, Mecklenburg-Vorpommern, Hessen, Thüringen
+zugangsart: html
+produktfamilie: WordPress
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.bad-breisig.de/robots.txt
+freigabe: testphase

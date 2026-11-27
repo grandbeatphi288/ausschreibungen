@@ -1,0 +1,23 @@
+# vergabe24-whitelabel: Whitelabel-Seiten von vergabe24 (Staatsanzeiger für Baden-Württemberg / Vergabe24 GmbH), Welle 20
+# (22.11.2026, crawler/vergabe24_whitelabel.py). vergabe24 selbst braucht für die Suche ein Konto; die Whitelabel-Seiten
+# whitelabel.vergabe24.de/index.php?id=<n> sind ohne Konto und ohne Cookies lesbar (Fund der Kommunal-Scan-Sitzung über
+# Friedrichshafen und Lörrach, live nachgeprüft): 325 Stellen von 580 bis 3850 (Vielfache von 10), überwiegend
+# Baden-Württemberg, dazu u. a. Coburg, DESY, HZDR, Bezirk Mittelfranken (deshalb ohne Region); am 22.11. 347 laufende Ausschreibungen, 926 vergebene Aufträge, 19 Vorinformationen. Jeder Lauf
+# liest alle Stellen (~350 Startseiten + ~125 Reiter ≈ 40 min), Details nur für neue Quell-IDs. robots.txt „Disallow: /“,
+# die AGB des Staatsanzeiger-Verbunds verbieten das Einstellen der Texte in Dritten zugängliche Datenbanken: nur
+# Testphase mit Freigabe des Nutzers (22.11.2026), 5 s Abstand, Daten nur im Heimnetz.
+kennung: vergabe24-whitelabel
+name: vergabe24 – Whitelabel-Seiten der Vergabestellen
+basis_url: https://whitelabel.vergabe24.de/index.php
+land: DE
+zugangsart: html
+produktfamilie: vergabe24 / Staatsanzeiger-Verbund
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 20
+status: aktiv
+befund_nutzung: verbot
+befund_robots: verbot
+befund_datum: 2026-11-22
+befund_quelle: https://www.vergabe24.de/agb/
+freigabe: testphase

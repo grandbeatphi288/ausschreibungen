@@ -1,0 +1,26 @@
+# kommunal-textbloecke: Vergabeseiten von Kommunen, die Vergaben als Text auf der Seite selbst veröffentlichen (Akkordeon-Kästen,
+# Absätze mit Beschriftungen), Welle 17 (20.11.2026, crawler/kommunal_textbloecke.py): Kernen im Remstal, Immendingen, Schiltach,
+# Kirchlinteln, Amt Sternberger Seenlandschaft, Samtgemeinde Leinebergland, VG Winnweiler, Spaichingen, Murrhardt, Samtgemeinde
+# Steimbke, VG Vordereifel. Fundort: Rechercheliste des Auftraggeber-Abgleichs (Klasse-A-Kommunen ohne Treffer in der Datenbank),
+# in den Wellen 15 und 16 als „Fließtext ohne Links“ zurückgestellt. robots.txt (geprüft 20.11.2026): Vergabeseiten erlaubt,
+# Immendingen verlangt Crawl-delay 30 (eingehalten für alle Stellen); Winnweiler und Vordereifel ohne robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 30 s Abstand.
+# Welle 18 (20.11.2026): 71 Textblock-Seiten der Sichtung; Welle 18, Rest (23.11.2026): 24 Seiten, davon 19 Tabellen (eine
+# Zeile je Auftrag, Liste.tabelle) und 5 Textseiten; Nachtrag 23.11.2026 Pleidelsheim (Ausschreibung mit PDF, Vergaben als
+# Text; robots.txt sperrt nur PDFs und /fileadmin/, Testphase); zusammen 107 Stellen.
+kennung: kommunal-textbloecke
+name: Kommunen mit Vergaben als Textblöcke auf der Vergabeseite
+basis_url: https://www.kernen.de/de/leben-in-kernen/Bauen-Wohnen/Vergaben
+land: DE
+region: Baden-Württemberg, Niedersachsen, Rheinland-Pfalz, Mecklenburg-Vorpommern
+zugangsart: html
+produktfamilie: Website (keine Plattform)
+rate_limit_sekunden: 30.0
+prioritaet: 3
+welle: 17
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-20
+befund_quelle: https://www.immendingen.de/robots.txt
+freigabe: testphase

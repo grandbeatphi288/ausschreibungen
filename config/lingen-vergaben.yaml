@@ -1,0 +1,21 @@
+# lingen-vergaben: Abgeschlossene Auftragsvergaben der Stadt Lingen (Ems) (Ex-post nach § 30 UVgO bzw. § 20 Abs. 3
+# VOB/A), Welle 12 (17.11.2026, crawler/lingen_vergaben.py): eine Seite mit Abschnitten ohne Links (Verfahren und
+# Datum, Auftragsgegenstand, Ort, Auftragnehmer), rund 50 Einträge. Erkundung: Klasse-A-Seite des Kommunal-Scans.
+# robots.txt (geprüft 17.11.2026): ohne Crawl-delay, Seite erlaubt. Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: lingen-vergaben
+name: Stadt Lingen (Ems) – Abgeschlossene Auftragsvergaben
+basis_url: https://www.lingen.de/politik-rathaus-service/veroeffentlichungen/auftragsvergaben/abgeschlossene-auftragsvergaben.html
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.lingen.de/robots.txt
+freigabe: testphase

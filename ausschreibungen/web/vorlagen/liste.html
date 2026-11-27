@@ -1,0 +1,120 @@
+{% extends "basis.html" %}
+{% block titel %}{% if anfrage.q %}{{ anfrage.q }} – {% endif %}Ausschreibungen{% endblock %}
+{% block stil %}
+form.suche { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+form.suche label { display: flex; flex-direction: column; font-size: 13px; color: var(--leise); gap: 2px; }
+form.suche .breit { grid-column: 1 / -1; display: flex; gap: 8px; }
+form.suche .breit input { flex: 1; font-size: 16px; padding: 8px 10px; }
+form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+@media (max-width: 760px) { form.suche { grid-template-columns: 1fr 1fr; } }
+.kopf { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 10px; }
+.treffer h2 { font-size: 16px; margin: 0 0 4px; line-height: 1.35; }
+.treffer h2 a { text-decoration: none; }
+.treffer h2 a:hover { text-decoration: underline; }
+.treffer .zeile { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--leise); margin-bottom: 4px; }
+.treffer .frist { color: var(--text); font-weight: 600; }
+.treffer .auszug { font-size: 14px; margin: 4px 0; }
+.seiten { display: flex; gap: 6px; justify-content: center; margin: 16px 0; }
+.seiten a, .seiten span { padding: 4px 10px; border: 1px solid var(--linie); border-radius: 6px; background: var(--flaeche); text-decoration: none; }
+{% endblock %}
+{% block inhalt %}
+<form class="suche karte" method="get" action="/">
+  <div class="breit">
+    <input type="search" name="q" value="{{ anfrage.q }}" placeholder="z. B. Lieferung Kopierpapier München · Wörter: alle müssen vorkommen, „oder“ für Alternativen, -wort schließt aus" aria-label="Suchbegriffe" autofocus>
+    <button type="submit">Suchen</button>
+  </div>
+  <label>Bekanntmachungsart
+    <select name="art"><option value="">alle</option>
+      {% for k, n in anzeige.BEKANNTMACHUNGSARTEN.items() %}<option value="{{ k }}" {% if anfrage.art == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select></label>
+  <label>Auftragsart
+    <select name="auftragsart"><option value="">alle</option>
+      {% for k, n in anzeige.AUFTRAGSARTEN.items() %}<option value="{{ k }}" {% if anfrage.auftragsart == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select></label>
+  <label>Kategorie
+    <select name="kategorie"><option value="">alle</option>
+      {% for oid, oname, unter in kategorien_auswahl %}
+        {% if unter %}<optgroup label="{{ oname }}"><option value="{{ oid }}" {% if anfrage.kategorie == oid %}selected{% endif %}>{{ oname }} (alle)</option>
+          {% for uid, uname in unter %}<option value="{{ uid }}" {% if anfrage.kategorie == uid %}selected{% endif %}>{{ uname }}</option>{% endfor %}
+        </optgroup>
+        {% else %}<option value="{{ oid }}" {% if anfrage.kategorie == oid %}selected{% endif %}>{{ oname }}</option>{% endif %}
+      {% endfor %}
+    </select></label>
+  <label>Frist ab
+    <input type="date" name="frist_ab" value="{{ anfrage.frist_ab.isoformat() if anfrage.frist_ab else '' }}"></label>
+  <label>Bundesland
+    <select name="bundesland"><option value="">alle</option>
+      {% for k, n in anzeige.BUNDESLAENDER.items() %}<option value="{{ k }}" {% if anfrage.bundesland == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select></label>
+  <label>Ort oder PLZ
+    <input type="text" name="ort" value="{{ anfrage.ort or '' }}" placeholder="z. B. München, 80331 oder 80"></label>
+  <label>Umkreis
+    <select name="umkreis"><option value="">nur dieser Ort (Auftraggeber)</option>
+      {% for km in anzeige.UMKREISE %}<option value="{{ km }}" {% if anfrage.umkreis == km %}selected{% endif %}>{{ km }} km</option>{% endfor %}
+    </select></label>
+  <label>Land
+    <select name="land"><option value="">alle</option>
+      {% for k in auswahl.laender %}<option value="{{ k }}" {% if anfrage.land == k %}selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select></label>
+  <label>Quelle
+    <select name="quelle"><option value="">alle</option>
+      {% for k in auswahl.quellen %}<option value="{{ k }}" {% if anfrage.quelle == k %}selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select></label>
+  <label>Sortierung
+    <select name="sortierung">
+      {% for k, n in anzeige.SORTIERUNGEN.items() %}<option value="{{ k }}" {% if anfrage.wirksame_sortierung == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select></label>
+  <label class="haken"><input type="checkbox" name="unscharf" value="1" {% if anfrage.unscharf %}checked{% endif %}> auch ähnliche Titel (Tippfehler)</label>
+  <label class="haken"><a href="/">Filter zurücksetzen</a></label>
+</form>
+
+{% if ergebnis.mitte %}
+{% set mitte = ergebnis.mitte %}
+{% if mitte.ort %}
+<div class="karte klein">Umkreis {{ anfrage.umkreis }} km um <strong>{{ mitte.ort.bezeichnung }}</strong> ({{ anzeige.BUNDESLAENDER.get(mitte.ort.land, mitte.ort.land) }}).
+  <span class="leise">Lage einer Bekanntmachung: Ausführungsort, sonst Sitz des Auftraggebers, jeweils Mittelpunkt von PLZ oder Ort; Bekanntmachungen ohne auflösbare Ortsangabe fehlen. Ortsdaten: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</span></div>
+{% elif mitte.kandidaten %}
+<div class="karte klein">„{{ anfrage.ort }}“ gibt es mehrfach. Bitte wählen:
+  {% for o in mitte.kandidaten %}<a class="etikett" href="{{ ortlink(o.plz[0] ~ ' ' ~ o.name) }}">{{ o.name }} ({{ o.land }}, {{ o.kreis }})</a>{% endfor %}
+  <span class="leise">oder eine fünfstellige PLZ eingeben.</span></div>
+{% else %}
+<div class="karte klein">„{{ anfrage.ort }}“ ist im Ortsverzeichnis nicht bekannt. Für den Umkreis eine fünfstellige PLZ oder einen Ortsnamen eingeben.</div>
+{% endif %}
+{% endif %}
+{% if ergebnis.gelockert %}
+<div class="karte klein">Keine Bekanntmachung enthält alle Suchwörter. Angezeigt werden Treffer mit einem Teil der Wörter; seltene Wörter zählen dabei mehr als häufige.</div>
+{% endif %}
+<div class="kopf">
+  <strong>{{ "{:,}".format(ergebnis.gesamt).replace(",", ".") }} Treffer</strong>
+  <span class="leise klein">neueste Version je Bekanntmachung · Seite {{ anfrage.seite }} von {{ ergebnis.seiten }}</span>
+</div>
+
+{% for t in ergebnis.treffer %}
+<article class="karte treffer">
+  <h2><a href="/bekanntmachung/{{ t.id }}">{{ t.titel }}</a></h2>
+  <div class="zeile">
+    <span>{{ t.auftraggeber_name }}{% if t.auftraggeber_ort %}, {{ t.auftraggeber_ort }}{% endif %}</span>
+    {% if t.entfernung_km is not none %}<span title="Lage aus: {{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }}">≈ {{ "%.0f"|format(t.entfernung_km) }} km ({{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }})</span>{% endif %}
+    {% if t.angebotsfrist %}<span class="frist">Angebotsfrist {{ t.angebotsfrist | zeitpunkt }}</span>
+    {% elif t.teilnahmefrist %}<span class="frist">Teilnahmefrist {{ t.teilnahmefrist | zeitpunkt }}</span>{% endif %}
+    {% if t.veroeffentlicht_am %}<span>veröffentlicht {{ t.veroeffentlicht_am | zeitpunkt }}</span>{% endif %}
+  </div>
+  {% if t.auszug %}<div class="auszug">{{ t.auszug | hervorheben }}</div>{% endif %}
+  <div class="zeile">
+    <span>{{ anzeige.BEKANNTMACHUNGSARTEN.get(t.bekanntmachungsart, t.bekanntmachungsart) }} · {{ anzeige.AUFTRAGSARTEN.get(t.auftragsart, t.auftragsart) }}{% if t.bundesland %} · {{ anzeige.BUNDESLAENDER.get(t.bundesland, t.bundesland) }}{% endif %}</span>
+    <span>{{ t.quelle }}{% if t.auch_bei %} · auch bei {{ t.auch_bei | join(", ") }}{% endif %}</span>
+  </div>
+  <div>{% for k in t.kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ katalog.kategorien[k].name if k in katalog.kategorien else k }}</a>{% endfor %}</div>
+</article>
+{% else %}
+<div class="karte leise">Keine Treffer. Weniger Wörter, kürzere Wortanfänge („kopier“ statt „Kopierpapierlieferung“) oder „auch ähnliche Titel“ helfen.</div>
+{% endfor %}
+
+{% if ergebnis.seiten > 1 %}
+<nav class="seiten">
+  {% if anfrage.seite > 1 %}<a href="{{ seitenlink(anfrage.seite - 1) }}">← zurück</a>{% endif %}
+  <span>{{ anfrage.seite }} / {{ ergebnis.seiten }}</span>
+  {% if anfrage.seite < ergebnis.seiten %}<a href="{{ seitenlink(anfrage.seite + 1) }}">weiter →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+# vergabe-vea: AI-NetServer-Instanz der VEA Beratungs-GmbH (Energiebeschaffung für Kommunen, Kliniken, Verbände),
+# Erkundung 16.11.2026: 5 Ausschreibungen, 5 vergebene Aufträge, keine Vorinformationen; keine robots.txt (HTTP 404).
+# Fundort: Vergabeunterlagen-Links im Datenservice (10 Bekanntmachungen in 90 Tagen, TenderingProcedureDetails).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-vea
+name: VEA Beratungs-GmbH – Ausschreibungen
+basis_url: https://www.vea-ausschreibungen.de/NetServer/
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-16
+befund_quelle: https://www.vea-ausschreibungen.de/robots.txt
+freigabe: testphase

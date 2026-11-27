@@ -1,0 +1,19 @@
+# aichhalden-ausschreibungen: Gemeinde Aichhalden – Ausschreibungen nach VOB und VOL, Welle 15 (19.11.2026, crawler/kommunal_links.py): beschränkte Ausschreibungen und Ergebnisse der Ausschreibungen als PDF-Liste.
+# Fundort: Rechercheliste des Auftraggeber-Abgleichs (Klasse-A-Kommune ohne Treffer in der Datenbank). robots.txt (geprüft 19.11.2026): erlaubt (gesperrt nur einzelne Fremd-Crawler). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: aichhalden-ausschreibungen
+name: Gemeinde Aichhalden – Ausschreibungen nach VOB und VOL
+basis_url: https://www.aichhalden.de/aktuelles/Ausschreibungen-nach-VOB-und-VOL
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: unbekannt
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 15
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-19
+befund_quelle: https://www.aichhalden.de/robots.txt
+freigabe: testphase

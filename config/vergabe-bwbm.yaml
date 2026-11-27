@@ -1,0 +1,18 @@
+# vergabe-bwbm: AI-NetServer-Instanz der Bw Bekleidungsmanagement GmbH, Erkundung 14.11.2026: 8 Ausschreibungen,
+# keine vergebenen Aufträge und Vorinformationen in der Liste, keine robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-bwbm
+name: Bw Bekleidungsmanagement – Vergabeplattform
+basis_url: https://vergabe.bwbm.de/NetServer/
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 8
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://vergabe.bwbm.de/robots.txt
+freigabe: testphase

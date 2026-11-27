@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titel %}Ausschreibungen{% endblock %}</title>
+<style>
+:root {
+  --grund: #f7f7f5; --flaeche: #ffffff; --text: #1d1d1b; --leise: #66655f; --linie: #dddcd6;
+  --akzent: #1f5fa8; --akzent-leicht: #e6eef8; --mark: #fff1a8; --warn: #9a4a00;
+  --balken: #2a78d6; --kritisch: #d03b3b; --warnung: #fab219; --gut: #0ca30c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #161615; --flaeche: #1f1f1d; --text: #ecebe6; --leise: #a3a29b; --linie: #383834;
+    --akzent: #79aef0; --akzent-leicht: #1e2b3b; --mark: #5a4b00; --warn: #f0a560;
+    --balken: #3987e5;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--akzent); }
+header { background: var(--flaeche); border-bottom: 1px solid var(--linie); padding: 10px 16px; display: flex; gap: 16px; align-items: baseline; }
+header a.marke { font-weight: 650; text-decoration: none; color: var(--text); font-size: 17px; }
+header span { color: var(--leise); font-size: 13px; margin-left: auto; }
+header a:not(.marke) { font-size: 14px; text-decoration: none; }
+main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+.karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+.leise { color: var(--leise); }
+.klein { font-size: 13px; }
+mark { background: var(--mark); color: inherit; padding: 0 1px; }
+input, select, button { font: inherit; color: var(--text); background: var(--flaeche); border: 1px solid var(--linie); border-radius: 6px; padding: 6px 8px; }
+button { background: var(--akzent); border-color: var(--akzent); color: #fff; cursor: pointer; padding: 6px 16px; }
+@media (prefers-color-scheme: dark) { button { color: #10161e; } }
+.etikett { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--akzent-leicht); color: var(--text); margin: 0 4px 2px 0; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--linie); }
+th { color: var(--leise); font-weight: 500; width: 230px; }
+pre.text { white-space: pre-wrap; word-wrap: break-word; font: 14px/1.5 system-ui, sans-serif; margin: 0; }
+details > summary { cursor: pointer; font-weight: 600; }
+{% block stil %}{% endblock %}
+</style>
+</head>
+<body>
+<header><a class="marke" href="/">Ausschreibungen</a><a href="/">Suche</a><a href="/dashboard">Dashboard</a><span>Version {{ version }}</span></header>
+<main>
+{% block inhalt %}{% endblock %}
+</main>
+</body>
+</html>

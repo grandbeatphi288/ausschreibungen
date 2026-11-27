@@ -1,0 +1,23 @@
+# staatsanzeiger-eservices: Bekanntmachungen der Staatsanzeiger eServices GmbH (Bayern, SeS-System), Welle 11 (17.11.2026,
+# crawler/staatsanzeiger_eservices.py): Standardsuche ohne Anmeldung je Postleitzahlbereich (verfeinert, wenn die Seite „zu
+# viele Ergebnisse“ meldet), Detailseite und Bekanntmachungs-PDF der Sitzung; Treffer „nur für registrierte Kunden“ werden
+# übergangen (keine Umgehung). Erkundung 17.11.2026: Treffer fast nur in den Postleitzahlbereichen 8 und 9; Gesamtzahl
+# 1.600 öffentliche, 412 nur für Kunden; Erstlauf über mehrere Nächte (Zeitbudget), danach nur Neues. Fundort: 318 Vergabeunterlagen-Links im
+# Datenservice in 90 Tagen. robots.txt sperrt alles außer der Startseite und behält Text- und Data-Mining dem Betreiber vor
+# (§ 44b UrhG): nur Testphase mit Freigabe des Nutzers (8.11. und 11.11.2026, alle Plattformen), 5 s Abstand, Heimnetz.
+kennung: staatsanzeiger-eservices
+name: Staatsanzeiger eServices (Bayern) – Öffentliche Ausschreibungen
+basis_url: https://www.staatsanzeiger-eservices.de/besuJs/SearchStandardStart
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: vergabe24 / Staatsanzeiger-Verbund
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 11
+status: aktiv
+befund_nutzung: verbot
+befund_robots: verbot
+befund_datum: 2026-11-17
+befund_quelle: https://www.staatsanzeiger-eservices.de/robots.txt
+freigabe: testphase

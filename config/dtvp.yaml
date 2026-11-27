@@ -1,0 +1,22 @@
+# Deutsches Vergabeportal, cosinex-Familie (Welle 1, aktiv seit Phase 8, 9.11.2026). Nur nicht-kommerzielle
+# Nutzung (AGB-Befund 7.11.2026, docs/platforms.md); robots.txt 9.11.2026: www.dtvp.de sperrt nur /wp/wp-admin/,
+# der Satellit s2.dtvp.de sperrt alles (Befund 10.11.2026; Weiterleitungsziel einiger Projekträume und
+# /Satellite/public/linkDistribution.do).
+# 12.11.2026: Testphasen-Freigabe (Entscheidung des Nutzers, Lückenmessung): robots.txt des Satelliten wird im
+# Test übergangen, dafür 5 s Abstand. Für den Dauerbetrieb zurück auf frei/erlaubt mit 2 s (GOAL.md §14).
+# Projekträume mit Anmeldepflicht (/Center/secured/…) werden nicht geladen.
+kennung: dtvp
+name: Deutsches Vergabeportal (DTVP)
+basis_url: https://www.dtvp.de/Center/company/announcements/categoryOverview.do
+land: DE
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 1
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: teilweise
+befund_datum: 2026-11-12
+befund_quelle: https://s2.dtvp.de/robots.txt
+freigabe: testphase

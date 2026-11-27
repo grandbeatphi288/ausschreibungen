@@ -1,0 +1,21 @@
+# evergabe: evergabe.de (AI AG), Welle 19 (21.11.2026, crawler/evergabe_de.py): öffentliches Ausschreibungsverzeichnis
+# ohne Anmeldung, 26 Buchstabenseiten mit 647 Vergabestellen (21.11.2026, vor allem Sachsen, Sachsen-Anhalt, Thüringen),
+# je Stelle die laufenden Vergaben „mit anonymen Zugang“, Detailseite mit Eckdaten und Formulartext. Die Auftragssuche
+# selbst braucht ein Konto (nicht genutzt). Jeder Lauf liest alle Stellen (~673 Abrufe ≈ 56 min), Details nur für neue
+# Vergabe-IDs. robots.txt erlaubt /auftraege (nur einzelne Bots gesperrt); die AGB untersagen automatisierten Abruf ohne
+# Vereinbarung: nur Testphase mit Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), 5 s Abstand, Heimnetz.
+kennung: evergabe
+name: evergabe.de – Ausschreibungsverzeichnis
+basis_url: https://www.evergabe.de/auftraege/suche-ueber-vergabestellen
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabe@Net / evergabe.de
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 19
+status: aktiv
+befund_nutzung: verbot
+befund_robots: erlaubt
+befund_datum: 2026-11-21
+befund_quelle: https://www.evergabe.de/agb-datenschutz
+freigabe: testphase

@@ -1,0 +1,22 @@
+# kommunal-hirsch-woelfl: Vergabeseiten auf TYPO3 von Hirsch & Wölfl (Baden-Württemberg) als PDF-Listen, Welle 12
+# (17.11.2026, crawler/kommunal_links.py): Wiernsheim, Lenningen, Vaihingen an der Enz, Bad Säckingen, Tiefenbronn,
+# Trossingen, Hüttlingen, Steinenbronn, Niefern-Öschelbronn, Aidlingen. Erkundung: Vorlagen-Abgleich der
+# Klasse-A-Seiten (Erweiterungen hwdatenschutz/hwlib). robots.txt (geprüft 17.11.2026): ohne Crawl-delay, Vergabeseiten
+# erlaubt; Wiernsheim, Lenningen, Vaihingen, Bad Säckingen u. a. sperren /fileadmin/ (Befund „teilweise“), gecrawlt nach
+# der Testphasen-Freigabe des Nutzers (11.11.2026, auch bei robots-Verbot), 5 s Abstand.
+kennung: kommunal-hirsch-woelfl
+name: Kommunen auf TYPO3 von Hirsch & Wölfl (Linklisten)
+basis_url: https://www.wiernsheim.de/rathaus-service/aktuelles/bauausschreibungen
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: TYPO3 (Hirsch & Wölfl)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise
+befund_datum: 2026-11-17
+befund_quelle: https://www.wiernsheim.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,23 @@
+# RIB meinauftrag (Welle 1). Befund 9.11.2026 (Phase 8): /public/publications ist serverseitig
+# gerendert (Yii/PHP), Nachladen per POST /public/nextPublications; kein Angular/JSON-Zwang,
+# daher zugangsart html (Inventar 7.11.2026 hatte js angenommen).
+# Nutzungsbedingungen 05/2026 verbieten Crawler mit massenhaftem Abruf (Befund 7.11.2026);
+# Testphasen-Freigabe nach GOAL.md Abschnitt 1 (8.11.2026): Daten nur intern, Mindestabstand 5 s.
+kennung: meinauftrag-rib
+name: RIB meinauftrag (meinauftrag.rib.de)
+basis_url: https://meinauftrag.rib.de/public/publications
+land: DE
+zugangsart: html
+produktfamilie: RIB iTWO tender (meinauftrag)
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 1
+status: aktiv
+befund_nutzung: verbot
+befund_robots: erlaubt
+befund_datum: 2026-11-09
+befund_quelle: https://www.rib-software.com/pdf/de/rib-tender-nutzungsbedingungen-05-2026.pdf
+freigabe: testphase
+# myorder.rib.de ist ein Zweitname derselben Plattform (gleiche 1.037 Treffer, Befund Kommunal-Scan 26.11.2026); bayerische
+# Stellen verlinken ihn als Unterlagen-Adresse
+weitere_hosts: [myorder.rib.de]

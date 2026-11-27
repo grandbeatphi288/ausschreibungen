@@ -1,0 +1,20 @@
+# kommunal-contao: Vergabeseiten auf Contao mit Detailseiten, Welle 11 (17.11.2026, crawler/kommunal_links.py): Amt Niepars,
+# Ostseebad Kühlungsborn, Stadt Treffurt. Erkundung aus dem Kommunal-Scan (Klasse A mit Contao-Generator); übrige leer,
+# veraltet oder nur Nachrichten. robots.txt (geprüft 17.11.2026): ohne Crawl-delay, Vergabeseiten erlaubt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-contao
+name: Kommunen auf Contao (Linklisten)
+basis_url: https://www.amt-niepars.de/vergaben.html
+land: DE
+region: Mecklenburg-Vorpommern, Thüringen
+zugangsart: html
+produktfamilie: Contao
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.amt-niepars.de/robots.txt
+freigabe: testphase

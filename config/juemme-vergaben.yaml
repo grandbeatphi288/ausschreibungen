@@ -1,0 +1,19 @@
+# juemme-vergaben: Samtgemeinde Jümme – Vergaben, Welle 15 (19.11.2026, crawler/kommunal_links.py): öffentliche und beabsichtigte beschränkte Ausschreibungen sowie beauftragte Verfahren als PDF-Links.
+# Fundort: Rechercheliste des Auftraggeber-Abgleichs (Klasse-A-Kommune ohne Treffer in der Datenbank). robots.txt (geprüft 19.11.2026): erlaubt (gesperrt nur /typo3/). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: juemme-vergaben
+name: Samtgemeinde Jümme – Vergaben
+basis_url: https://www.juemme.de/rathaus/rathaus-buergerinfo/vergabe
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: TYPO3
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 15
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-19
+befund_quelle: https://www.juemme.de/robots.txt
+freigabe: testphase

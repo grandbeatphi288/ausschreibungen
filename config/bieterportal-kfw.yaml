@@ -1,0 +1,23 @@
+# bieterportal-kfw: Vergabeplattform der KfW Bankengruppe, eVergabe-4.9-Bieterportal von Healy Hudson (Welle 23, 24.11.2026),
+# Mandant „kfw“. Am 13.11.2026 nur 1 Bekanntmachung (deshalb in Welle 7 weggelassen); am 24.11.2026 7 offene EU-Verfahren,
+# keine Zuschläge oder Vorinformationen (die Oberfläche zeigt nur den Reiter „EU Vergaben“). Fundort: Nachlese der
+# Unternehmen, Klasse D (Kommunal-Scan 24.11.2026).
+# JSON-Schnittstelle wie bei DB, Hamburg und Fürstenfeldbruck (anonyme Sitzung, vom Nutzer am 14.11.2026 für die Familie
+# freigegeben). robots.txt: keine (HTTP 404, geprüft 13.11.2026). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: bieterportal-kfw
+name: KfW Bankengruppe – eVergabe Bieterportal
+basis_url: https://ausschreibungen.kfw.de/evergabe.bieter/eva/supplierportal/kfw/tabs/home
+land: DE
+region: bundesweit
+zugangsart: api
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 23
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-24
+befund_quelle: https://ausschreibungen.kfw.de/robots.txt
+freigabe: testphase

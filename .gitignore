@@ -1,0 +1,44 @@
+# Datenverzeichnisse (liegen unter D:\Ausschreibungen bzw. ~/daten, nie im Repo)
+daten/
+raw/
+state/
+backups/
+*.sqlite
+*.sqlite3
+*.db
+
+# Protokolle
+logs/
+*.log
+
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.venvs/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Zugangsdaten und Schlüssel (Invariante 10)
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+secrets/
+deploy/.env
+
+# Editoren / Betriebssystem
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

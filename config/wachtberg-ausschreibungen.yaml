@@ -1,0 +1,19 @@
+# wachtberg-ausschreibungen: Gemeinde Wachtberg – Ausschreibungen, Welle 14 (17.11.2026, crawler/kommunal_links.py): Ex-ante- und Ex-post-Veröffentlichungen als PDF-Liste.
+# Fundort: Vergabeseite des Kommunal-Scans ohne CMS-Familie. robots.txt (geprüft 17.11.2026): keine robots.txt (HTTP 404). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: wachtberg-ausschreibungen
+name: Gemeinde Wachtberg – Ausschreibungen
+basis_url: https://www.wachtberg.de/aktuelles/ausschreibungen/
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.wachtberg.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,23 @@
+# kommunal-sonstige: Vergabeseiten von Kommunen ohne angebundene CMS-Familie (Dateilisten, Detailseiten, Tabellen),
+# Welle 18 (21.11.2026, crawler/kommunal_links.py, Sammel-Familie KOMMUNAL_SONSTIGE). Erkundung: Sichtung der 306
+# Vergabeseiten mit 1–4 Treffern des Welle-15-Bewertungsskripts (docs/sichtung-welle18.tsv, Familie „sonst“).
+# robots.txt je Host geprüft 21.11.2026: keine Sperre der Vergabeseiten, Crawl-delay bis 30 (Süßen, Teningen, Tengen,
+# Iffezheim, Mutlangen, Ringsheim, Ahorn, Kuppenheim; dvv-Mastertemplates) – daher 30 s Abstand. Testphasen-Freigabe.
+# Welle 18, Rest (23.11.2026): 33 weitere Stellen (hw_record-Listen, cEasy-Ressourcen, Dateilisten, Verwaltungsportal-
+# Bekanntmachungslisten, Salem über den komm_publishconnector); zusammen 69 Stellen.
+kennung: kommunal-sonstige
+name: Kommunen ohne CMS-Familie (Linklisten)
+basis_url: https://www.suessen.de/home/wirtschaft/europaweite+ausschreibung.html
+land: DE
+region: bundesweit (Kommunen)
+zugangsart: html
+produktfamilie: verschiedene CMS
+rate_limit_sekunden: 30.0
+prioritaet: 3
+welle: 18
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-21
+befund_quelle: https://www.suessen.de/robots.txt
+freigabe: testphase

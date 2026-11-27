@@ -1,0 +1,20 @@
+# e-Vergabe des Bundes (Welle 1, aktiv seit Phase 8, 9.11.2026). Cookie-Pflicht; robots.txt (nur mit Cookie
+# lesbar) sperrt u. a. /ws-suche/, /tenderer/, *jsessionid*; geladen werden nur Suche und Detailseite.
+# Befunde: docs/platforms.md (Nutzungsbedingungen 7.11.2026, robots.txt 9.11.2026).
+# Nachtrag 24.11.2026: zweite Liste „Vergebene Aufträge“ (/search/awardedProcedure.html, Detail /contractAward.html),
+# robots.txt erneut gelesen, beide Pfade frei.
+kennung: evergabe-online
+name: e-Vergabe des Bundes (evergabe-online.de)
+basis_url: https://www.evergabe-online.de/search.html
+land: DE
+zugangsart: html
+produktfamilie: e-Vergabe Bund (BeschA)
+rate_limit_sekunden: 2.0
+prioritaet: 1
+welle: 1
+status: aktiv
+befund_nutzung: frei
+befund_robots: erlaubt
+befund_datum: 2026-11-09
+befund_quelle: https://www.evergabe-online.info/e-Vergabe/DE/MenueTop/Nutzungsbedingungen/node_Nutzungsbedingungen.html
+freigabe: frei

@@ -1,0 +1,23 @@
+# vergabeplattform-berlin: Vergabeplattform des Landes Berlin auf berlin.de, Erkundung 14.11.2026: Liste
+# „Bekanntmachungen“ (rund 270 Einträge, 10 je Seite, ?start=n); jede Karte verweist auf RIB meinauftrag (Plattform 2),
+# Stichprobe 210038 → 618520 schon bei meinauftrag-rib → Spiegel (crawler/rib_ansicht.py). robots.txt sperrt nur
+# einzelne fremde Bots. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle
+# Plattformen), 5 s Abstand. Spiegel auf Wunsch des Nutzers (14.11.2026). Eigene Inhalte, ebenfalls am 14.11.2026 auf
+# Wunsch angebunden: „Vorinformationen“ (2 Einträge, Detailseite mit eForms-PDF) als weiterer Abschnitt des Adapters.
+kennung: vergabeplattform-berlin
+name: Vergabeplattform des Landes Berlin (berlin.de)
+basis_url: https://www.berlin.de/vergabeplattform/veroeffentlichungen/bekanntmachungen/
+land: DE
+region: Berlin
+zugangsart: html
+produktfamilie: RIB iTWO tender (meinauftrag)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 8
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://www.berlin.de/robots.txt
+freigabe: testphase
+spiegel_von: meinauftrag-rib

@@ -1,0 +1,22 @@
+# vergabe-mv-regierung: AI-NetServer-Instanz der Landesregierung Mecklenburg-Vorpommern, Spiegel von vergabemarktplatz-mv
+# (Welle 10, 16.11.2026). Erste Listenseiten am 16.11.2026: 19 Ausschreibungen, 50 vergebene Aufträge, 6 Vorinformationen,
+# alle 75 schon bei vergabemarktplatz-mv. Schon bei der Spiegelgruppe Geladenes wird nur als Fundstelle vermerkt, Neues voll
+# geladen (config.spiegelgruppe). Keine robots.txt (HTTP 404). Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe
+# des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-mv-regierung
+name: Mecklenburg-Vorpommern – Vergabeplattform der Landesregierung (Instanz vergabe.mv-regierung.de)
+basis_url: https://vergabe.mv-regierung.de/NetServer/
+land: DE
+region: Mecklenburg-Vorpommern
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-16
+befund_quelle: https://vergabe.mv-regierung.de/robots.txt
+freigabe: testphase
+spiegel_von: vergabemarktplatz-mv

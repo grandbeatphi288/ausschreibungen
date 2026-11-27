@@ -1,0 +1,18 @@
+# deutsche-rentenversicherung-bund: AI-NetServer-Instanz der Einkaufskoordination unter /einkaufskoordination/NetServer,
+# Erkundung 14.11.2026: 38 Ausschreibungen, 100+ vergebene Aufträge, 7 Vorinformationen; robots.txt leitet weiter (302), kein Verbot.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: deutsche-rentenversicherung-bund
+name: Deutsche Rentenversicherung Bund – Einkaufskoordination
+basis_url: https://www.deutsche-rentenversicherung-bund.de/einkaufskoordination/NetServer/
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 8
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://www.deutsche-rentenversicherung-bund.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,23 @@
+# kommunal-ies: Vergabeseiten von 4 Städten auf dem CMS Information Enterprise Server (Sitepark), Welle 10 (16.11.2026,
+# crawler/kommunal_links.py): Wetzlar (Suchergebnisliste mit Datum, Detailseiten), Salzgitter (PDF-Liste), Delmenhorst
+# (Ex-post-PDFs), Braunschweig (PDF-Listen VOB, UVgO/VgV, Auftragsvergaben). Erkundung aus dem Generator-Abgleich der 11
+# IES-Einheiten des Kommunal-Scans; Bottrop antwortet ab dem zweiten Abruf mit einer Bot-Abwehr (JavaScript-Prüfung, keine
+# Umgehung), die übrigen verweisen auf Portale (Kreis Düren, Niederzier) oder sind leer bzw. nicht gefunden.
+# robots.txt (geprüft 16.11.2026): Wetzlar und Delmenhorst „Crawl-delay: 10“, sonst ohne Verbot der Vergabeseiten;
+# Mindestabstand deshalb 10 s. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026).
+kennung: kommunal-ies
+name: Kommunen auf Information Enterprise Server (Linklisten)
+basis_url: https://www.wetzlar.de/rathaus/aktuelles/Ausschreibungen/ausschreibungen.php
+land: DE
+region: Nordrhein-Westfalen, Hessen, Niedersachsen
+zugangsart: html
+produktfamilie: Information Enterprise Server (Sitepark)
+rate_limit_sekunden: 10.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-16
+befund_quelle: https://www.wetzlar.de/robots.txt
+freigabe: testphase

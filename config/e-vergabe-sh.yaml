@@ -1,0 +1,24 @@
+# e-vergabe-sh: Landesportal Schleswig-Holstein (GMSH), Erkundung 14.11.2026: Liste „Aktuelle Vergabeverfahren“
+# (74 Einträge, 10 je Seite, weitere Seiten nur mit Referer); jede Zeile verweist auf RIB meinauftrag (Plattform 7),
+# 4 von 4 Stichproben schon bei meinauftrag-rib → Spiegel (crawler/rib_ansicht.py). Keine robots.txt (HTTP 404).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+# Spiegel auf Wunsch des Nutzers (14.11.2026). Eigene Inhalte des Portals, ebenfalls am 14.11.2026 auf Wunsch angebunden
+# (weitere Abschnitte desselben Adapters): „Erteilte Aufträge“ (524 Vergabebekanntmachungen, neueste zuerst) und
+# „Ankündigungen“ (Information nach § 20 Abs. 4 VOB/A → Vorinformation); „Vorinformationen EU“ war leer.
+kennung: e-vergabe-sh
+name: e-Vergabe Schleswig-Holstein (e-vergabe-sh.de)
+basis_url: https://www.e-vergabe-sh.de/vergabeverfahren/aktuelle-vergabeverfahren
+land: DE
+region: Schleswig-Holstein
+zugangsart: html
+produktfamilie: RIB iTWO tender (meinauftrag)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 8
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://www.e-vergabe-sh.de/robots.txt
+freigabe: testphase
+spiegel_von: meinauftrag-rib

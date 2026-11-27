@@ -1,0 +1,18 @@
+# ausschreibungen-ls-brandenburg: AI-NetServer-Instanz, Erkundung 12.11.2026: je Kategorie 50+ Einträge, keine robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: ausschreibungen-ls-brandenburg
+name: Landesbetrieb Straßenwesen Brandenburg – Ausschreibungen
+basis_url: https://www.ausschreibungen.ls.brandenburg.de/NetServer/
+land: DE
+region: Brandenburg
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 4
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://www.ausschreibungen.ls.brandenburg.de/robots.txt
+freigabe: testphase

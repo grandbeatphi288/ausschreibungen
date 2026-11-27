@@ -1,0 +1,25 @@
+# kommunal-dvv-bw: Vergabe-Rubriken im Pressemodul der dvv-Mastertemplates (Komm.ONE) von 3 Stellen in
+# Baden-Württemberg: Stadt Baden-Baden (Informationspflicht VOB und UVgO, Vorinformation VOB), Landkreis Konstanz und
+# Rems-Murr-Kreis. Erkundung 15.11.2026 aus dem Generator-Abgleich aller 154 dvv-Einheiten des Kommunal-Scans
+# (docs/kommunal-scan-2026-11.md); die übrigen haben Freitext-Vergabeseiten oder nur allgemeine Bekanntmachungen.
+# Rubrik-Übersicht mit 30 Meldungen je Seite (?page=n), Detailseite je Meldung unter /<Knotennummer>
+# (crawler/kommunal_dvv.py). Ein Adapter für alle Auftritte; Mindestabstand und robots.txt gelten je Host.
+# robots.txt der drei Hosts (dvv-Standard, geprüft 15.11.2026): Rubriken, Meldungen und Anhänge erlaubt, gesperrt nur
+# Verwaltungspfade (/common/, /master/, /zm/, /pirobase, /webadmin), „Crawl-delay: 30“ für alle Bots: Mindestabstand
+# 30 s. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen).
+kennung: kommunal-dvv-bw
+name: BW-Kommunen auf den dvv-Mastertemplates (Vergabe-Meldungen)
+basis_url: https://www.baden-baden.de/stadt-und-politik/aktuelles/ausschreibungen/informationspflicht+vob
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: dvv-Mastertemplates (Komm.ONE)
+rate_limit_sekunden: 30.0
+prioritaet: 3
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-15
+befund_quelle: https://www.baden-baden.de/robots.txt
+freigabe: testphase

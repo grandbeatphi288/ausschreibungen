@@ -1,0 +1,19 @@
+# grabow-vergaben: Stadt Grabow – Vergaben, Welle 14 (17.11.2026, crawler/kommunal_links.py): Informationen über beabsichtigte und vergebene Aufträge als Beiträge mit Datum (Förderhinweise derselben Seite ausgeschlossen).
+# Fundort: Vergabeseite des Kommunal-Scans ohne CMS-Familie. robots.txt (geprüft 17.11.2026): erlaubt, Crawl-delay 3 (Mindestabstand 5 s gilt). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: grabow-vergaben
+name: Stadt Grabow – Vergaben
+basis_url: https://www.grabow.de/vergaben/
+land: DE
+region: Mecklenburg-Vorpommern
+zugangsart: html
+produktfamilie: WordPress
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.grabow.de/robots.txt
+freigabe: testphase

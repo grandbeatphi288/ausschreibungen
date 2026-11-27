@@ -1,0 +1,20 @@
+# vergabeplattform-dfg: e-VA-Bieterportal (CoinDMS) der Deutschen Forschungsgemeinschaft, Erkundung 14.11.2026: Tabelle
+# „Öffentliche Verfahren“ auf der Startseite (19 Verfahren, mit Spalte „Auftraggeber“), keine öffentliche Detailseite;
+# Rohdatei ist die Tabellenzeile (crawler/eva_coindms.py). Keine robots.txt (HTTP 404).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabeplattform-dfg
+name: DFG – Bieterportal (e-VA)
+basis_url: https://bieterportal.dfg.e-va.eu/
+land: DE
+region: Nordrhein-Westfalen  # Sitz Bonn; Rückfall fürs Bundesland, Datensätze haben keine Anschrift (27.11.2026)
+zugangsart: html
+produktfamilie: e-va.eu (CoinDMS)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://bieterportal.dfg.e-va.eu/robots.txt
+freigabe: testphase

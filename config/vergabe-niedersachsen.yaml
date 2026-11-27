@@ -1,0 +1,23 @@
+# Niedersächsische Vergabeplattform, cosinex-Satellit (Welle 2, Adapter seit 11.11.2026, Familienadapter aus dtvp).
+# Verweist auf DTVP-AGB (nur nicht-kommerziell); robots.txt „Allow: /“ (7.11. und 11.11.2026).
+# Projekträume mit Anmeldepflicht (/Satellite/secured/…) werden nicht geladen.
+# Spiegel von dtvp seit 13.11.2026 (Nutzerentscheidung): 1.513 von 5.525 cosinex-IDs dieser Plattform stehen auch bei dtvp (Crawler-Status 13.11.).
+# Bekanntes nur als Fundstelle, Neues voll geladen; eigene Kette parallel zu dtvp (spiegel_eigene_kette), weil die Kette sonst das Zeitfenster der Nacht sprengt.
+kennung: vergabe-niedersachsen
+name: Niedersächsische Vergabeplattform (vergabe.niedersachsen.de)
+basis_url: https://vergabe.niedersachsen.de/Satellite/company/announcements/categoryOverview.do
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 2.0
+prioritaet: 1
+welle: 2
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: erlaubt
+befund_datum: 2026-11-11
+befund_quelle: https://dtvp.de/agb-unternehmen/
+freigabe: frei
+spiegel_von: dtvp
+spiegel_eigene_kette: true

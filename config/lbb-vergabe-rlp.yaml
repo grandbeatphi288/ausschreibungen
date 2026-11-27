@@ -1,0 +1,23 @@
+# lbb-vergabe-rlp: cosinex-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: Präfix /VMPSatellite,
+# 10 CPV-Abteilungen, 47 Tabellenzeilen, Tabelle unsortiert.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+# Spiegel von vergabe-rlp seit 13.11.2026 (Nutzerentscheidung): 63 von 95 cosinex-IDs dieser Plattform stehen auch bei vergabe-rlp (Crawler-Status 13.11.).
+# Bekanntes nur als Fundstelle, Neues voll geladen; eigene Kette parallel zu vergabe-rlp (spiegel_eigene_kette), weil die Kette sonst das Zeitfenster der Nacht sprengt.
+kennung: lbb-vergabe-rlp
+name: lbb.vergabe.rlp.de
+basis_url: https://lbb.vergabe.rlp.de/VMPSatellite/company/announcements/categoryOverview.do
+land: DE
+region: Rheinland-Pfalz
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://lbb.vergabe.rlp.de/robots.txt
+freigabe: testphase
+spiegel_von: vergabe-rlp
+spiegel_eigene_kette: true

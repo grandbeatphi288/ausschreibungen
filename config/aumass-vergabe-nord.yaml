@@ -1,0 +1,22 @@
+# aumass-vergabe-nord: aumass-Regionalportal vergabe-nord.aumass.de, Spiegel von plattform-aumass (Welle 5, 12.11.2026): dieselbe Datenbank
+# (10.461 Einträge, gleiche AV-Nummern und GUIDs), eigenes Layout. robots.txt „User-agent: * / Disallow: /“ wie das
+# Zentralportal: Testphasen-Freigabe des Nutzers (8.11., 11.11. und 12.11.2026), 5 s Abstand, Daten nur im Heimnetz.
+# Vorgemerkt (12.11.2026 nachmittags: alle aumass-Hosts ohne Antwort); aktiv erst mit Fixtures und Golden-Set.
+# Läuft dann in der Kette von plattform-aumass (nacheinander, gleiches Backend); Bekanntes nur als Fundstelle.
+kennung: aumass-vergabe-nord
+name: aumass – Regionalportal vergabe-nord.aumass.de
+basis_url: https://vergabe-nord.aumass.de/Tender/Search
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: aumass
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 5
+status: geplant
+befund_nutzung: eingeschraenkt
+befund_robots: verbot
+befund_datum: 2026-11-12
+befund_quelle: https://www.aumass.de/kontakt/agb-bieter
+freigabe: testphase
+spiegel_von: plattform-aumass

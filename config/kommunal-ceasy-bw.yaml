@@ -1,0 +1,25 @@
+# kommunal-ceasy-bw: Vergabeseiten von 16 Stellen in Baden-Württemberg auf dem CMS cEasy (hitcom new media),
+# Erkundung 15.11.2026 aus dem Kommunal-Scan (docs/kommunal-scan-2026-11.md): Walldürn, Donaueschingen, Baiersbronn,
+# Bühl, Kirchheim unter Teck, March, Neubulach, Reutlingen, Riegel am Kaiserstuhl, Weinstadt, Willstätt; aus dem
+# Generator-Abgleich aller 108 cEasy-Einheiten des Scans dazu Meersburg, Achern, Bad Bellingen und die Landkreise
+# Lörrach und Rottweil.
+# Artikelmodul cNews: Liste je Vergabeseite (ohne Seiten), Detailseite je Artikel, oft mit PDF (crawler/kommunal_ceasy.py).
+# Ein Adapter für alle Auftritte; Mindestabstand und robots.txt gelten je Host. robots.txt aller 16 Hosts erlaubt die
+# Vergabeseiten, Artikel und Anhänge (Sperren nur für einzelne fremde Bots). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: kommunal-ceasy-bw
+name: BW-Kommunen auf cEasy (Vergabeseiten)
+basis_url: https://www.wallduern.de/ausschreibungen
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: cEasy (hitcom new media)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-15
+befund_quelle: https://www.wallduern.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,21 @@
+# bsr-einkauf: Einkaufsportal der Berliner Stadtreinigung (SAP, sep.bsr.de, eingebettet in www.bsr.de/veroeffentlichungen-und-
+# ausschreibungen), Welle 10 (16.11.2026, crawler/bsr_einkauf.py). Ladeseite + LOAD_PAGE (das Formular, das die Seite selbst
+# abschickt, nur mit ihrem Token); 18 aktuelle Ausschreibungen in vier Themengebieten am 16.11.2026. Fundort: 29 Datenservice-
+# Links in 90 Tagen. robots.txt von sep.bsr.de: HTTP 403 (keine lesbare robots.txt). Nutzungsbedingungen nicht einzeln
+# geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: bsr-einkauf
+name: Berliner Stadtreinigung – Einkaufsportal (aktuelle Ausschreibungen)
+basis_url: https://sep.bsr.de/sap/bc/bsp/sap/ytme_oa_einkauf/start.do
+land: DE
+region: Berlin
+zugangsart: html
+produktfamilie: SAP (Einkaufsportal)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: unbekannt
+befund_datum: 2026-11-16
+befund_quelle: https://sep.bsr.de/robots.txt
+freigabe: testphase

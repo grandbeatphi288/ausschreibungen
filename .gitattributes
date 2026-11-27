@@ -1,0 +1,151 @@
+# Einheitliche LF-Zeilenenden, weil Code in WSL läuft und unter Windows bearbeitet wird
+* text=auto eol=lf
+*.bat text eol=crlf
+*.xlsx binary
+*.zip binary
+*.pdf binary
+*.png binary
+*.jpg binary
+# Aufgezeichnete Plattform-Antworten bleiben byte-genau (Invariante 6), auch mit CRLF
+tests/fixtures/evergabe-online/** -text
+tests/fixtures/dtvp/** -text
+tests/fixtures/deutsche-evergabe/** -text
+tests/fixtures/meinauftrag-rib/** -text
+tests/fixtures/vergabe-landbw/** -text
+tests/fixtures/subreport/** -text
+tests/fixtures/vergabe-niedersachsen/** -text
+tests/fixtures/bayvebe/** -text
+tests/fixtures/vergabemarktplatz-brandenburg/** -text
+tests/fixtures/plattform-aumass/** -text
+# Welle 3 (crawler/instanzen.py)
+tests/fixtures/ausschreibung-halle/** -text
+tests/fixtures/ausschreibung-swh/** -text
+tests/fixtures/ausschreibungen-giz/** -text
+tests/fixtures/ausschreibungen-landbw/** -text
+tests/fixtures/evergabe-bundesverkehrsverwaltung/** -text
+tests/fixtures/evergabe-mv/** -text
+tests/fixtures/evergabe-nrw/** -text
+tests/fixtures/evergabe-sachsen/** -text
+tests/fixtures/landesverwaltung-vergabe-rlp/** -text
+tests/fixtures/lbb-vergabe-rlp/** -text
+tests/fixtures/lbm-vergabe-rlp/** -text
+tests/fixtures/rlp-vergabekommunal/** -text
+tests/fixtures/tender24/** -text
+tests/fixtures/vergabe-autobahn/** -text
+tests/fixtures/vergabe-bremen/** -text
+tests/fixtures/vergabe-brw-haan/** -text
+tests/fixtures/vergabe-deges/** -text
+tests/fixtures/vergabe-duesseldorf/** -text
+tests/fixtures/vergabe-fraunhofer/** -text
+tests/fixtures/vergabe-hilgmbh/** -text
+tests/fixtures/vergabe-ihk/** -text
+tests/fixtures/vergabe-lvr/** -text
+tests/fixtures/vergabe-muenchen/** -text
+tests/fixtures/vergabe-rlp/** -text
+tests/fixtures/vergabe-saarland/** -text
+tests/fixtures/vergabe-stadt-frankfurt/** -text
+tests/fixtures/vergabe-tk/** -text
+tests/fixtures/vergabe-uksh/** -text
+tests/fixtures/vergabe-vmstart/** -text
+tests/fixtures/vergabekooperation-berlin/** -text
+tests/fixtures/vergabemarktplatz-mv/** -text
+tests/fixtures/vergaben-wirtschaftsregion-aachen/** -text
+tests/fixtures/vergabeplattform-stadt-koeln/** -text
+tests/fixtures/vergabeportal-bw/** -text
+tests/fixtures/vmp-rheinland/** -text
+tests/fixtures/vergabe-stuttgart-vpbw/** -text
+tests/fixtures/vergabe-westfalen/** -text
+tests/fixtures/vergabe-metropoleruhr/** -text
+tests/fixtures/vergabe-flughafen-hamburg/** -text
+tests/fixtures/vergabe-erzbistum-muenchen/** -text
+tests/fixtures/vergabe-hamburgwasser/** -text
+tests/fixtures/ausschreibungen-ls-brandenburg/** -text
+tests/fixtures/beschaffungen-barmer/** -text
+tests/fixtures/vergabe-saarland-vpsl/** -text
+tests/fixtures/vergabe-landbw-sbvpbw/** -text
+tests/fixtures/vergabe-versorgungskassen/** -text
+tests/fixtures/vergabe-fraunhofer-aih/** -text
+tests/fixtures/evergabe-blb-nrw/** -text
+# Welle 7 (eVergabe-4.9-Bieterportale)
+tests/fixtures/bieterportal-noncd-db/** -text
+tests/fixtures/bieterportal-hamburg/** -text
+tests/fixtures/deutsche-rentenversicherung-bund/** -text
+tests/fixtures/vergabe-bwbm/** -text
+tests/fixtures/evergabe-sachsen-anhalt/** -text
+tests/fixtures/e-vergabe-sh/** -text
+tests/fixtures/vergabeplattform-berlin/** -text
+tests/fixtures/vergabe-hessen/** -text
+tests/fixtures/vergabe-lwl/** -text
+tests/fixtures/vergabeplattform-bwi/** -text
+tests/fixtures/meinauftrag-rib-informationen/** -text
+tests/fixtures/xvergabe/** -text
+tests/fixtures/vergabeplattform-charite/** -text
+tests/fixtures/vergabeplattform-dfg/** -text
+tests/fixtures/had/** -text
+tests/fixtures/kommunal-ceasy-bw/** -text
+tests/fixtures/kommunal-dvv-bw/** -text
+tests/fixtures/kommunal-weblication/** -text
+tests/fixtures/kommunal-geocms/** -text
+# Welle 10 (16.11.2026)
+tests/fixtures/vergabe-vea/** -text
+tests/fixtures/bieterportal-ffb/** -text
+tests/fixtures/staatsanzeiger-evoportal/** -text
+tests/fixtures/swm-einkauf/** -text
+tests/fixtures/bsr-einkauf/** -text
+tests/fixtures/vergabe-stadtwerke-essen/** -text
+tests/fixtures/vergabe-mv-regierung/** -text
+tests/fixtures/kommunal-ies/** -text
+tests/fixtures/kommunal-ionas/** -text
+tests/fixtures/kommunal-contentxxl/** -text
+tests/fixtures/stadtwerke-jena/** -text
+tests/fixtures/vergabe-ahw/** -text
+tests/fixtures/lmbv-einkauf/** -text
+tests/fixtures/staatsanzeiger-eservices/** -text
+tests/fixtures/vogelsbergkreis-vergabe/** -text
+tests/fixtures/kommunal-wordpress/** -text
+tests/fixtures/kommunal-contao/** -text
+tests/fixtures/kommunal-typo3/** -text
+tests/fixtures/kommunal-pixelpioniere/** -text
+tests/fixtures/kommunal-zweckverbaende/** -text
+# Welle 12 (17.11.2026)
+tests/fixtures/kommunal-ikiss/** -text
+tests/fixtures/kommunal-nolis/** -text
+tests/fixtures/kommunal-verwaltungsportal/** -text
+tests/fixtures/kommunal-hirsch-woelfl/** -text
+tests/fixtures/kiel-beschaffung/** -text
+tests/fixtures/ueberlingen-ausschreibungen/** -text
+tests/fixtures/lingen-vergaben/** -text
+# Welle 14 (17.11.2026)
+tests/fixtures/wolfsburg-ausschreibungen/** -text
+tests/fixtures/region-hannover-ausschreibungen/** -text
+tests/fixtures/erfurt-ausschreibungen/** -text
+tests/fixtures/arnstadt-vergaben/** -text
+tests/fixtures/neumuenster-vergaben/** -text
+tests/fixtures/landkreis-aurich-ausschreibungen/** -text
+tests/fixtures/grabow-vergaben/** -text
+tests/fixtures/wachtberg-ausschreibungen/** -text
+tests/fixtures/helmstedt-vergaben/** -text
+# Welle 15 (19.11.2026)
+tests/fixtures/landkreis-nordhausen-ausschreibungen/** -text
+tests/fixtures/amt-zuessow-vergaben/** -text
+tests/fixtures/nordenham-ausschreibungen/** -text
+tests/fixtures/amt-daenischenhagen-vergaben/** -text
+tests/fixtures/egg-leo-ausschreibungen/** -text
+tests/fixtures/amt-barth-ausschreibungen/** -text
+tests/fixtures/bothel-vergaben/** -text
+tests/fixtures/kommunal-dvv-dokumente/** -text
+tests/fixtures/aichhalden-ausschreibungen/** -text
+tests/fixtures/juemme-vergaben/** -text
+# Welle 17 (20.11.2026)
+tests/fixtures/kommunal-textbloecke/** -text
+# Welle 18 (21.11.2026)
+tests/fixtures/kommunal-sonstige/** -text
+tests/fixtures/evergabe/** -text
+tests/fixtures/aumass-websuche/** -text
+# Welle 20 (22.11.2026)
+tests/fixtures/vergabe24-whitelabel/** -text
+tests/fixtures/dab-kommunal/** -text
+tests/fixtures/service-bund/** -text
+# Welle 23 (24.11.2026)
+tests/fixtures/bieterportal-kfw/** -text
+tests/fixtures/aok-ausschreibungen/** -text

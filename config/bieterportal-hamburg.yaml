@@ -1,0 +1,23 @@
+# bieterportal-hamburg: eVergabe der Freien und Hansestadt Hamburg, eVergabe-4.9-Bieterportal von Healy Hudson (Welle 7, 14.11.2026),
+# Mandant „fhh“; bieterportal.hamburg.de leitet auf fbhh-evergabe.web.hamburg.de weiter.
+# Erkundung 13.11.2026: JSON-Schnittstelle wie bei der DB (anonyme Sitzung, vom Nutzer am 14.11.2026 freigegeben); ohne Filter auf
+# eine Vergabestelle 86 offene Verfahren, 279 Zuschlagsbekanntmachungen, 3 Vorinformationen (Behörden, Bezirksämter, Schulbau,
+# GMH u. a.). robots.txt: keine (HTTP 404).
+# Nutzungsbedingungen: Recherche ohne Registrierung erlaubt; § 3 Abs. 2 räumt außerhalb der bestimmungsgemäßen Nutzung keine Rechte
+# an der Plattform ein. Kein ausdrückliches Abrufverbot; Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: bieterportal-hamburg
+name: Hamburg – eVergabe Bieterportal der Freien und Hansestadt Hamburg
+basis_url: https://fbhh-evergabe.web.hamburg.de/evergabe.bieter/eva/supplierportal/fhh/tabs/home
+land: DE
+region: Hamburg
+zugangsart: api
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 7
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: keine
+befund_datum: 2026-11-13
+befund_quelle: https://fbhh-evergabe.web.hamburg.de/evergabe.bieter/api/supplier/legal/download/TermsAndConditions
+freigabe: testphase

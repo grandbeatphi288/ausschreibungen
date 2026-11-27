@@ -1,0 +1,21 @@
+# vergabeplattform-charite: e-VA-Bieterportal (CoinDMS) der Charité – Universitätsmedizin Berlin, Erkundung 14.11.2026:
+# Tabelle „Öffentliche Verfahren“ auf der Startseite (37 Verfahren, ohne Seiten), keine öffentliche Detailseite, Unterlagen
+# nur über ein Formular mit E-Mail-Adresse (nicht genutzt); Rohdatei ist die Tabellenzeile (crawler/eva_coindms.py).
+# robots.txt sperrt nur Programm- und Ressourcenordner (/coindms/, /ajax_response_files/ …), nicht die Startseite.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabeplattform-charite
+name: Charité – Vergabeplattform (e-VA-Bieterportal)
+basis_url: https://vergabeplattform.charite.de/
+land: DE
+region: Berlin
+zugangsart: html
+produktfamilie: e-va.eu (CoinDMS)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-14
+befund_quelle: https://vergabeplattform.charite.de/robots.txt
+freigabe: testphase

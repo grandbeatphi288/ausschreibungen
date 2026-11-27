@@ -1,0 +1,20 @@
+# vogelsbergkreis-vergabe: Vergabeplattform der Kreisverwaltung Vogelsbergkreis (Hessen), auch für Städte des Kreises
+# (Alsfeld, Grebenhain), Welle 11 (17.11.2026, crawler/kommunal_links.py, Familie VOGELSBERG): Liste mit Detailseiten
+# (Verfahren, Leistungsart, HAD-Referenz, Vergabenummer „VG-…“); 11 Einträge. Fundort: Nachlese des Kommunal-Scans
+# (gemeinsame Submissionsstelle). robots.txt: HTTP 404 (keine). Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: vogelsbergkreis-vergabe
+name: Vogelsbergkreis – Ausschreibungen
+basis_url: https://www.vogelsbergkreis.de/kreisverwaltung/ausschreibungen/
+land: DE
+region: Hessen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-17
+befund_quelle: https://www.vogelsbergkreis.de/robots.txt
+freigabe: testphase

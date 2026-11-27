@@ -1,0 +1,19 @@
+# ausschreibungen-landbw: cosinex-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: Präfix /Satellite,
+# 36 CPV-Abteilungen, 287 Tabellenzeilen, Tabelle unsortiert.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: ausschreibungen-landbw
+name: ausschreibungen.landbw.de
+basis_url: https://ausschreibungen.landbw.de/Satellite/company/announcements/categoryOverview.do
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: verbot
+befund_datum: 2026-11-11
+befund_quelle: https://ausschreibungen.landbw.de/robots.txt
+freigabe: testphase

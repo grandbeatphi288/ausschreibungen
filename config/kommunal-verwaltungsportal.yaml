@@ -1,0 +1,22 @@
+# kommunal-verwaltungsportal: Vergabeseiten aus dem Seitengenerator des Verwaltungsportals (/seite/<n>/…), PDFs auf
+# daten2.verwaltungsportal.de, Welle 12 (17.11.2026, crawler/kommunal_links.py): Amt Recknitz-Trebeltal (Tabelle),
+# Altenpleen, Miltzow, Kaulsdorf, Dolmar-Salzbrücke, Mittelangeln, Butjadingen, Plau am See. Erkundung:
+# Vorlagen-Abgleich der Klasse-A-Seiten des Kommunal-Scans. robots.txt (geprüft 17.11.2026): Kommunalseiten ohne
+# Crawl-delay erlaubt; daten2.verwaltungsportal.de sperrt /dateien/ für alle Crawler (Befund „teilweise“), gecrawlt nach
+# der Testphasen-Freigabe des Nutzers (11.11.2026, auch bei robots-Verbot), 5 s Abstand.
+kennung: kommunal-verwaltungsportal
+name: Kommunen auf dem Verwaltungsportal (Linklisten)
+basis_url: https://www.amt-miltzow.de/seite/349768/vergebene-auftr%C3%A4ge.html
+land: DE
+region: Mecklenburg-Vorpommern, Thüringen, Schleswig-Holstein, Niedersachsen
+zugangsart: html
+produktfamilie: Verwaltungsportal (Seitengenerator)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise
+befund_datum: 2026-11-17
+befund_quelle: https://daten2.verwaltungsportal.de/robots.txt
+freigabe: testphase

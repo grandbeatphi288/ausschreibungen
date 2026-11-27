@@ -1,0 +1,19 @@
+# Vergabemarktplatz Brandenburg, cosinex (Welle 2, Adapter seit 11.11.2026, Familienadapter aus dtvp).
+# robots.txt „User-agent: * / Disallow: /“ (7.11. und 11.11.2026): Testphasen-Freigabe des Nutzers (8.11. und
+# 11.11.2026), 5 s Abstand, Daten nur im Heimnetz. Nutzungsbedingungen ohne Crawling-Klausel.
+kennung: vergabemarktplatz-brandenburg
+name: Vergabemarktplatz Brandenburg
+basis_url: https://vergabemarktplatz.brandenburg.de/VMPCenter/company/announcements/categoryOverview.do
+land: DE
+region: Brandenburg
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 2
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: verbot
+befund_datum: 2026-11-11
+befund_quelle: https://service.brandenburg.de/service/de/vergabemarktplatz/vergabemarktplatz-nutzungsbedingungen/
+freigabe: testphase

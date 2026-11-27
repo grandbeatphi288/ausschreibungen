@@ -1,0 +1,25 @@
+# kommunal-ikiss: Vergabeseiten auf iKISS (Advantic) als Datei- und Detaillisten, Welle 12 (17.11.2026,
+# crawler/kommunal_links.py): Flensburg, Schönberger Land, Landkreis Mecklenburgische Seenplatte, Ahrensburg, Plön,
+# Gardelegen, Harrislee, Ortenaukreis, Bützow, Damme, Burg-St. Michaelisdonn. Erkundung: Vorlagen-Abgleich der
+# Klasse-A-Seiten des Kommunal-Scans (Pfade /output/, /layout/, ModID). Seiten teils ISO-8859-15. robots.txt (geprüft
+# 17.11.2026): ohne Crawl-delay, Vergabeseiten erlaubt; Flensburg, Gardelegen, Ortenaukreis u. a. sperren aber
+# /loadDocument.phtml bzw. /output/download.php (Befund „teilweise“), gecrawlt nach der Testphasen-Freigabe des Nutzers
+# (11.11.2026, auch bei robots-Verbot), 5 s Abstand. Seit dem 25.11.2026 sind auch die Stellen angebunden, deren
+# Dokumente unserem User-Agent mit HTTP 404 antworten (im Browser erreichbar: Sperre, keine Umgehung) – Elmshorn,
+# LK Tuttlingen und 15 weitere, nur mit den Angaben der Listenseite (``Liste.gesperrt``, Übersicht docs/sperren.md).
+kennung: kommunal-ikiss
+name: Kommunen auf iKISS (Linklisten)
+basis_url: https://www.flensburg.de/Wirtschaft/%C3%96ffentliche-Ausschreibungen/
+land: DE
+region: Schleswig-Holstein, Mecklenburg-Vorpommern, Sachsen-Anhalt, Niedersachsen, Baden-Württemberg
+zugangsart: html
+produktfamilie: iKISS (Advantic)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise
+befund_datum: 2026-11-17
+befund_quelle: https://www.flensburg.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,20 @@
+# vergabe-landbw-sbvpbw: AI-NetServer-Instanz, Spiegel von vergabe-landbw (Welle 5, 12.11.2026). keine robots.txt; erste Listenseiten 12.11.2026: 91 von 100 schon bei vergabe-landbw.
+# Schon bei der Spiegelgruppe Geladenes wird nur als Fundstelle vermerkt, Neues voll geladen (config.spiegelgruppe).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-landbw-sbvpbw
+name: Baden-Württemberg – Vergabeplattform (Instanz sbvpbw.vmstart.de)
+basis_url: https://sbvpbw.vmstart.de/NetServer/
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 5
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://sbvpbw.vmstart.de/robots.txt
+freigabe: testphase
+spiegel_von: vergabe-landbw

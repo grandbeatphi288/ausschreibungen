@@ -1,0 +1,21 @@
+# vergabe-ahw: Zentrale (IKZ-)Vergabestelle der Verbandsgemeinden Altenkirchen-Flammersfeld, Hamm (Sieg) und Wissen,
+# Welle 11 (17.11.2026, crawler/vergabe_ahw.py): laufende Ausschreibungen als Tabelle (Auftraggeber, Auftragsart, Maßnahme,
+# Öffnungstermin, PDF, subreport-Link; 7), beabsichtigte beschränkte Ausschreibungen (leer) und vergebene Aufträge als
+# Akkordeon (33). Fundort: Nachlese des Kommunal-Scans (gemeinsame Vergabestelle mit eigener Website, 16.11.2026).
+# robots.txt: HTTP 404 (keine). Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: vergabe-ahw
+name: IKZ-Vergabestelle Altenkirchen-Flammersfeld, Hamm (Sieg), Wissen
+basis_url: https://www.vergabe-ahw.de/ausschreibungen/laufende-ausschreibungen
+land: DE
+region: Rheinland-Pfalz
+zugangsart: html
+produktfamilie: TYPO3
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-17
+befund_quelle: https://www.vergabe-ahw.de/robots.txt
+freigabe: testphase

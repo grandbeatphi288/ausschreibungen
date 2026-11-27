@@ -1,0 +1,16 @@
+# Datenservice Öffentlicher Einkauf (Welle 0, Referenzquelle). Befunde: docs/platforms.md, geprüft 7.11.2026.
+kennung: doe
+name: Datenservice Öffentlicher Einkauf (oeffentlichevergabe.de)
+basis_url: https://oeffentlichevergabe.de/
+land: DE
+zugangsart: api
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 1.0
+prioritaet: 1
+welle: 0
+status: welle
+befund_nutzung: frei
+befund_robots: keine
+befund_datum: 2026-11-07
+befund_quelle: https://oeffentlichevergabe.de/ui/de/licence
+freigabe: frei

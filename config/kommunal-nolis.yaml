@@ -1,0 +1,21 @@
+# kommunal-nolis: Vergabeseiten auf NOLIS als Dateilisten (/downloads/datei/…) und Meldungen, Welle 12 (17.11.2026,
+# crawler/kommunal_links.py): Samtgemeinde Artland, Herdecke, Amt Boizenburg-Land, Varel, Auetal, Bassum, Harsefeld,
+# Wedemark, Bad Lauterberg, Rethem. Erkundung: Vorlagen-Abgleich der Klasse-A-Seiten des Kommunal-Scans (Klassen
+# nolis-link). Die Download-Kennungen waren bei zwei Abrufen gleich. robots.txt (geprüft 17.11.2026): überall ohne
+# Crawl-delay, Vergabeseiten erlaubt. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe, 5 s Abstand.
+kennung: kommunal-nolis
+name: Kommunen auf NOLIS (Linklisten)
+basis_url: https://www.artland.de/leben-bei-uns/aktuelle-meldungen/vergabe-von-auftraegen/
+land: DE
+region: Niedersachsen, Nordrhein-Westfalen, Mecklenburg-Vorpommern
+zugangsart: html
+produktfamilie: NOLIS
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.artland.de/robots.txt
+freigabe: testphase

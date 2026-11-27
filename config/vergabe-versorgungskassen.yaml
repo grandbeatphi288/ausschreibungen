@@ -1,0 +1,20 @@
+# vergabe-versorgungskassen: AI-NetServer-Instanz, Spiegel von vergabe-lvr (Welle 5, 12.11.2026). keine robots.txt; erste Listenseiten 12.11.2026: 33 von 35 schon bei vergabe-lvr.
+# Schon bei der Spiegelgruppe Geladenes wird nur als Fundstelle vermerkt, Neues voll geladen (config.spiegelgruppe).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-versorgungskassen
+name: Versorgungskassen – Vergabeplattform
+basis_url: https://vergabe.versorgungskassen.de/NetServer/
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 5
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://vergabe.versorgungskassen.de/robots.txt
+freigabe: testphase
+spiegel_von: vergabe-lvr

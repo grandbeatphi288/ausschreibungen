@@ -1,0 +1,487 @@
+"""Fachliches Datenmodell einer Bekanntmachung (GOALS/GOAL.md Abschnitt 5).
+
+Drei Feldgruppen:
+
+* **Kernfelder** (Pflicht): ohne sie ist der Datensatz ungültig. Sie beschreiben Herkunft und
+  Identität (quelle, quell_id, quell_url, abgerufen_am, inhalts_hash, version) sowie das
+  Minimum an Inhalt (bekanntmachungsart, titel, auftraggeber_name, sprache).
+* **Zielfelder** (27 fachliche Felder, optional): typgeprüft, dürfen leer sein, wenn die Quelle
+  sie nicht liefert. Die Liste ``ZIELFELDER`` zählt sie auf; der Test prüft, dass es 27 sind.
+* **Abgeleitete Felder**: auftragsart, kategorien, bundesland, land. Sie werden beim Parsen
+  oder Import gesetzt, nicht aus der Quelle gelesen.
+
+eForms-Kompatibilität ist keine zweite Feldgruppe, sondern eine Zuordnung: ``notice_type``,
+``procedure_type``, ``lot_count`` und ``publication_date`` sind Eigenschaften, die aus
+bekanntmachungsart (bzw. eforms_notice_type), verfahrensart_eforms, lose und veroeffentlicht_am
+abgeleitet werden.
+
+Validierungsregeln (Abschnitt 5, Regeln; Phase 2):
+
+* Ohne Titel oder Quell-ID ist der Datensatz ungültig; ohne Bindefrist ist er gültig.
+* Zeitpunkte (abgerufen_am, veroeffentlicht_am, angebotsfrist, frist_anforderung_unterlagen,
+  eroeffnungstermin) tragen eine Zeitzone; naive datetime-Werte werden abgelehnt.
+* CPV-Codes: acht Ziffern, optional Prüfziffer ``-n``; die zweistellige Abteilung muss im
+  CPV-2008-Vokabular existieren. Kurzformen mit zwei bis sieben Ziffern (Abteilung, Gruppe,
+  Klasse, Kategorie; der Datenservice liefert sie bei Übernahmen aus service.bund.de) werden
+  rechts mit Nullen zum Vollcode aufgefüllt (``45`` → ``45000000``; Entscheidung Phase 6,
+  9.11.2026, GOAL.md Abschnitt 14).
+* NUTS-Codes: zwei Großbuchstaben Land, bis zu drei weitere Zeichen (NUTS 1 bis 3); deutsche
+  Codes nur mit gültiger NUTS-1-Stelle oder ``Z`` (Extra-Regio ``DEZ``/``DEZZ``/``DEZZZ``, ohne
+  Bundesland).
+* Eine Berichtigung trägt die Original-Nr. der berichtigten Bekanntmachung. Berichtigung ist
+  eine Bekanntmachung nur mit eForms-Änderungsblock oder Typcode ``corr`` (Entscheidung
+  9.11.2026); eine höhere Versionsnummer allein ist eine neue Fassung derselben Art.
+* ``teilnahmefrist`` (BT-1311) ist ein Zusatzfeld neben der Angebotsfrist: bei Verfahren mit
+  Teilnahmewettbewerb gilt sie als die Frist der Bekanntmachung (Validierung, Abschnitt 8).
+* ``volltext`` ist der vollständige, aufbereitete Bekanntmachungstext (nicht die
+  Vergabeunterlagen), ``volltext_quelle`` sagt, woraus er stammt: ``seite`` (Detailseite der
+  Plattform), ``pdf`` (Bekanntmachungs-PDF) oder ``eforms`` (eForms-XML). Ohne Volltext bleiben
+  beide leer (Entscheidung 10.11.2026, GOAL.md Abschnitt 7).
+"""
+
+from __future__ import annotations
+
+import html as html_modul
+import re
+from datetime import date, datetime, timedelta
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+# --- Wertebereiche ---------------------------------------------------------------------------
+
+Bekanntmachungsart = Literal[
+    "vorinformation",  # eForms Planning (PIN), ex ante
+    "auftragsbekanntmachung",  # eForms Competition (CN)
+    "berichtigung",  # Änderungsbekanntmachung / Berichtigung (eForms change notice)
+    "vergabebekanntmachung",  # eForms Result (CAN), ex post; auch Auftragsänderung (CM)
+]
+BEKANNTMACHUNGSARTEN: tuple[str, ...] = (
+    "vorinformation",
+    "auftragsbekanntmachung",
+    "berichtigung",
+    "vergabebekanntmachung",
+)
+
+Auftragsart = Literal["lieferung", "dienstleistung", "bauleistung", "unbekannt"]
+
+# eForms-Codeliste procurement-procedure-type (Auszug der in Deutschland genutzten Werte)
+VerfahrensartEforms = Literal[
+    "open",  # Offenes Verfahren / Öffentliche Ausschreibung
+    "restricted",  # Nichtoffenes Verfahren / Beschränkte Ausschreibung mit Teilnahmewettbewerb
+    "neg-w-call",  # Verhandlungsverfahren mit Teilnahmewettbewerb
+    "neg-wo-call",  # Verhandlungsverfahren ohne Teilnahmewettbewerb / Freihändige Vergabe
+    "comp-dial",  # Wettbewerblicher Dialog
+    "innovation",  # Innovationspartnerschaft
+    "comp-tend",  # Verhandlungsvergabe / Competitive tendering (Unterschwelle)
+    "oth-single",  # Sonstiges einstufiges Verfahren
+    "oth-mult",  # Sonstiges mehrstufiges Verfahren
+]
+
+LeistungstextQuelle = Literal["pdf", "beschreibung"]
+
+Vergabeordnung = Literal[
+    "VgV", "UVgO", "VOB/A", "VOB/A-EU", "VOL/A", "SektVO", "KonzVgV", "VSVgV", "sonstige"
+]
+
+VolltextQuelle = Literal["seite", "pdf", "eforms"]
+
+Bundesland = Literal[
+    "BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "RP", "SL", "SN", "ST", "SH", "TH"
+]
+
+# NUTS-1-Kennung (dritte Stelle) -> Bundesland
+NUTS1_BUNDESLAND: dict[str, str] = {
+    "1": "BW", "2": "BY", "3": "BE", "4": "BB", "5": "HB", "6": "HH", "7": "HE", "8": "MV",
+    "9": "NI", "A": "NW", "B": "RP", "C": "SL", "D": "SN", "E": "ST", "F": "SH", "G": "TH",
+}
+
+# Die 45 Abteilungen (zwei führende Ziffern) des CPV-Hauptvokabulars 2008.
+CPV_ABTEILUNGEN: frozenset[str] = frozenset(
+    "03 09 14 15 16 18 19 22 24 30 31 32 33 34 35 37 38 39 41 42 43 44 45 48 50 51 55 60 63 "
+    "64 65 66 70 71 72 73 75 76 77 79 80 85 90 92 98".split()
+)
+
+# eForms-Codeliste notice-type: Standardwert je Bekanntmachungsart, falls die Quelle keinen
+# genaueren Code liefert (z. B. pin-buyer, cn-social, can-modif).
+NOTICE_TYPE_STANDARD: dict[str, str] = {
+    "vorinformation": "pin-only",
+    "auftragsbekanntmachung": "cn-standard",
+    "berichtigung": "corr",
+    "vergabebekanntmachung": "can-standard",
+}
+
+KENNUNG_MUSTER = re.compile(r"^[a-z][a-z0-9_-]{1,62}$")
+CPV_MUSTER = re.compile(r"^(\d{2,8})(?:-(\d))?$")
+NUTS_EXTRA_REGIO = "Z"  # DEZ / DEZZ / DEZZZ: Extra-Regio (nicht regional zuordenbar), kein Bundesland
+NUTS_MUSTER = re.compile(r"^[A-Z]{2}[A-Z0-9]{0,3}$")
+SHA256_MUSTER = re.compile(r"^[0-9a-f]{64}$")
+SPRACHE_MUSTER = re.compile(r"^[a-z]{2}$")
+LAND_MUSTER = re.compile(r"^[A-Z]{2}$")
+TED_MUSTER = re.compile(r"^\d{1,8}-\d{4}$")
+EMAIL_MUSTER = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+# --- Validatoren -----------------------------------------------------------------------------
+
+
+def _mit_zeitzone(wert: datetime) -> datetime:
+    if wert.tzinfo is None or wert.utcoffset() is None:
+        raise ValueError("Zeitpunkt ohne Zeitzone; Datumsfelder mit Uhrzeit tragen immer eine Zeitzone")
+    return wert
+
+
+def _cpv_pruefen(wert: str) -> str:
+    wert = wert.strip()
+    treffer = CPV_MUSTER.match(wert)
+    if not treffer:
+        raise ValueError(f"CPV-Code {wert!r}: erwartet zwei bis acht Ziffern, optional Prüfziffer '-n'")
+    ziffern = treffer.group(1)
+    if ziffern[:2] not in CPV_ABTEILUNGEN:
+        raise ValueError(f"CPV-Code {wert!r}: Abteilung {ziffern[:2]} gibt es im CPV 2008 nicht")
+    if len(ziffern) < 8:
+        # Kurzform (Abteilung/Gruppe/Klasse/Kategorie) → Vollcode ohne Prüfziffer; das Original
+        # bleibt in der Rohdatei (Invariante 6).
+        return ziffern.ljust(8, "0")
+    return wert
+
+
+def _nuts_pruefen(wert: str) -> str:
+    wert = wert.strip().upper()
+    if not NUTS_MUSTER.match(wert):
+        raise ValueError(f"NUTS-Code {wert!r}: erwartet zwei Buchstaben Land plus bis zu drei Zeichen")
+    if wert.startswith("DE") and len(wert) >= 3 and wert[2] not in NUTS1_BUNDESLAND and wert[2] != NUTS_EXTRA_REGIO:
+        raise ValueError(f"NUTS-Code {wert!r}: {wert[2]} ist kein deutsches NUTS-1-Gebiet")
+    return wert
+
+
+def _nicht_leer(wert: str) -> str:
+    if not wert or not wert.strip():
+        raise ValueError("darf nicht leer sein")
+    return wert.strip()
+
+
+def _muster(muster: re.Pattern[str], beschreibung: str):
+    def pruefen(wert: str) -> str:
+        if not muster.match(wert):
+            raise ValueError(f"{wert!r}: {beschreibung}")
+        return wert
+
+    return pruefen
+
+
+Zeitpunkt = Annotated[datetime, AfterValidator(_mit_zeitzone)]
+CpvCode = Annotated[str, AfterValidator(_cpv_pruefen)]
+NutsCode = Annotated[str, AfterValidator(_nuts_pruefen)]
+NichtLeer = Annotated[str, AfterValidator(_nicht_leer)]
+Kennung = Annotated[str, AfterValidator(_muster(KENNUNG_MUSTER, "Plattform-Kennung wie in config/<kennung>.yaml"))]
+Sha256 = Annotated[str, AfterValidator(_muster(SHA256_MUSTER, "SHA-256 als 64 Hex-Zeichen (klein)"))]
+Sprache = Annotated[str, AfterValidator(_muster(SPRACHE_MUSTER, "ISO-639-1, zwei Kleinbuchstaben"))]
+Land = Annotated[str, AfterValidator(_muster(LAND_MUSTER, "ISO-3166-Alpha-2, zwei Großbuchstaben"))]
+TedNummer = Annotated[str, AfterValidator(_muster(TED_MUSTER, "TED-Nummer wie 123456-2026"))]
+Email = Annotated[str, AfterValidator(_muster(EMAIL_MUSTER, "keine E-Mail-Adresse"))]
+
+
+ENTITAET = re.compile(r"&(?:#\d{1,6}|#x[0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+PLZ_MIT_ORT = re.compile(r"^(?:D|DE)?-?\s*(\d{5})\.?(?:\s+(\S.*))?$")
+
+
+def plz_ort_getauscht(plz: str | None, ort: str | None) -> bool:
+    """PLZ-Feld ohne Ziffernfolge, Ort-Feld mit fünf Ziffern (Quelle hat die Felder vertauscht). Das Modell behält die
+    Quelle (Golden-Sets dokumentieren sie); erst die Spalten der Datenbank tauschen (``tabellen.zeile_aus_modell``)."""
+    return bool(plz and ort and not re.fullmatch(r"\d{5}", plz.strip()) and re.fullmatch(r"\d{5}", ort.strip()))
+
+
+def plz_normalisieren(adresse: "Adresse") -> None:
+    """„D-80805“, „DE-83022“, „53119.“ → 80805 usw.; „40878 Ratingen“ im PLZ-Feld → PLZ und (fehlender) Ort.
+    Ausländische PLZ bleiben, wie sie sind; vertauschte Felder siehe ``plz_ort_getauscht``."""
+    plz, ort = (adresse.plz or "").strip(), (adresse.ort or "").strip()
+    if plz_ort_getauscht(plz, ort):
+        return
+    treffer = PLZ_MIT_ORT.match(plz)
+    if treffer and (adresse.land in (None, "DE")):
+        plz = treffer.group(1)
+        if treffer.group(2) and (not ort or re.search(r"\d|str\.|straße", ort, re.I)):
+            ort = treffer.group(2).strip()
+    if plz in ("-", "."):
+        plz = ""
+    if ort in ("-", "."):
+        ort = ""
+    adresse.plz, adresse.ort = plz or None, ort or None
+
+
+# --- Teilmodelle -----------------------------------------------------------------------------
+
+
+class Adresse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strasse: str | None = None
+    plz: str | None = None
+    ort: str | None = None
+    land: Land | None = Field(default=None, description="ISO-3166-Alpha-2, z. B. DE")
+
+
+class Kontakt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    telefon: str | None = None
+    email: Email | None = None
+    url: str | None = None
+
+
+class Los(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    los_nr: NichtLeer = Field(description="Losnummer oder Los-Kennung der Quelle, z. B. LOT-0001 oder 3")
+    titel: str | None = None
+    beschreibung: str | None = None
+    cpv_codes: list[CpvCode] = Field(default_factory=list)
+    nuts_codes: list[NutsCode] = Field(default_factory=list)
+    ausfuehrungsbeginn: date | None = None
+    ausfuehrungsende: date | None = None
+
+
+# --- Hauptmodell -----------------------------------------------------------------------------
+
+KERNFELDER: tuple[str, ...] = (
+    "quelle",
+    "quell_id",
+    "quell_url",
+    "abgerufen_am",
+    "inhalts_hash",
+    "version",
+    "bekanntmachungsart",
+    "titel",
+    "auftraggeber_name",
+    "sprache",
+)
+
+# Die 27 fachlichen Zielfelder (PROJEKTPLAN.md Abschnitt 5, GOAL.md Abschnitt 5), in der
+# Reihenfolge der Vorlage. Bekanntmachungsart und Titel sind zugleich Kernfelder; Kategorien
+# sind abgeleitet. Die übrigen 24 sind optionale Modellfelder.
+ZIELFELDER: tuple[str, ...] = (
+    "bekanntmachungsart",  # 1 (Kernfeld)
+    "eu",  # 2
+    "ted_nummer",  # 3
+    "original_nr",  # 4
+    "referenznummer",  # 5
+    "auftraggeber",  # 6 (Name als Kernfeld auftraggeber_name, Anschrift hier)
+    "kontakt",  # 7
+    "verfahrensart",  # 8
+    "vergabeordnung",  # 9
+    "angebot_elektronisch",  # 10
+    "signatur",  # 11 (fortgeschritten / qualifiziert)
+    "angebot_schriftlich",  # 12
+    "ausfuehrungsorte",  # 13
+    "nuts_codes",  # 14
+    "titel",  # 15 (Kernfeld)
+    "beschreibung",  # 16 (kurzbeschreibung / langbeschreibung)
+    "cpv_codes",  # 17
+    "lose",  # 18 (aufteilung_in_lose, lose, los_nr)
+    "ausfuehrungsbeginn",  # 19
+    "ausfuehrungsende",  # 20
+    "nebenangebote",  # 21
+    "vergabeunterlagen_url",  # 22
+    "frist_anforderung_unterlagen",  # 23
+    "angebotsfrist",  # 24
+    "bindefrist",  # 25
+    "eroeffnungstermin",  # 26
+    "kategorien",  # 27 (abgeleitet)
+)
+
+ABGELEITETE_FELDER: tuple[str, ...] = ("auftragsart", "kategorien", "bundesland", "land")
+
+
+class Bekanntmachung(BaseModel):
+    """Eine Version einer Bekanntmachung, wie sie der Parser einer Plattform liefert."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    # Kernfelder (Pflicht)
+    quelle: Kennung = Field(description="Plattform-Kennung aus platforms.md bzw. config/<kennung>.yaml")
+    quell_id: NichtLeer = Field(description="Stabile ID der Bekanntmachung auf der Plattform")
+    quell_url: str = Field(pattern=r"^https?://", description="URL der Bekanntmachung")
+    abgerufen_am: Zeitpunkt
+    inhalts_hash: Sha256 = Field(description="SHA-256 der Rohdatei")
+    version: int = Field(ge=1, description="Laufende Nummer je (quelle, quell_id); Berichtigungen erhöhen sie")
+    bekanntmachungsart: Bekanntmachungsart
+    titel: NichtLeer
+    auftraggeber_name: NichtLeer
+    sprache: Sprache = Field(description="Originalsprache, ISO-639-1")
+
+    # Zielfelder: Kopf / Identifikation
+    eu: bool | None = Field(default=None, description="EU-weite Bekanntmachung (oberhalb der Schwelle)")
+    ted_nummer: TedNummer | None = None
+    original_nr: str | None = Field(default=None, description="Quell-ID der berichtigten Bekanntmachung (nur Berichtigung)")
+    referenznummer: str | None = Field(default=None, description="Referenz-/Vergabenummer des Auftraggebers")
+    eforms_notice_type: str | None = Field(default=None, description="eForms-Code notice-type, falls die Quelle ihn liefert")
+    # Verfahrensketten (27.11.2026, importer/gruppen.py); nicht Teil der 27 Zielfelder
+    verfahrenskennung: str | None = Field(default=None, description="Verfahrens-ID der Quelle (eForms BT-04, ContractFolderID)")
+    vorgaenger_bekanntmachungen: list[str] = Field(default_factory=list, description="IDs früherer Bekanntmachungen desselben Verfahrens (eForms BT-125)")
+
+    # Zielfelder: Auftraggeber & Verfahren
+    auftraggeber: Adresse | None = None
+    kontakt: Kontakt | None = None
+    verfahrensart: str | None = Field(default=None, description="Verfahrensart im Wortlaut der Quelle")
+    verfahrensart_eforms: VerfahrensartEforms | None = Field(default=None, description="eForms-Code procurement-procedure-type")
+    vergabeordnung: Vergabeordnung | None = None
+
+    # Zielfelder: Angebotsabgabe
+    angebot_elektronisch: bool | None = None
+    signatur_fortgeschritten: bool | None = None
+    signatur_qualifiziert: bool | None = None
+    angebot_schriftlich: bool | None = None
+
+    # Zielfelder: Ort & Inhalt
+    ausfuehrungsorte: list[str] = Field(default_factory=list)
+    nuts_codes: list[NutsCode] = Field(default_factory=list)
+    kurzbeschreibung: str | None = None
+    langbeschreibung: str | None = None
+    cpv_codes: list[CpvCode] = Field(default_factory=list, description="Erster Eintrag ist der Haupt-CPV")
+    aufteilung_in_lose: bool | None = None
+    lose: list[Los] = Field(default_factory=list)
+    los_nr: str | None = Field(default=None, description="Los-Nr., wenn die Bekanntmachung nur ein Los betrifft")
+
+    # Zielfelder: Termine & Fristen
+    ausfuehrungsbeginn: date | None = None
+    ausfuehrungsende: date | None = None
+    nebenangebote: bool | None = None
+    vergabeunterlagen_url: str | None = None
+    frist_anforderung_unterlagen: Zeitpunkt | None = None
+    angebotsfrist: Zeitpunkt | None = None
+    bindefrist: date | None = None
+    eroeffnungstermin: Zeitpunkt | None = None
+
+    # Weitere Angaben der Quelle (nicht Teil der 27, aber für Abgleich und Anzeige nötig)
+    teilnahmefrist: Zeitpunkt | None = Field(default=None, description="Frist für Teilnahmeanträge (BT-1311) bei Verfahren mit Teilnahmewettbewerb")
+    veroeffentlicht_am: Zeitpunkt | None = Field(default=None, description="Veröffentlichung auf der Plattform")
+    auftragswert: float | None = Field(default=None, ge=0, description="Geschätzter oder vergebener Wert in EUR")
+
+    # Volltext der Bekanntmachung (Suche, Anzeige, Kategorien); nicht Teil der 27 Zielfelder
+    volltext: str | None = Field(default=None, description="Vollständiger, aufbereiteter Bekanntmachungstext")
+    volltext_quelle: VolltextQuelle | None = Field(default=None, description="Herkunft des Volltexts: seite, pdf oder eforms")
+    # Anzeigefassung des Bekanntmachungs-PDFs (importer/pdf_struktur.py, 27.11.2026): alle Optionen mit ☒/☐,
+    # Formularwerte, Tabellen; nur bei Herkunft pdf
+    volltext_html: str | None = Field(default=None, description="HTML-Anzeigefassung des PDF-Volltexts")
+    # Leistungstext: die Beschreibung der Leistung, getrennt vom übrigen Text (importer/leistung.py);
+    # beim Import ermittelt, Grundlage der Kategorien
+    leistungstext: str | None = Field(default=None, description="Beschreibung der geforderten Leistung")
+    leistungstext_quelle: LeistungstextQuelle | None = Field(default=None, description="Herkunft: pdf (Abschnitt des Bekanntmachungs-PDFs) oder beschreibung (Beschreibung der Quelle)")
+
+    # Abgeleitet
+    auftragsart: Auftragsart = "unbekannt"
+    kategorien: list[str] = Field(default_factory=list, description="Kategorien aus dem Katalog (Abschnitt 9)")
+    bundesland: Bundesland | None = None
+    land: Land = "DE"
+
+    @model_validator(mode="after")
+    def _regeln(self) -> "Bekanntmachung":
+        if self.bekanntmachungsart == "berichtigung" and not self.original_nr:
+            raise ValueError("Eine Berichtigung braucht die Original-Nr. der berichtigten Bekanntmachung")
+        if self.ted_nummer and self.eu is False:
+            raise ValueError("TED-Nummer gesetzt, aber eu = False")
+        if not self.volltext:
+            self.volltext, self.volltext_quelle = None, None
+        elif self.volltext_quelle is None:
+            raise ValueError("Volltext ohne Angabe der Herkunft (volltext_quelle)")
+        if self.volltext_quelle != "pdf" or not self.volltext_html:
+            self.volltext_html = None
+        self._bereinigen()
+        if not self.leistungstext:
+            self.leistungstext, self.leistungstext_quelle = None, None
+        elif self.leistungstext_quelle is None:
+            raise ValueError("Leistungstext ohne Angabe der Herkunft (leistungstext_quelle)")
+        if self.aufteilung_in_lose is None and len(self.lose) > 1:
+            self.aufteilung_in_lose = True
+        if self.bundesland is None and self.land == "DE":
+            self.bundesland = bundesland_aus_nuts(self.nuts_codes)
+        if (
+            self.ausfuehrungsbeginn
+            and self.ausfuehrungsende
+            and self.ausfuehrungsende < self.ausfuehrungsbeginn
+        ):
+            raise ValueError("Ausführungsende liegt vor dem Ausführungsbeginn")
+        return self
+
+    def _bereinigen(self) -> None:
+        """Allgemeine Korrekturen für alle Quellen (Datenprüfung 26.11.2026); die Rohdatei behält den Originalwert."""
+        for name in ("titel", "auftraggeber_name", "kurzbeschreibung", "langbeschreibung", "verfahrensart"):
+            wert = getattr(self, name)
+            if wert and ENTITAET.search(wert):
+                setattr(self, name, html_modul.unescape(wert).strip())
+        if self.auftraggeber is not None:
+            for name in ("strasse", "ort"):
+                wert = getattr(self.auftraggeber, name)
+                if wert and ENTITAET.search(wert):
+                    setattr(self.auftraggeber, name, html_modul.unescape(wert).strip())
+            plz_normalisieren(self.auftraggeber)
+        # eForms meldet 0, wenn kein Wert veröffentlicht wird (1.430 Datensätze des Datenservice)
+        if self.auftragswert is not None and self.auftragswert <= 0:
+            self.auftragswert = None
+        # Veröffentlichung in der Zukunft ist ein Lesefehler (z. B. Leistungsbeginn statt Datum)
+        # (14 Tage Spielraum für Zeitzonen und Dateizeiten; Düsseldorf lag Monate voraus)
+        if self.veroeffentlicht_am is not None and self.veroeffentlicht_am > self.abgerufen_am + timedelta(days=14):
+            self.veroeffentlicht_am = None
+        # Fristen mehr als fünf Jahre nach Veröffentlichung bzw. Abruf: Tippfehler (3036) oder Platzhalter (2099)
+        bezug = max(self.veroeffentlicht_am or self.abgerufen_am, self.abgerufen_am)
+        for name in ("angebotsfrist", "teilnahmefrist", "eroeffnungstermin", "frist_anforderung_unterlagen"):
+            wert = getattr(self, name)
+            if wert is not None and wert > bezug + timedelta(days=5 * 366):
+                setattr(self, name, None)
+
+    # --- eForms-Zuordnung (keine eigenen Felder) ---
+
+    @property
+    def notice_type(self) -> str:
+        """eForms notice-type: Code der Quelle oder Standardwert je Bekanntmachungsart."""
+        return self.eforms_notice_type or NOTICE_TYPE_STANDARD[self.bekanntmachungsart]
+
+    @property
+    def procedure_type(self) -> str | None:
+        """eForms procurement-procedure-type (Zuordnung von verfahrensart_eforms)."""
+        return self.verfahrensart_eforms
+
+    @property
+    def lot_count(self) -> int:
+        """Anzahl der Lose; 1, wenn die Quelle keine Lose ausweist."""
+        return len(self.lose) or 1
+
+    @property
+    def publication_date(self) -> datetime | None:
+        return self.veroeffentlicht_am
+
+    @property
+    def schluessel(self) -> tuple[str, str, int]:
+        return (self.quelle, self.quell_id, self.version)
+
+
+def bundesland_aus_nuts(nuts_codes: list[str]) -> str | None:
+    """Bundesland aus dem ersten regional zuordenbaren deutschen NUTS-Code (dritte Stelle, NUTS 1);
+    Extra-Regio (``DEZ…``) wird übersprungen."""
+    for code in nuts_codes:
+        if code.startswith("DE") and len(code) >= 3 and code[2] in NUTS1_BUNDESLAND:
+            return NUTS1_BUNDESLAND[code[2]]
+    return None
+
+
+def optionale_zielfelder() -> list[str]:
+    """Namen der Modellfelder, die zu den 27 Zielfeldern gehören und optional sind."""
+    felder = set(Bekanntmachung.model_fields)
+    ergebnis = []
+    for name in ZIELFELDER:
+        if name in KERNFELDER or name in ABGELEITETE_FELDER:
+            continue
+        if name == "signatur":
+            ergebnis += ["signatur_fortgeschritten", "signatur_qualifiziert"]
+        elif name == "beschreibung":
+            ergebnis += ["kurzbeschreibung", "langbeschreibung"]
+        elif name == "lose":
+            ergebnis += ["aufteilung_in_lose", "lose", "los_nr"]
+        else:
+            ergebnis.append(name)
+    fehlend = [n for n in ergebnis if n not in felder]
+    if fehlend:
+        raise RuntimeError(f"Zielfelder ohne Modellfeld: {fehlend}")
+    return ergebnis

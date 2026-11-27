@@ -1,0 +1,23 @@
+# kommunal-contentxxl: Vergabeseiten von Samtgemeinden auf contentXXL (Niedersachsen), Welle 10 (16.11.2026,
+# crawler/kommunal_links.py): Samtgemeinde Gellersen (Ex-post-Transparenz) und Samtgemeinde Aue (Ausschreibungen und
+# beabsichtigte beschränkte Ausschreibungen) als Dokumentlisten; Dateien über ResourceImage.aspx?raid=… (PDF).
+# Erkundung aus dem Generator-Abgleich der 8 contentXXL-Einheiten des Kommunal-Scans; die übrigen mit Text, einzelnen
+# Anlagen, 404 oder einem einzelnen Artikel (kommunal_links.CONTENTXXL).
+# robots.txt (geprüft 16.11.2026): gesperrt nur /textonly/ und /allris/. Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers (11.11.2026), 5 s Abstand.
+kennung: kommunal-contentxxl
+name: Kommunen auf contentXXL (Dokumentlisten)
+basis_url: https://www.samtgemeinde-aue.de/home/ihre-samtgemeinde/aktuelles/ausschreibungen.aspx
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: contentXXL Business Content Management System
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-16
+befund_quelle: https://www.samtgemeinde-aue.de/robots.txt
+freigabe: testphase

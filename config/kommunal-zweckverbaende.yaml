@@ -1,0 +1,19 @@
+# kommunal-zweckverbaende: Vergabeseiten von Zweckverbänden als PDF-Listen, Welle 11 (17.11.2026, crawler/kommunal_links.py):
+# Wasserverband Peine, Wasserzweckverband Rottenburger Gruppe. Erkundung: Handprüfung des Zweckverbands-Scans (15.11.2026,
+# „eigene Bekanntmachungen, aktuell“). robots.txt (geprüft 17.11.2026): ohne Verbot. Testphasen-Freigabe, 5 s Abstand.
+kennung: kommunal-zweckverbaende
+name: Zweckverbände (Linklisten)
+basis_url: https://wvp-online.de/service/ausschreibungen
+land: DE
+region: Niedersachsen, Bayern
+zugangsart: html
+produktfamilie: verschiedene CMS
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://wvp-online.de/robots.txt
+freigabe: testphase

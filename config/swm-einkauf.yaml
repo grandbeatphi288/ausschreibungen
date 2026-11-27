@@ -1,0 +1,22 @@
+# swm-einkauf: Bekanntmachungen der Stadtwerke München (Einkauf & Logistik SWM, www.swm.de/unternehmen/einkauf/bekanntmachungen),
+# Welle 10 (16.11.2026, crawler/swm_einkauf.py). Eine Seite mit allen laufenden Vergaben und Qualifizierungssystemen der
+# SWM-Gruppe (am 16.11.2026: 40), je Vergabe Referenznummer, Objekt, Leistung, Ausschreibungsart, Frist und PDFs; Teilnahme
+# nur im Lieferantenportal. Fundort: 54 Vergabeunterlagen-Links im Datenservice in 90 Tagen.
+# robots.txt: siehe befund_robots. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026,
+# alle Plattformen), 5 s Abstand.
+kennung: swm-einkauf
+name: Stadtwerke München – Bekanntmachungen Einkauf & Logistik
+basis_url: https://www.swm.de/unternehmen/einkauf/bekanntmachungen
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: Website (keine Plattform)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-16
+befund_quelle: https://www.swm.de/robots.txt
+freigabe: testphase

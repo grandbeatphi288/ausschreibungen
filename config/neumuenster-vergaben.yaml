@@ -1,0 +1,19 @@
+# neumuenster-vergaben: Stadt Neumünster – Ausschreibungen/Vergaben, Welle 14 (17.11.2026, crawler/kommunal_links.py): vergebene Aufträge und beabsichtigte beschränkte Ausschreibungen als Detailseiten (rund 95).
+# Fundort: Vergabeseite des Kommunal-Scans ohne CMS-Familie. robots.txt (geprüft 17.11.2026): erlaubt, ohne Disallow. Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: neumuenster-vergaben
+name: Stadt Neumünster – Ausschreibungen/Vergaben
+basis_url: https://www.neumuenster.de/verwaltung-politik/bekanntmachungen/ausschreibungenvergaben
+land: DE
+region: Schleswig-Holstein
+zugangsart: html
+produktfamilie: TYPO3 (Erweiterung intendering contracting)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.neumuenster.de/robots.txt
+freigabe: testphase

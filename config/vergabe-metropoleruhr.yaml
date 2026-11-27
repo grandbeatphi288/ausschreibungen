@@ -1,0 +1,22 @@
+# vergabe-metropoleruhr: cosinex-Instanz, Erkundung 12.11.2026 (am 11.11. ohne Verbindung): Präfix /VMPSatellite, 40 CPV-Abteilungen, 1.008 Tabellenzeilen, keine robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+# Spiegel von evergabe-nrw seit 13.11.2026 (Nutzerentscheidung): 794 von 1.933 cosinex-IDs dieser Plattform stehen auch bei evergabe-nrw (Crawler-Status 13.11.).
+# Bekanntes nur als Fundstelle, Neues voll geladen; eigene Kette parallel zu evergabe-nrw (spiegel_eigene_kette), weil die Kette sonst das Zeitfenster der Nacht sprengt.
+kennung: vergabe-metropoleruhr
+name: Vergabe Metropole Ruhr
+basis_url: https://www.vergabe.metropoleruhr.de/VMPSatellite/company/announcements/categoryOverview.do
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 4
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://www.vergabe.metropoleruhr.de/robots.txt
+freigabe: testphase
+spiegel_von: evergabe-nrw
+spiegel_eigene_kette: true

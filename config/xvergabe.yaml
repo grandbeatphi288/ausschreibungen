@@ -1,0 +1,20 @@
+# xvergabe: AI Vergabeportal der Administration Intelligence AG (xvergabe.de), Erkundung 14.11.2026: 159 Bekanntmachungen
+# mehrerer Vergabestellen (Fraport, LMBV, BKK mkk, Landratsämter, Kommunen, RCF Westbalkan), Liste per Fragment
+# /notices-search?page=n (20 je Seite), Verfahren per /award-procedure-fragment?procedureId=… (crawler/xvergabe.py).
+# robots.txt sperrt alles (Disallow: /): nur Testphase. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe
+# des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: xvergabe
+name: xvergabe.de – AI Vergabeportal
+basis_url: https://xvergabe.de/notices
+land: DE
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: verbot
+befund_datum: 2026-11-14
+befund_quelle: https://xvergabe.de/robots.txt
+freigabe: testphase

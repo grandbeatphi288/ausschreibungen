@@ -1,0 +1,13 @@
+# Täglich 03:00 Ortszeit (GOAL.md Abschnitt 6). Persistent=true holt einen verpassten Lauf nach,
+# sobald die WSL-Instanz wieder läuft (z. B. nach dem Einschalten des Notebooks am Morgen).
+[Unit]
+Description=Ausschreibungen: Nachtlauf um 03:00
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+AccuracySec=1min
+Unit=ausschreibungen-nacht.service
+
+[Install]
+WantedBy=timers.target

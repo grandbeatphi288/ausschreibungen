@@ -1,0 +1,19 @@
+# Vergabeplattform Baden-Württemberg, AI-NetServer-Familie (Welle 1, aktiv seit Phase 8, 9.11.2026). Nutzungsbedingungen
+# erlauben Besuchern Lesen und Herunterladen, keine Abruf-Klausel (Browserprüfung 8.11.2026, docs/platforms.md);
+# keine robots.txt (404, erneut 9.11.2026).
+kennung: vergabe-landbw
+name: Vergabeplattform Baden-Württemberg (vergabe.landbw.de)
+basis_url: https://vergabe.landbw.de/NetServer/
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer (AI AG)
+rate_limit_sekunden: 2.0
+prioritaet: 2
+welle: 1
+status: aktiv
+befund_nutzung: frei
+befund_robots: keine
+befund_datum: 2026-11-09
+befund_quelle: https://vergabe.landbw.de/NetServer/index.jsp?function=Generic&Page=teilnahmebedingungen.jsp&thContext=home
+freigabe: frei

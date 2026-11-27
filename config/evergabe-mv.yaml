@@ -1,0 +1,23 @@
+# evergabe-mv: cosinex-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: Präfix /Satellite,
+# 32 CPV-Abteilungen, 405 Tabellenzeilen, Tabelle unsortiert.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+# Spiegel von dtvp seit 13.11.2026 (Nutzerentscheidung): 344 von 882 cosinex-IDs dieser Plattform stehen auch bei dtvp (Crawler-Status 13.11.).
+# Bekanntes nur als Fundstelle, Neues voll geladen; eigene Kette parallel zu dtvp (spiegel_eigene_kette), weil die Kette sonst das Zeitfenster der Nacht sprengt.
+kennung: evergabe-mv
+name: evergabe-mv.de
+basis_url: https://evergabe-mv.de/Satellite/company/announcements/categoryOverview.do
+land: DE
+region: Mecklenburg-Vorpommern
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-11
+befund_quelle: https://evergabe-mv.de/robots.txt
+freigabe: testphase
+spiegel_von: dtvp
+spiegel_eigene_kette: true

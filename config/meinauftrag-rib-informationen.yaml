@@ -1,0 +1,20 @@
+# meinauftrag-rib-informationen: Informationen über vergebene Aufträge auf RIB Tender (meinauftrag.rib.de), Erkundung
+# 14.11.2026: /public/InformationsFrame mit 3.832 Ex-post-Einträgen aller RIB-Mandanten (Berlin, GMSH, Hannover, Bayern,
+# RIB eVergabe, Stuttgart, Wuppertal), 20 je Seite, weitere per POST /public/nextInformation; keine Detailseite
+# (crawler/rib_informationen.py). Derselbe Host wie meinauftrag-rib: läuft in dessen Kette (Gruppierung nach Host).
+# Nutzungsbedingungen wie meinauftrag-rib (05/2026, Crawler mit massenhaftem Abruf untersagt): nur Testphase, 5 s Abstand.
+kennung: meinauftrag-rib-informationen
+name: RIB Tender – Informationen über vergebene Aufträge
+basis_url: https://meinauftrag.rib.de/public/InformationsFrame
+land: DE
+zugangsart: html
+produktfamilie: RIB iTWO tender (meinauftrag)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: verbot
+befund_robots: erlaubt
+befund_datum: 2026-11-14
+befund_quelle: https://www.rib-software.com/pdf/de/rib-tender-nutzungsbedingungen-05-2026.pdf
+freigabe: testphase

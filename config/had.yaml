@@ -1,0 +1,23 @@
+# had: Hessische Ausschreibungsdatenbank (HAD, ABSt Hessen), Beschafferprofile „Vergebene Aufträge“, Erkundung
+# 14.11.2026: öffentliche Suche (POST, TYPE=013) mit 2.006 Ex-post-Informationen hessischer Vergabestellen, höchstens
+# 500 gelistet, Detail per POST (TYPE=014, CLI_ID, REC_ID). Der Befund „aktuelle Ausschreibungen nur nach Anmeldung“ war
+# falsch (Hinweis des Nutzers 26.11.2026): Die Onlinesuche (POST /onlinesuche_einfach.html, TYPE=003 je Kategorie, Detail
+# TYPE=004) zeigt ohne Konto die laufenden Bekanntmachungen (685) und die vergebenen Aufträge (2.769); seit 26.11.2026
+# angebunden (crawler/had.py). AGB untersagen Robots, robots.txt sperrt die Suchseiten der Ausschreibungen (Befund
+# 7.11.2026): Testphasen-Freigabe des Nutzers (8.11.2026), 5 s Abstand.
+kennung: had
+name: HAD – Hessische Ausschreibungsdatenbank (Onlinesuche und Beschafferprofile)
+basis_url: https://www.had.de/beschafferprofile-vergebeneauftraege.html
+land: DE
+region: Hessen
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: verbot
+befund_robots: teilweise
+befund_datum: 2026-11-14
+befund_quelle: https://www.absthessen.de/had/agb/agb-bieter-1/
+freigabe: testphase

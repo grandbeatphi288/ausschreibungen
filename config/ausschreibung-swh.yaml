@@ -1,0 +1,19 @@
+# ausschreibung-swh: AI-NetServer-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: erste Listenseiten
+# Ausschreibungen 1, vergebene Aufträge 6, Vorinformationen 0.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: ausschreibung-swh
+name: ausschreibung.swh.de
+basis_url: https://ausschreibung.swh.de/NetServer/
+land: DE
+region: Sachsen-Anhalt
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer (AI AG)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://ausschreibung.swh.de/robots.txt
+freigabe: testphase

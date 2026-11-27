@@ -1,0 +1,28 @@
+# kommunal-geocms: Vergabeseiten von 10 Kommunen auf dem CMS GeoCMS (brain-SCC) in Sachsen-Anhalt,
+# Mecklenburg-Vorpommern, Thüringen und Nordrhein-Westfalen: Artikelkarten mit Detailseite (Landkreis Harz, Landkreis
+# Nordwestmecklenburg, Stadt Königswinter, Gemeinde Gerstungen, Stadt Lützen), Aufklapp-Artikel (Landkreis Jerichower
+# Land) und Dateilisten (Landkreis Rostock, Stadt Leuna, Stadt Bernburg (Saale), Landkreis Anhalt-Bitterfeld; Leuna seit
+# 20.11.2026 in der neueren Vorlage portal-medialist).
+# Erkundung 16.11.2026 aus dem Generator-Abgleich aller 54 GeoCMS-Einheiten des Kommunal-Scans
+# (docs/kommunal-scan-2026-11.md); die übrigen Einheiten betten den Feed der Landesplattform Sachsen-Anhalt ein (Bestand
+# von evergabe-sachsen-anhalt), verweisen nur auf Portale oder haben Textseiten (crawler/kommunal_geocms.py).
+# robots.txt (geprüft 16.11.2026, alle 10 Hosts gleich): „Crawl-delay: 15“, gesperrt nur /admin; Mindestabstand
+# deshalb 15 s. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen).
+# 26.11.2026 (Gotha, Welle 26 zweites Paket): robots.txt von www.gotha.de sperrt /de/auftragsvergaben.html (Befund beim
+# Golden-Lauf live); Befund deshalb „teilweise“, gecrawlt nach der Testphasen-Freigabe (robots gilt projektweit nicht, 21.11.2026)
+kennung: kommunal-geocms
+name: Kommunen auf GeoCMS (Artikel und Dateilisten)
+basis_url: https://www.kreis-hz.de/de/bauausschreibungen.html
+land: DE
+region: Sachsen-Anhalt, Mecklenburg-Vorpommern, Thüringen, Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: GeoCMS (brain-SCC)
+rate_limit_sekunden: 15.0
+prioritaet: 3
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise
+befund_datum: 2026-11-26
+befund_quelle: https://www.gotha.de/robots.txt
+freigabe: testphase

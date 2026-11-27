@@ -1,0 +1,358 @@
+"""Suche über die Bekanntmachungen (Phase 10, GOAL.md Abschnitt 10).
+
+Eine ``Suchanfrage`` (Freitext und Filter) wird zu einer SQL-Abfrage über die jeweils neueste
+Version je (quelle, quell_id).
+
+Freitext unter PostgreSQL: eine ``tsquery`` über die berechnete Spalte ``suchvektor`` (Migration
+0006, deutsches Wörterbuch, Gewichte Titel > Leistungstext > Auftraggeber/Ort > Volltext). Jedes
+Wort zählt als Präfix (``kopier`` findet „Kopierpapier“), alle Wörter müssen vorkommen; ``oder``
+trennt Alternativen, ``-wort`` schließt aus. Füllwörter wie „von“, „in“ entfernt das Wörterbuch.
+Mit ``unscharf`` zählen zusätzlich Titel, die den Suchwörtern per Trigramm ähneln (pg_trgm,
+Tippfehler). Reihenfolge nach Relevanz (``ts_rank_cd``), Frist oder Veröffentlichung.
+
+Unter SQLite (Tests) dieselbe Logik mit ``LIKE`` über Titel, Leistungstext, Beschreibung,
+Auftraggeber, Ort und Volltext, ohne Relevanz.
+
+Umkreis (25.11.2026): mit ``umkreis`` (km) ist ``ort`` der Mittelpunkt, eine PLZ oder ein Ortsname aus
+dem Ortsverzeichnis (``ausschreibungen.geo``). Gefiltert wird über ``breite``/``laenge`` (Revision
+0009): zuerst das Rechteck um den Mittelpunkt (Index), dann der Abstand in der ebenen Näherung
+(bis 200 km unter 1 % Fehler, in beiden Datenbanken ohne Winkelfunktionen). Die angezeigte Entfernung
+rechnet Haversine. Bekanntmachungen ohne auflösbaren Ort fehlen in der Umkreissuche.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
+
+import sqlalchemy as sa
+from sqlalchemy import Select, and_, exists, func, literal_column, not_, or_, select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session, aliased
+
+from ausschreibungen import geo
+from ausschreibungen.categories.katalog import Katalog
+from ausschreibungen.model.tabellen import BekanntmachungZeile as B
+
+BERLIN = ZoneInfo("Europe/Berlin")
+SEITENGROESSE = 50
+SORTIERUNGEN = ("relevanz", "frist", "veroeffentlicht", "entfernung")
+UMKREISE = (5, 10, 25, 50, 100, 200)
+WORT = re.compile(r"[^\W_]+")
+ODER = frozenset({"oder", "or", "|"})
+MARKE_AN, MARKE_AUS = "\x02", "\x03"  # Hervorhebung aus ts_headline, im Template zu <mark>
+
+
+@dataclass
+class Suchanfrage:
+    q: str = ""
+    art: str | None = None
+    auftragsart: str | None = None
+    bundesland: str | None = None
+    land: str | None = None
+    kategorie: str | None = None
+    frist_ab: date | None = None
+    quelle: str | None = None
+    ort: str | None = None
+    umkreis: int | None = None  # km um ``ort``; None: ``ort`` ist Anfang von Ort oder PLZ des Auftraggebers
+    sortierung: str | None = None
+    unscharf: bool = False
+    seite: int = 1
+    locker: bool = False  # ein Wort genügt (Rückfall, wenn mit allen Wörtern nichts gefunden wird)
+
+    @property
+    def im_umkreis(self) -> bool:
+        return bool(self.umkreis and self.ort)
+
+    @property
+    def wirksame_sortierung(self) -> str:
+        ungueltig = (self.sortierung == "relevanz" and not self.begriffe()) or (self.sortierung == "entfernung" and not self.im_umkreis)
+        if self.sortierung in SORTIERUNGEN and not ungueltig:
+            return self.sortierung
+        if self.begriffe():
+            return "relevanz"
+        return "entfernung" if self.im_umkreis else "veroeffentlicht"
+
+    def begriffe(self) -> list[list[tuple[str, bool]]]:
+        """Freitext als Alternativen (``oder``), jede eine Liste (wort, ausgeschlossen)."""
+        gruppen: list[list[tuple[str, bool]]] = [[]]
+        for roh in self.q.split():
+            if roh.lower() in ODER:
+                gruppen.append([])
+                continue
+            ausschluss = roh.startswith("-") and len(roh) > 1
+            for wort in WORT.findall(roh.lstrip("-")):
+                if len(wort) >= 2:
+                    gruppen[-1].append((wort.lower(), ausschluss))
+        gruppen = [g for g in gruppen if any(not neg for _, neg in g)]
+        if self.locker:
+            # jedes Wort eine eigene Alternative, Ausschlüsse gelten weiter
+            gruppen = [[(w, False)] + [x for x in g if x[1]] for g in gruppen for w, neg in g if not neg]
+        return gruppen
+
+    def lockerbar(self) -> bool:
+        """Mehr als ein Suchwort in einer Alternative: der Rückfall „ein Wort genügt“ ändert etwas."""
+        return not self.locker and any(sum(not neg for _, neg in g) > 1 for g in self.begriffe())
+
+
+@dataclass
+class Treffer:
+    id: int
+    quelle: str
+    quell_id: str
+    version: int
+    titel: str
+    auftraggeber_name: str
+    auftraggeber_ort: str | None
+    bekanntmachungsart: str
+    auftragsart: str
+    kategorien: list[str]
+    angebotsfrist: datetime | None
+    teilnahmefrist: datetime | None
+    veroeffentlicht_am: datetime | None
+    bundesland: str | None
+    gruppe_id: int | None
+    auszug: str = ""
+    auch_bei: list[str] = field(default_factory=list)
+    entfernung_km: float | None = None  # nur in der Umkreissuche
+    ort_herkunft: str | None = None
+
+
+@dataclass
+class Suchergebnis:
+    anfrage: Suchanfrage
+    gesamt: int
+    treffer: list[Treffer]
+    gelockert: bool = False  # mit allen Wörtern nichts gefunden, Treffer mit einem Teil der Wörter
+    mitte: geo.Mitte | None = None  # Umkreissuche: aufgelöster Mittelpunkt oder Kandidaten
+
+    @property
+    def seiten(self) -> int:
+        return max(1, -(-self.gesamt // SEITENGROESSE))
+
+
+def tsquery_text(gruppen: list[list[tuple[str, bool]]]) -> str:
+    """``to_tsquery``-Eingabe: Präfixe, ``&`` innerhalb, ``|`` zwischen den Alternativen. Die Wörter
+    bestehen nur aus Buchstaben und Ziffern, Sonderzeichen der tsquery-Syntax kommen nicht vor."""
+    teile = []
+    for gruppe in gruppen:
+        teile.append("(" + " & ".join(("!" if neg else "") + f"{wort}:*" for wort, neg in gruppe) + ")")
+    return " | ".join(teile)
+
+
+def _neueste_version():
+    neuere = aliased(B)
+    return not_(exists().where(neuere.quelle == B.quelle, neuere.quell_id == B.quell_id, neuere.version > B.version))
+
+
+def _kategorie_bedingung(dialekt: str, ids: list[str]):
+    if dialekt == "postgresql":
+        return B.kategorien.op("?|")(sa.cast(postgresql.array(ids), postgresql.ARRAY(sa.Text)))
+    werte = func.json_each(B.kategorien).table_valued("value")
+    return exists(select(literal_column("1")).select_from(werte).where(werte.c.value.in_(ids)))
+
+
+def _sqlite_gesamttext():
+    return func.lower(
+        func.coalesce(B.titel, "") + " " + func.coalesce(B.leistungstext, "") + " " + func.coalesce(B.kurzbeschreibung, "")
+        + " " + func.coalesce(B.langbeschreibung, "") + " " + func.coalesce(B.auftraggeber_name, "") + " "
+        + func.coalesce(B.auftraggeber_ort, "") + " " + func.coalesce(B.referenznummer, "") + " " + func.coalesce(B.volltext, "")
+    )
+
+
+def _wort_bedingung(dialekt: str, wort: str):
+    if dialekt == "postgresql":
+        return literal_column("suchvektor").op("@@")(func.to_tsquery(literal_column("'german'::regconfig"), f"{wort}:*"))
+    return _sqlite_gesamttext().contains(wort)
+
+
+def _seltenheit(sitzung: Session, dialekt: str, gruppen: list[list[tuple[str, bool]]]):
+    """Beim Rückfall: Summe der Gewichte log(N / Anzahl mit dem Wort) der enthaltenen Wörter. Seltene,
+    aussagekräftige Wörter („kopierpapier“) zählen mehr als häufige („lieferung“, Ortsnamen); Füllwörter
+    (vom Wörterbuch entfernt, Anzahl 0) zählen nicht."""
+    woerter = list(dict.fromkeys(w for g in gruppen for w, neg in g if not neg))
+    n = sitzung.scalar(select(func.count()).select_from(B)) or 1
+    teile = []
+    for wort in woerter:
+        bedingung = _wort_bedingung(dialekt, wort)
+        anzahl = sitzung.scalar(select(func.count()).select_from(B).where(bedingung)) or 0
+        if anzahl:
+            teile.append(sa.case((bedingung, math.log((n + 1) / anzahl)), else_=0.0))
+    return sum(teile[1:], teile[0]) if teile else None
+
+
+def _text_sqlite(gruppen: list[list[tuple[str, bool]]]):
+    gesamt = _sqlite_gesamttext()
+    alternativen = []
+    for gruppe in gruppen:
+        teile = [(~gesamt.contains(wort)) if neg else gesamt.contains(wort) for wort, neg in gruppe]
+        alternativen.append(and_(*teile))
+    return or_(*alternativen)
+
+
+def _frist():
+    return func.coalesce(B.angebotsfrist, B.teilnahmefrist)
+
+
+def unterkategorien(katalog: Katalog, kategorie: str) -> list[str]:
+    """Die Kategorie selbst und, bei einer Oberkategorie, alle ihre Unterkategorien."""
+    if kategorie not in katalog.kategorien:
+        return [kategorie]
+    return [kategorie] + [k.id for k in katalog.kategorien.values() if k.eltern == kategorie]
+
+
+def _abstand_quadrat(mitte: geo.Ort):
+    """Quadrat des Abstands in km² (ebene Näherung um den Mittelpunkt)."""
+    kx = geo.KM_JE_GRAD * math.cos(math.radians(mitte.breite))
+    dx = (B.laenge - mitte.laenge) * kx
+    dy = (B.breite - mitte.breite) * geo.KM_JE_GRAD
+    return dx * dx + dy * dy
+
+
+def _umkreis_bedingung(mitte: geo.Ort, km: float):
+    db = km / geo.KM_JE_GRAD
+    dl = km / (geo.KM_JE_GRAD * math.cos(math.radians(mitte.breite)))
+    return and_(
+        B.breite.between(mitte.breite - db, mitte.breite + db),
+        B.laenge.between(mitte.laenge - dl, mitte.laenge + dl),
+        _abstand_quadrat(mitte) <= km * km,
+    )
+
+
+def abfrage(anfrage: Suchanfrage, dialekt: str, katalog: Katalog, mitte: geo.Ort | None = None) -> tuple[Select, object | None]:
+    """(Abfrage über die Trefferzeilen ohne Sortierung und Seite, tsquery oder None). Mit ``mitte`` und
+    ``anfrage.umkreis`` gilt der Umkreis statt des Ortsanfangs."""
+    bedingungen = [_neueste_version()]
+    gruppen = anfrage.begriffe()
+    tsq = None
+    if gruppen:
+        if dialekt == "postgresql":
+            tsq = func.to_tsquery(literal_column("'german'::regconfig"), tsquery_text(gruppen))
+            treffer = literal_column("suchvektor").op("@@")(tsq)
+            if anfrage.unscharf:
+                woerter = " ".join(w for g in gruppen for w, neg in g if not neg)
+                treffer = or_(treffer, sa.literal(woerter).op("<%")(B.titel))
+            bedingungen.append(treffer)
+        else:
+            bedingungen.append(_text_sqlite(gruppen))
+    if anfrage.art:
+        bedingungen.append(B.bekanntmachungsart == anfrage.art)
+    if anfrage.auftragsart:
+        bedingungen.append(B.auftragsart == anfrage.auftragsart)
+    if anfrage.bundesland:
+        bedingungen.append(B.bundesland == anfrage.bundesland)
+    if anfrage.land:
+        bedingungen.append(B.land == anfrage.land)
+    if anfrage.quelle:
+        bedingungen.append(B.quelle == anfrage.quelle)
+    if anfrage.kategorie:
+        bedingungen.append(_kategorie_bedingung(dialekt, unterkategorien(katalog, anfrage.kategorie)))
+    if anfrage.frist_ab:
+        ab = datetime.combine(anfrage.frist_ab, time.min, tzinfo=BERLIN)
+        bedingungen.append(_frist() >= ab)
+    if mitte is not None and anfrage.umkreis:
+        bedingungen.append(_umkreis_bedingung(mitte, anfrage.umkreis))
+    elif anfrage.ort:
+        ort = anfrage.ort.strip().lower()
+        bedingungen.append(or_(func.lower(B.auftraggeber_ort).startswith(ort), B.auftraggeber_plz.startswith(ort)))
+    return select(B).where(*bedingungen), tsq
+
+
+def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Suchergebnis:
+    """Treffer der Anfrage; findet sie mit allen Wörtern nichts, die Treffer mit einem Teil der
+    Wörter (``gelockert``, nach Relevanz: mehr Wörter zuerst)."""
+    dialekt = sitzung.get_bind().dialect.name
+    mitte = geo.mitte_fuer_eingabe(anfrage.ort) if anfrage.im_umkreis else None
+    if mitte is not None and mitte.ort is None:
+        return Suchergebnis(anfrage=anfrage, gesamt=0, treffer=[], mitte=mitte)
+    zentrum = mitte.ort if mitte else None
+    grund, tsq = abfrage(anfrage, dialekt, katalog, zentrum)
+    grund = _je_gruppe_einmal(grund, dialekt)
+    gesamt = sitzung.scalar(select(func.count()).select_from(grund.with_only_columns(B.id).subquery())) or 0
+    if gesamt == 0 and anfrage.lockerbar():
+        ergebnis = suchen(sitzung, replace(anfrage, locker=True), katalog)
+        ergebnis.gelockert = True
+        return ergebnis
+    sortierung = anfrage.wirksame_sortierung
+    seltenheit = _seltenheit(sitzung, dialekt, anfrage.begriffe()) if anfrage.locker and sortierung == "relevanz" else None
+    if sortierung == "relevanz" and (tsq is not None or seltenheit is not None):
+        reihenfolge = [B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+        if tsq is not None:
+            reihenfolge.insert(0, func.ts_rank_cd(literal_column("suchvektor"), tsq).desc())
+        if seltenheit is not None:
+            reihenfolge.insert(0, seltenheit.desc())
+    elif sortierung == "frist":
+        reihenfolge = [_frist().asc().nulls_last(), B.id.desc()]
+    elif sortierung == "entfernung" and zentrum is not None:
+        reihenfolge = [_abstand_quadrat(zentrum).asc(), B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+    else:
+        reihenfolge = [B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+    seite = max(1, anfrage.seite)
+    spalten = [B.id, B.quelle, B.quell_id, B.version, B.titel, B.auftraggeber_name, B.auftraggeber_ort, B.bekanntmachungsart, B.auftragsart,
+               B.kategorien, B.angebotsfrist, B.teilnahmefrist, B.veroeffentlicht_am, B.bundesland, B.gruppe_id, B.ort_herkunft,
+               B.breite, B.laenge]
+    text = func.coalesce(B.leistungstext, B.kurzbeschreibung, B.langbeschreibung, "")
+    if tsq is not None:
+        auszug = func.ts_headline(
+            literal_column("'german'::regconfig"), func.left(text, 5000), tsq,
+            f"MaxWords=35, MinWords=15, MaxFragments=2, FragmentDelimiter=' … ', StartSel={MARKE_AN}, StopSel={MARKE_AUS}",
+        )
+    else:
+        auszug = func.substr(text, 1, 300)
+    zeilen = sitzung.execute(
+        grund.with_only_columns(*spalten, auszug.label("auszug")).order_by(*reihenfolge).limit(SEITENGROESSE).offset((seite - 1) * SEITENGROESSE)
+    ).all()
+    treffer = []
+    for z in zeilen:
+        t = Treffer(**{k: v for k, v in z._mapping.items() if k not in ("auszug", "breite", "laenge")}, auszug=_auszug(z.auszug))
+        t.kategorien = list(t.kategorien or [])
+        if zentrum is not None and z.breite is not None:
+            t.entfernung_km = geo.entfernung_km(zentrum.breite, zentrum.laenge, z.breite, z.laenge)
+        treffer.append(t)
+    _auch_bei(sitzung, treffer)
+    return Suchergebnis(anfrage=anfrage, gesamt=gesamt, treffer=treffer, mitte=mitte)
+
+
+def _je_gruppe_einmal(grund: Select, dialekt: str) -> Select:
+    """Dubletten (dieselbe Gruppe, Abschnitt 5) erscheinen einmal: je Gruppe der erste passende
+    Datensatz nach Vorrang native Bekanntmachung des Datenservice, dann die Plattformen, zuletzt
+    Übernahmen aus service.bund.de (numerische ID, ohne Anschrift und Vergabenummer). Die übrigen
+    Quellen zeigt ``auch_bei``."""
+    if dialekt == "postgresql":
+        numerisch = B.quell_id.op("~", is_comparison=True)("^[0-9]+$")
+    else:
+        numerisch = B.quell_id.op("NOT GLOB", is_comparison=True)("*[^0-9]*")
+    vorrang = sa.case((and_(B.quelle == "doe", not_(numerisch)), 0), (B.quelle != "doe", 1), else_=2)
+    rang = func.row_number().over(partition_by=func.coalesce(B.gruppe_id, -B.id), order_by=[vorrang, B.id])
+    unter = grund.with_only_columns(B.id.label("vid"), rang.label("rang")).subquery()
+    return select(B).where(B.id.in_(select(unter.c.vid).where(unter.c.rang == 1)))
+
+
+def _auszug(text: str | None) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= 300 or MARKE_AN in text else text[:300].rsplit(" ", 1)[0] + " …"
+
+
+def _auch_bei(sitzung: Session, treffer: list[Treffer]) -> None:
+    """Andere Quellen derselben Gruppe (Dubletten, Abschnitt 5) je Treffer der Seite."""
+    gruppen = {t.gruppe_id for t in treffer if t.gruppe_id}
+    if not gruppen:
+        return
+    andere: dict[int, set[tuple[str, str]]] = {}
+    for gid, quelle, quell_id in sitzung.execute(select(B.gruppe_id, B.quelle, B.quell_id).where(B.gruppe_id.in_(gruppen)).distinct()):
+        andere.setdefault(gid, set()).add((quelle, quell_id))
+    for t in treffer:
+        if t.gruppe_id:
+            weitere = [(q, i) for q, i in andere.get(t.gruppe_id, ()) if (q, i) != (t.quelle, t.quell_id)]
+            t.auch_bei = sorted({q for q, _ in weitere if q != t.quelle}) + (["weitere Bekanntmachung derselben Quelle"] if any(q == t.quelle for q, _ in weitere) else [])
+
+
+def optionen(sitzung: Session) -> dict[str, list[str]]:
+    """Werte für die Auswahllisten, die aus dem Bestand kommen."""
+    return {
+        "quellen": sorted(sitzung.scalars(select(B.quelle).distinct())),
+        "laender": sorted(sitzung.scalars(select(B.land).distinct())),
+    }

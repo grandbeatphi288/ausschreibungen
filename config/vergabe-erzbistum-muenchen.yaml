@@ -1,0 +1,18 @@
+# vergabe-erzbistum-muenchen: AI-NetServer-Instanz (AI-Hosting), Erkundung 12.11.2026: 6 Ausschreibungen, 1 vergebener Auftrag, keine robots.txt.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-erzbistum-muenchen
+name: Erzbistum München und Freising – Vergabeplattform
+basis_url: https://eom-vp-prod.ai-hosting.de/NetServer/
+land: DE
+region: Bayern
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 4
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://eom-vp-prod.ai-hosting.de/robots.txt
+freigabe: testphase

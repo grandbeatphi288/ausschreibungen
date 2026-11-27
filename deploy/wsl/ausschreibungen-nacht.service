@@ -1,0 +1,18 @@
+# Nachtlauf des Notebooks (Phase 5): crawl aller crawlbaren Plattformen, sync zum Server, cleanup.
+# Installiert von deploy/wsl/install-timer.sh nach /etc/systemd/system/ (Platzhalter werden ersetzt).
+[Unit]
+Description=Ausschreibungen: nächtlicher Crawl und Übergabe an srv-main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PROJEKT@
+Environment=HOME=@HOME@
+ExecStart=/usr/bin/bash "@PROJEKT@/scripts/nachtlauf.sh"
+# Crawl-Fenster 4 h (scripts/nachtlauf.sh) plus Wecken, Übertragung, Import und Validierung; nur ein Schutz
+# gegen hängende Läufe (12.11.2026 von 4 h auf 8 h erhöht, der Lauf endete im Import-Schritt durch das Limit).
+TimeoutStartSec=8h
+Nice=10

@@ -1,0 +1,27 @@
+# Dashboard und Warnungen (Phase 11, GOALS/GOAL.md Abschnitt 11).
+# Geprüft wird auf dem Server nach Import und Validierung (`ausschreibungen alerts`).
+
+einbruch:
+  # Tageswert der Plattform < schwelle_prozent % des Medians derselben Wochentage der letzten `wochen` Wochen
+  schwelle_prozent: 50
+  wochen: 4
+  # Tageswert: Summe dieser Größe aus den Crawl-Läufen des Tages (neu | verarbeitet)
+  messgroesse: neu
+
+# Geprüfte Tage bis einschließlich gestern (spätere Prüfungen holen ausgelassene Tage nach;
+# jede Warnung entsteht nur einmal)
+pruef_tage: 7
+
+# Platzwarnung auf Notebook und Server ab diesem Füllstand
+platz_schwelle_prozent: 80
+
+# Übergabe-Warnung nach so vielen fehlgeschlagenen Übergaben in Folge
+uebergabe_fehlschlaege: 3
+
+# Verlauf auf der Dashboard-Seite
+verlauf_tage: 30
+
+# Unterdrückung einzelner Warnungen, nur mit Begründung. Unterdrückte Warnungen werden als „info“
+# mit dieser Begründung gespeichert, nicht verworfen. Felder: art (einbruch | ausfall | uebergabe |
+# platz | validierung), optional quelle, optional bis (JJJJ-MM-TT, einschließlich), begruendung.
+unterdrueckungen: []

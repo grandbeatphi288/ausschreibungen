@@ -1,0 +1,22 @@
+# bieterportal-noncd-db: Bieterportal der Deutschen Bahn, eVergabe-4.9-Bieterportal von Healy Hudson (Welle 7, 14.11.2026), Mandant „portal“.
+# Erkundung 13.11.2026: JSON-Schnittstelle /evergabe.bieter/api/supplier/… mit anonymer Sitzung (auth_token der Startseite, vom Nutzer
+# am 14.11.2026 freigegeben); 236 offene Verfahren, 205 Zuschlagsbekanntmachungen, 76 Vorinformationen, Listen nach Datum sortiert.
+# robots.txt: keine (der Pfad liefert die HTML-Seite „Request Rejected“ der Web-Firewall).
+# Nutzungsbedingungen (/api/supplier/legal/download/TermsAndConditions): regeln die registrierte Nutzung; Vergabeunterlagen nur zur
+# Beteiligung am Verfahren (Nr. 5.4). Kein ausdrückliches Abrufverbot; Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: bieterportal-noncd-db
+name: Deutsche Bahn – Bieterportal / Vergabeplattform
+basis_url: https://bieterportal.noncd.db.de/evergabe.bieter/eva/supplierportal/portal/tabs/home
+land: DE
+region: bundesweit
+zugangsart: api
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 7
+status: aktiv
+befund_nutzung: eingeschraenkt
+befund_robots: keine
+befund_datum: 2026-11-13
+befund_quelle: https://bieterportal.noncd.db.de/evergabe.bieter/api/supplier/legal/download/TermsAndConditions
+freigabe: testphase

@@ -1,0 +1,19 @@
+# vergabe-duesseldorf: AI-NetServer-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: erste Listenseiten
+# Ausschreibungen 30, vergebene Aufträge 50, Vorinformationen 3.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-duesseldorf
+name: vergabe.duesseldorf.de
+basis_url: https://vergabe.duesseldorf.de/NetServer/
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer (AI AG)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://vergabe.duesseldorf.de/robots.txt
+freigabe: testphase

@@ -1,0 +1,22 @@
+# bieterportal-ffb: eVergabe der Großen Kreisstadt Fürstenfeldbruck, eVergabe-4.9-Bieterportal von Healy Hudson (Welle 10, 16.11.2026),
+# Mandant „ffb“ (Host ffb.healyhudson.biz, Startseite des Hosts ist die IIS-Standardseite).
+# Fundort: Vergabeunterlagen-Links im Datenservice (4 in 90 Tagen, Deeplinks /api/supplier/external/deeplink/subproject/<GUID>).
+# Erkundung 16.11.2026: JSON-Schnittstelle wie bei DB und Hamburg (anonyme Sitzung, vom Nutzer am 14.11.2026 für die Familie
+# freigegeben); 1 offenes Verfahren, 18 Zuschlagsbekanntmachungen, keine Vorinformation. robots.txt: keine (HTTP 404).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: bieterportal-ffb
+name: Fürstenfeldbruck – eVergabe Bieterportal der Großen Kreisstadt
+basis_url: https://ffb.healyhudson.biz/evergabe.bieter/eva/supplierportal/ffb/tabs/home
+land: DE
+region: Bayern
+zugangsart: api
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-16
+befund_quelle: https://ffb.healyhudson.biz/robots.txt
+freigabe: testphase

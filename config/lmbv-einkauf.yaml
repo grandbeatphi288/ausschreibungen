@@ -1,0 +1,21 @@
+# lmbv-einkauf: Einkaufsportal der LMBV (Lausitzer und Mitteldeutsche Bergbau-Verwaltungsgesellschaft), Welle 11
+# (17.11.2026, crawler/lmbv_einkauf.py): zwei PDF-Listen nach § 20 VOB/A und § 30 UVgO (vergebene Aufträge, 20 Zeilen;
+# beabsichtigte beschränkte Ausschreibungen, zurzeit leer). Ausschreibungen laufen seit 3.8.2026 über xvergabe.de (schon
+# angebunden). Fundort: Vergabeunterlagen-Link im Datenservice. robots.txt: HTTP 404 (keine). Nutzungsbedingungen nicht
+# einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: lmbv-einkauf
+name: LMBV – Information über vergebene Aufträge
+basis_url: https://einkauf.lmbv.de/doc/InformationVergebeneAuftraege.pdf
+land: DE
+region: Brandenburg, Sachsen, Sachsen-Anhalt, Thüringen
+zugangsart: pdf
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-17
+befund_quelle: https://einkauf.lmbv.de/robots.txt
+freigabe: testphase

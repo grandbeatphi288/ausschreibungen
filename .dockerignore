@@ -1,0 +1,26 @@
+# Build-Kontext für deploy/Dockerfile (Repository-Wurzel). In den Container gehören nur
+# pyproject.toml, uv.lock, README.md, ausschreibungen/, config/ und tests/golden/ (Phase 7).
+.git
+Crawler/
+docs/
+GOALS/
+tests/
+!tests/golden/
+scripts/
+deploy/
+daten/
+logs/
+raw/
+state/
+backups/
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.venv
+.venvs
+*.sqlite
+*.md
+!README.md
+.env
+.env.*

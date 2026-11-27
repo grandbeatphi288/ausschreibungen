@@ -1,0 +1,20 @@
+# kommunal-typo3: Vergabeseiten auf TYPO3, Welle 11 (17.11.2026, crawler/kommunal_links.py): Gemeinde Malente (Detailseiten)
+# und Abwasserzweckverband Region Heide (PDF-Liste mit Beschreibung). Erkundung aus der Nachlese des Kommunal-Scans und
+# dem Zweckverbands-Scan. robots.txt (geprüft 17.11.2026): Malente keine (404), Heide ohne Verbot. Nutzungsbedingungen
+# nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-typo3
+name: Kommunen auf TYPO3 (Linklisten)
+basis_url: https://www.malente.de/buergerservice-politik/bekanntmachungen-wahlen/ausschreibungen-vergaben
+land: DE
+region: Schleswig-Holstein
+zugangsart: html
+produktfamilie: TYPO3
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.azv-region-heide.de/robots.txt
+freigabe: testphase

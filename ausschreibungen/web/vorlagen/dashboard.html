@@ -1,0 +1,112 @@
+{% extends "basis.html" %}
+{% block titel %}Dashboard – Ausschreibungen{% endblock %}
+{% block stil %}
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.kachel .zahl { font-size: 18px; font-weight: 600; }
+table.zahlen th, table.zahlen td { width: auto; white-space: nowrap; }
+table.zahlen td.z { text-align: right; font-variant-numeric: tabular-nums; }
+.tabelle-rahmen { overflow-x: auto; }
+svg.verlauf rect.balken { fill: var(--balken); }
+svg.verlauf rect.einbruch { fill: var(--kritisch); }
+svg.verlauf rect.leer { fill: var(--linie); }
+svg.verlauf rect:hover { opacity: .7; }
+.zustand { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.punkt { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.punkt.warnung { background: var(--kritisch); } .punkt.info { background: var(--warnung); } .punkt.ok { background: var(--gut); }
+details.tag summary { font-weight: 500; font-size: 14px; }
+{% endblock %}
+{% block inhalt %}
+<h1>Dashboard</h1>
+<p class="leise klein">Stand {{ d.jetzt | zeitpunkt }} · Tageszahlen aus den Crawl-Läufen des Notebooks (Europe/Berlin) · Warnregeln in <code>config/dashboard.yaml</code> · das Dashboard liest nur und blockiert kein Crawling</p>
+
+<div class="kacheln">
+  <div class="karte kachel"><div class="leise klein">Letzter Import</div>
+    {% if d.letzter_import %}<div class="zahl">{{ d.letzter_import.gestartet_am | zeitpunkt }}</div><div class="klein">{{ d.letzter_import.status }} · {{ d.letzter_import.neu }} neu · {{ d.letzter_import.fehler }} Fehler</div>{% else %}<div class="leise">noch keiner</div>{% endif %}</div>
+  <div class="karte kachel"><div class="leise klein">Letzte abgeschlossene Übergabe</div>
+    {% if d.letzte_uebergabe %}<div class="zahl">{{ d.letzte_uebergabe.gestartet_am | zeitpunkt }}</div><div class="klein">{{ d.letzte_uebergabe.status }} · {{ d.letzte_uebergabe.neu }} Dateien bestätigt</div>{% else %}<div class="leise">noch keine übernommen</div>{% endif %}</div>
+  <div class="karte kachel"><div class="leise klein">Platz (Schwelle {{ d.konfig.platz_schwelle_prozent }} %)</div>
+    <div class="zahl">{% for ort, prozent in d.platz.items() %}{{ ort }} {{ prozent if prozent is not none else "–" }} %{% if not loop.last %} · {% endif %}{% endfor %}</div><div class="klein leise">aus der letzten Übergabe</div></div>
+  <div class="karte kachel"><div class="leise klein">Letzte Warnungsprüfung</div>
+    {% if d.letzte_pruefung %}<div class="zahl">{{ d.letzte_pruefung.gestartet_am | zeitpunkt }}</div><div class="klein">{{ d.letzte_pruefung.neu }} neue Warnung(en)</div>{% else %}<div class="leise">noch keine</div>{% endif %}</div>
+</div>
+
+<section class="karte">
+  <h2>Warnungen der letzten 14 Tage <a class="klein" href="/dashboard/warnungen" style="font-weight:400">alle Warnungen</a></h2>
+  {% if d.warnungen %}
+  <div class="tabelle-rahmen"><table class="zahlen">
+    <tr><th>Stufe</th><th>Datum</th><th>Plattform</th><th>Art</th><th>erwartet</th><th>tatsächlich</th><th>Auslösegrund</th></tr>
+    {% for w in d.warnungen %}
+    <tr>
+      <td><span class="zustand"><span class="punkt {{ 'warnung' if w.stufe == 'warnung' else 'info' }}"></span>{{ "Warnung" if w.stufe == "warnung" else "Hinweis" if w.stufe == "info" else w.stufe }}</span></td>
+      <td>{{ w.bezugstag | zeitpunkt if w.bezugstag else w.erstellt_am | zeitpunkt }}</td>
+      <td>{{ w.quelle or "–" }}</td><td>{{ w.art }}</td>
+      <td>{{ w.erwartet or "" }}</td><td>{{ w.tatsaechlich or "" }}</td>
+      <td style="white-space:normal">{{ w.grund or w.nachricht }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<p class="leise">Keine Warnungen.</p>{% endif %}
+</section>
+
+<section class="karte">
+  <h2>Tageszahlen je Plattform</h2>
+  <p class="leise klein">Letzter Tag mit Lauf; Verlauf der letzten {{ d.konfig.verlauf_tage }} Tage ({{ d.konfig.einbruch.messgroesse }} je Tag, rot = Einbruchswarnung, graue Marke = kein Lauf). Referenz = Median derselben Wochentage der letzten {{ d.konfig.einbruch.wochen }} Wochen; Einbruch unter {{ d.konfig.einbruch.schwelle_prozent | int }} % davon.</p>
+  <div class="tabelle-rahmen"><table class="zahlen">
+    <tr><th>Plattform</th><th>letzter Lauf</th><th>Tag</th><th>geladen</th><th>neu</th><th>geändert</th><th>Fehler</th><th>Referenz</th><th>Zustand</th><th>Verlauf</th></tr>
+    {% for p in d.plattformen %}{% set w = p.letzter_wert %}{% set ref = p.referenz(d.konfig.einbruch.wochen) %}
+    <tr>
+      <td>{{ p.quelle }}</td>
+      <td>{% if p.letzter_lauf %}{{ p.letzter_lauf.gestartet_am | zeitpunkt }} · {{ lauf_status(p.letzter_lauf, d.jetzt) }}{% else %}<span class="leise">keiner</span>{% endif %}</td>
+      <td>{{ p.letzter_tag | zeitpunkt if p.letzter_tag else "–" }}</td>
+      <td class="z">{{ w.verarbeitet if w else "–" }}</td><td class="z">{{ w.neu if w else "–" }}</td>
+      <td class="z">{{ w.geaendert if w else "–" }}</td><td class="z">{{ w.fehler if w else "–" }}</td>
+      <td class="z">{{ "%g" | format(ref) if ref is not none else "–" }}</td>
+      <td>{% if p.offene_warnungen %}<span class="zustand"><span class="punkt warnung"></span>{{ p.offene_warnungen }} Warnung(en)</span>{% else %}<span class="zustand"><span class="punkt ok"></span>ok</span>{% endif %}</td>
+      <td>{{ p.verlauf_svg() }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% for p in d.plattformen %}
+  <details class="tag"><summary>{{ p.quelle }}: Tageszahlen als Tabelle</summary>
+    <table class="zahlen">
+      <tr><th>Tag</th><th>Läufe</th><th>geladen</th><th>neu</th><th>geändert</th><th>Fehler</th></tr>
+      {% for t in p.tage | reverse %}{% set w = p.werte.get(t) %}
+      <tr><td>{{ ("Mo","Di","Mi","Do","Fr","Sa","So")[t.weekday()] }} {{ t | zeitpunkt }}</td>
+        {% if w %}<td class="z">{{ w.laeufe }}</td><td class="z">{{ w.verarbeitet }}</td><td class="z">{{ w.neu }}</td><td class="z">{{ w.geaendert }}</td><td class="z">{{ w.fehler }}</td>
+        {% else %}<td colspan="5" class="leise">kein Lauf</td>{% endif %}</tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endfor %}
+</section>
+
+<section class="karte">
+  <h2>Betrieb (Messwerte für den Machbarkeitsbericht)</h2>
+  <p class="leise klein">Je Tag: Datenbank und Rohdaten aus der letzten Warnungsprüfung, Notebook-Rohdaten aus der letzten Übergabe, Dauer und Höchstlast der Läufe (Server: Host; Notebook: WSL-VM). Crawl = Wandzeit, in der mindestens ein Crawl lief (Plattformen laufen parallel). Leere Felder: an diesem Tag nicht gemessen.</p>
+  {% macro mb(n) %}{{ "{:,.0f}".format(n / 1e6).replace(",", ".") ~ " MB" if n is not none else "–" }}{% endmacro %}
+  {% macro dauer(s) %}{{ ("%d min" | format(s // 60)) if s >= 60 else ("%d s" | format(s)) if s else "–" }}{% endmacro %}
+  {% macro prozent(p) %}{{ ("%g %%" | format(p)) if p is not none else "–" }}{% endmacro %}
+  <div class="tabelle-rahmen"><table class="zahlen">
+    <tr><th>Tag</th><th>Datenbank</th><th>Rohdaten Server</th><th>Rohdaten Notebook</th><th>Crawl</th><th>CPU max Crawl</th><th>Übergabe</th><th>übertragen</th><th>Import</th><th>CPU max Import</th><th>RAM max Import</th><th>Server gestartet</th></tr>
+    {% for t in d.betrieb %}
+    <tr><td>{{ t.tag | zeitpunkt }}</td><td class="z">{{ mb(t.datenbank_bytes) }}</td><td class="z">{{ mb(t.roh_server_bytes) }}</td><td class="z">{{ mb(t.roh_notebook_bytes) }}</td>
+      <td class="z">{{ dauer(t.crawl_s) }}</td><td class="z">{{ prozent(t.crawl_cpu_max) }}</td><td class="z">{{ dauer(t.uebergabe_s) }}</td><td class="z">{{ mb(t.uebergabe_bytes) if t.uebergabe_bytes else "–" }}</td>
+      <td class="z">{{ dauer(t.import_s) }}</td><td class="z">{{ prozent(t.import_cpu_max) }}</td><td class="z">{{ ("%d MB" | format(t.import_ram_max_mb)) if t.import_ram_max_mb else "–" }}</td>
+      <td>{{ t.server_gestartet[11:16] ~ " UTC" if t.server_gestartet else "–" }}</td></tr>
+    {% else %}<tr><td colspan="12" class="leise">Noch keine Messwerte.</td></tr>{% endfor %}
+  </table></div>
+</section>
+
+<section class="karte">
+  <h2>Letzte Läufe</h2>
+  <div class="tabelle-rahmen"><table class="zahlen">
+    <tr><th>#</th><th>Art</th><th>Plattform</th><th>Modus</th><th>Start</th><th>Status</th><th>verarbeitet</th><th>neu</th><th>geändert</th><th>Fehler</th><th>Herkunft</th></tr>
+    {% for l in d.laeufe %}
+    <tr><td class="z">{{ l.id }}</td><td>{{ l.art }}</td><td>{{ l.quelle or "–" }}</td><td>{{ l.modus or "" }}</td><td>{{ l.gestartet_am | zeitpunkt }}</td><td>{{ lauf_status(l, d.jetzt) }}</td>
+      <td class="z">{{ l.verarbeitet }}</td><td class="z">{{ l.neu }}</td><td class="z">{{ l.geaendert }}</td><td class="z">{{ l.fehler }}</td><td>{{ l.herkunft or "Server" }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}

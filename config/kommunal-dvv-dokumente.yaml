@@ -1,0 +1,19 @@
+# kommunal-dvv-dokumente: Kommunen in Baden-Württemberg – Ausschreibungsdateien (Mastertemplates), Welle 15 (19.11.2026, crawler/kommunal_links.py): Dateilisten der Ausschreibungsseiten von Künzelsau, Rust, Haslach im Kinzigtal und Mosbach.
+# Fundort: Rechercheliste des Auftraggeber-Abgleichs (Klasse-A-Kommune ohne Treffer in der Datenbank). robots.txt (geprüft 19.11.2026): erlaubt, Crawl-delay 30 (eingehalten). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 30 s Abstand.
+kennung: kommunal-dvv-dokumente
+name: Kommunen in Baden-Württemberg – Ausschreibungsdateien (Mastertemplates)
+basis_url: https://www.kuenzelsau.de/rathaus+und+buergertheke/oeffentliche+ausschreibungen
+land: DE
+region: Baden-Württemberg
+zugangsart: html
+produktfamilie: dvv Mastertemplates
+rate_limit_sekunden: 30.0
+prioritaet: 3
+welle: 15
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-19
+befund_quelle: https://www.kuenzelsau.de/robots.txt
+freigabe: testphase

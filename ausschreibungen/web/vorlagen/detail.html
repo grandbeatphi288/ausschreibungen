@@ -1,0 +1,123 @@
+{% extends "basis.html" %}
+{% block titel %}{{ modell.titel }} – Ausschreibungen{% endblock %}
+{% block stil %}
+h1 { font-size: 21px; line-height: 1.3; margin: 0 0 6px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 14px; }
+ul.knapp { margin: 0; padding-left: 18px; }
+/* Anzeigefassung des PDF-Volltexts (importer/pdf_struktur.py) */
+.volltext { margin-top: 8px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.volltext h4 { font-size: 14px; margin: 14px 0 4px; }
+.volltext p { margin: 4px 0 8px; }
+.volltext .vt-wert { font-weight: 600; color: var(--akzent); }
+.volltext .vt-kx { display: inline-block; width: 1.3em; color: var(--leise); }
+.volltext .vt-kx.vt-an { color: var(--gut); font-weight: 700; }
+.volltext .vt-option { color: var(--leise); }
+.volltext .vt-option.vt-gewaehlt { color: var(--text); }
+.volltext .vt-luecke { display: inline-block; width: 1.5em; }
+.volltext .vt-tabelle { overflow-x: auto; margin: 8px 0; }
+.volltext .vt-tabelle table { font-size: 13px; }
+.volltext .vt-tabelle th { width: auto; background: var(--grund); color: var(--text); font-weight: 600; }
+.volltext .vt-tabelle tbody tr:nth-child(even) { background: var(--grund); }
+.volltext dl.vt-kv { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 2px 16px; margin: 8px 0; }
+.volltext dl.vt-kv dt { color: var(--leise); }
+.volltext dl.vt-kv dd { margin: 0; }
+.volltext hr { border: 0; border-top: 1px solid var(--linie); margin: 16px 0; }
+@media (max-width: 600px) { .volltext dl.vt-kv { grid-template-columns: 1fr; } .volltext dl.vt-kv dd { margin-bottom: 6px; } }
+{% endblock %}
+{% block inhalt %}
+<p class="klein"><a href="/" onclick="if (history.length > 1) { history.back(); return false; }">← zurück zur Liste</a></p>
+
+<section class="karte">
+  <h1>{{ modell.titel }}</h1>
+  <div class="leise">{{ modell.auftraggeber_name }}{% if modell.auftraggeber and modell.auftraggeber.ort %}, {{ modell.auftraggeber.ort }}{% endif %}</div>
+  <div style="margin-top:6px">{% for k, name in kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ name }}</a>{% endfor %}</div>
+  <div class="links">
+    <a href="{{ modell.quell_url }}" rel="noreferrer noopener" target="_blank">Originalseite ({{ modell.quelle }}) ↗</a>
+    {% if modell.vergabeunterlagen_url and modell.vergabeunterlagen_url.startswith(("https://", "http://")) %}<a href="{{ modell.vergabeunterlagen_url }}" rel="noreferrer noopener" target="_blank">Vergabeunterlagen ↗</a>{% endif %}
+    {% if rohdatei_da %}<a href="/bekanntmachung/{{ zeile.id }}/rohdatei">Rohdatei</a>{% else %}<span class="leise">Rohdatei nicht verknüpft</span>{% endif %}
+    {% for name in begleitdateien %}<a href="/bekanntmachung/{{ zeile.id }}/begleit/{{ name }}">Bekanntmachungs-PDF {{ loop.index }}</a>{% endfor %}
+    <a href="/api/bekanntmachung/{{ zeile.id }}">JSON</a>
+  </div>
+</section>
+
+{% if modell.leistungstext %}
+<section class="karte">
+  <h2>Leistung <span class="leise klein">({{ anzeige.TEXTQUELLEN.get(modell.leistungstext_quelle, modell.leistungstext_quelle) }})</span></h2>
+  <pre class="text">{{ modell.leistungstext }}</pre>
+</section>
+{% endif %}
+
+<section class="karte">
+  <h2>Angaben</h2>
+  <table>
+    {% for bez, w in felder %}<tr><th>{{ bez }}</th><td>{{ w }}</td></tr>{% endfor %}
+    {% if weitere %}{% for name, w in weitere %}<tr><th>{{ name }}</th><td>{{ w }}</td></tr>{% endfor %}{% endif %}
+    <tr><th>Quelle</th><td>{{ modell.quelle }} · {{ modell.quell_id }} · Version {{ modell.version }} · abgerufen {{ modell.abgerufen_am | zeitpunkt }}</td></tr>
+  </table>
+</section>
+
+{% if modell.lose %}
+<section class="karte">
+  <h2>Lose ({{ modell.lose | length }})</h2>
+  <table>
+    {% for los in modell.lose %}<tr><th>Los {{ los.los_nr }}</th><td>{{ los.titel or "" }}{% if los.beschreibung %}<div class="leise klein">{{ los.beschreibung }}</div>{% endif %}{% if los.cpv_codes %}<div class="klein">CPV {{ los.cpv_codes | join(", ") }}</div>{% endif %}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
+
+{% if modell.kurzbeschreibung or modell.langbeschreibung %}
+<section class="karte">
+  <details {% if not modell.leistungstext %}open{% endif %}><summary>Beschreibung der Quelle</summary>
+    {% if modell.kurzbeschreibung %}<pre class="text" style="margin-top:8px">{{ modell.kurzbeschreibung }}</pre>{% endif %}
+    {% if modell.langbeschreibung and modell.langbeschreibung != modell.kurzbeschreibung %}<pre class="text" style="margin-top:8px">{{ modell.langbeschreibung }}</pre>{% endif %}
+  </details>
+</section>
+{% endif %}
+
+{% if modell.volltext %}
+<section class="karte">
+  <details{% if modell.volltext_html %} open{% endif %}><summary>Volltext der Bekanntmachung <span class="leise klein">({{ anzeige.TEXTQUELLEN.get(modell.volltext_quelle, modell.volltext_quelle) }}, {{ "{:,}".format(modell.volltext | length).replace(",", ".") }} Zeichen, Originalsprache {{ modell.sprache }})</span></summary>
+    {% if modell.volltext_html %}
+    {# Entsteht in importer/pdf_struktur.py aus maskierten Textstücken; der Filter prüft die Elemente vor der Ausgabe #}
+    <div class="volltext">{{ modell.volltext_html | volltext_html }}</div>
+    <p class="leise klein">☒ angekreuzt · ☐ nicht angekreuzt · <span style="color:var(--akzent);font-weight:600">farbig</span>: eingetragener Wert</p>
+    <details class="klein"><summary>Als reinen Text anzeigen</summary><pre class="text" style="margin-top:8px">{{ modell.volltext }}</pre></details>
+    {% else %}
+    <pre class="text" style="margin-top:8px">{{ modell.volltext }}</pre>
+    {% endif %}
+  </details>
+</section>
+{% endif %}
+
+{% if versionen | length > 1 %}
+<section class="karte">
+  <h2>Versionen</h2>
+  <ul class="knapp">
+    {% for v in versionen %}<li>{% if v.id == zeile.id %}<strong>Version {{ v.version }}</strong>{% else %}<a href="/bekanntmachung/{{ v.id }}">Version {{ v.version }}</a>{% endif %} · {{ anzeige.BEKANNTMACHUNGSARTEN.get(v.bekanntmachungsart, v.bekanntmachungsart) }}{% if v.veroeffentlicht_am %} · {{ v.veroeffentlicht_am | zeitpunkt }}{% endif %}
+      {% if v.id in unterschiede %}<div class="klein">{% for bez, alt, neu in unterschiede[v.id] %}<div>{{ bez }}: {% if alt %}<span class="leise"><s>{{ alt }}</s></span> → {% endif %}{{ neu or "(leer)" }}</div>{% else %}<span class="leise">keine Änderung an den angezeigten Feldern</span>{% endfor %}</div>{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if dubletten %}
+<section class="karte">
+  <h2>Dieselbe Ausschreibung bei anderen Quellen</h2>
+  <ul class="knapp">
+    {% for d in dubletten %}<li><a href="/bekanntmachung/{{ d.id }}">{{ d.quelle }}</a> · {{ d.titel }}{% if d.veroeffentlicht_am %} · {{ d.veroeffentlicht_am | zeitpunkt }}{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if verfahren %}
+<section class="karte">
+  <h2>Dasselbe Vergabeverfahren</h2>
+  {% for stufe, liste in verfahren %}
+  <h3>{{ stufe }}</h3>
+  <ul class="knapp">
+    {% for d in liste %}<li><a href="/bekanntmachung/{{ d.id }}">{{ d.quelle }}</a> · {{ d.titel }}{% if d.veroeffentlicht_am %} · {{ d.veroeffentlicht_am | zeitpunkt }}{% endif %}</li>{% endfor %}
+  </ul>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

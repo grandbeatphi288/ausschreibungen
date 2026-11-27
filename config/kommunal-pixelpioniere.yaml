@@ -1,0 +1,19 @@
+# kommunal-pixelpioniere: Vergabeseiten auf dem CMS „Pixelpioniere Städte und Gemeinden“ (Thüringen), Welle 11 (17.11.2026,
+# crawler/kommunal_links.py): Stadt Kölleda (Liste „Vergaben“ mit Detailseiten, 32 Einträge). Roßleben-Wiehe und Artern
+# derselben Familie ohne Einzelseiten. robots.txt (geprüft 17.11.2026): ohne Verbot. Testphasen-Freigabe, 5 s Abstand.
+kennung: kommunal-pixelpioniere
+name: Kommunen auf Pixelpioniere-CMS (Linklisten)
+basis_url: https://www.koelleda.de/verwaltung/vergabe.html
+land: DE
+region: Thüringen
+zugangsart: html
+produktfamilie: Pixelpioniere Städte und Gemeinden
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 11
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.koelleda.de/robots.txt
+freigabe: testphase

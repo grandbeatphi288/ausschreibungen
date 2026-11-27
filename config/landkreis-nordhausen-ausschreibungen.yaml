@@ -1,0 +1,19 @@
+# landkreis-nordhausen-ausschreibungen: Landkreis Nordhausen – Ausschreibungen, Welle 15 (19.11.2026, crawler/kommunal_links.py): Nachrichtenliste mit Ausschreibungen und Informationen über erteilte Aufträge (Detailseiten).
+# Fundort: Rechercheliste des Auftraggeber-Abgleichs (Klasse-A-Kommune ohne Treffer in der Datenbank). robots.txt (geprüft 19.11.2026): erlaubt (gesperrt nur /contao/). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: landkreis-nordhausen-ausschreibungen
+name: Landkreis Nordhausen – Ausschreibungen
+basis_url: https://landkreis-nordhausen.de/ausschreibungen
+land: DE
+region: Thüringen
+zugangsart: html
+produktfamilie: Contao
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 15
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-19
+befund_quelle: https://landkreis-nordhausen.de/robots.txt
+freigabe: testphase

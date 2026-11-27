@@ -1,0 +1,19 @@
+# vergabe-rlp: cosinex-Instanz (Welle 3, 11.11.2026, crawler/instanzen.py). Erkundung 11.11.2026: Präfix /VMPCenter,
+# 35 CPV-Abteilungen, 601 Tabellenzeilen, Tabelle sortiert.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-rlp
+name: vergabe.rlp.de
+basis_url: https://vergabe.rlp.de/VMPCenter/company/announcements/categoryOverview.do
+land: DE
+region: Rheinland-Pfalz
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 3
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-11
+befund_quelle: https://vergabe.rlp.de/robots.txt
+freigabe: testphase

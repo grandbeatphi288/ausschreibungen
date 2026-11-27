@@ -1,0 +1,20 @@
+# kiel-beschaffung: Städtische Beschaffungen der Landeshauptstadt Kiel, Welle 12 (17.11.2026,
+# crawler/kommunal_links.py): eine Seite mit Ausschreibungen (VOB, UVgO) und vergebenen Aufträgen als PDF-Listen
+# (rund 200 Einträge). Erkundung: Klasse-A-Seite des Kommunal-Scans. robots.txt (geprüft 17.11.2026): ohne
+# Crawl-delay, Seite erlaubt. Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kiel-beschaffung
+name: Landeshauptstadt Kiel – Städtische Beschaffungen
+basis_url: https://www.kiel.de/de/wirtschaft_arbeit/staedtische_beschaffungen/index.php
+land: DE
+region: Schleswig-Holstein
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 12
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.kiel.de/robots.txt
+freigabe: testphase

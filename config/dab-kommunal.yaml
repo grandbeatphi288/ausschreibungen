@@ -1,0 +1,26 @@
+# dab-kommunal: Kommunal-Baustein des Deutschen Ausschreibungsblatts (wlp.php), Welle 21 (22.11.2026,
+# crawler/dab_kommunal.py). Das DAB zeigt ohne Konto nur Kopfdaten; Kommunen mit DAB-eVergabe betten auf ihrer
+# Ausschreibungsseite einen Baustein ein, dessen Zeilen über einen Freischalt-Link den vollen Text ohne Konto zeigen
+# (Fund der Kommunal-Scan-Sitzung, live nachgeprüft). Der Baustein wählt die Kommune über den Referer: der Adapter setzt
+# die tatsächlich einbettende Kommunalseite, eigener User-Agent (Entscheidung des Nutzers 22.11.2026 „Ja, Referer
+# erlaubt“, „Ja, DAB bauen“). Weser-Ems, Niederrhein, Schleswig-Holstein, Bernkastel-Wittlich, Stade, Hameln u. a.
+# (deshalb ohne Region). Jeder Lauf liest alle Stellen (~14 min), Freischaltung und Text nur für neue Vergabenummern.
+# Kommerzieller Aggregator: die AGB erlauben Kopien nur zum eigenen dienstlichen/beruflichen Gebrauch und verbieten das
+# Einstellen in Dritten zugängliche, durchsuchbare Datenbanken; das Impressum behält Text- und Data-Mining vor (§ 44b
+# UrhG). Texte mit Herkunftsmarken (Rohdatei unverändert, der Parser lässt sie im Volltext weg): nur Testphase,
+# 5 s Abstand, Daten nur im Heimnetz.
+kennung: dab-kommunal
+name: Deutsches Ausschreibungsblatt – Kommunal-Baustein (wlp.php)
+basis_url: https://www.deutsches-ausschreibungsblatt.de/wlp.php
+land: DE
+zugangsart: html
+produktfamilie: Deutsches Ausschreibungsblatt / DAB-eVergabe
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 21
+status: aktiv
+befund_nutzung: verbot
+befund_robots: erlaubt  # Disallow nur /typo3/, /dabl/, /bietercockpit-oeffnen u. a.; wlp.php, /VN/, /lookup/ frei (22.11.2026)
+befund_datum: 2026-11-22
+befund_quelle: https://www.deutsches-ausschreibungsblatt.de/agb
+freigabe: testphase

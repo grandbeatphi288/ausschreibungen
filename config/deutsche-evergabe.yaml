@@ -1,0 +1,21 @@
+# Deutsche eVergabe, Healy-Hudson-Familie (Welle 1, aktiv seit Phase 8, 9.11.2026). Nutzungsbedingungen verbieten
+# Informationsverzeichnisse (Befund 7.11.2026); Testphasen-Freigabe nach GOAL.md Abschnitt 1 (8.11.2026): Daten nur
+# intern, Mindestabstand 5 s. robots.txt 9.11.2026: portal.deutsche-evergabe.de 404 (keine), www.deutsche-evergabe.de „Allow: /“.
+kennung: deutsche-evergabe
+name: Deutsche eVergabe (portal.deutsche-evergabe.de)
+basis_url: https://portal.deutsche-evergabe.de/Dashboards/Dashboard_Off
+land: DE
+zugangsart: html
+produktfamilie: Healy Hudson (Deutsche eVergabe)
+rate_limit_sekunden: 5.0
+prioritaet: 1
+welle: 1
+status: aktiv
+befund_nutzung: verbot
+befund_robots: keine
+befund_datum: 2026-11-09
+befund_quelle: https://portal.deutsche-evergabe.de/Content/documents/Nutzungsbedingungen_nicht_registrierte_Benutzer.pdf
+freigabe: testphase
+# bieterzugang.deutsche-evergabe.de leitet auf die Deutsche eVergabe um (Welle 10, Stichproben alle schon hier; 60
+# Unterlagen-Links im Datenservice, Kommunal-Scan 26.11.2026); www.deutsche-evergabe.de ist die Startseite
+weitere_hosts: [bieterzugang.deutsche-evergabe.de, deutsche-evergabe.de]

@@ -1,0 +1,23 @@
+# kommunal-ionas: Vergabeseiten auf dem CMS IONAS (Verbandsgemeinden und Gemeinden in RLP), Welle 10 (16.11.2026,
+# crawler/kommunal_links.py): Gemeinde Haßloch (Dokumentliste, die Dokumente leiten auf das PDF der Bekanntmachung, dazu
+# PDFs nach § 20 Abs. 3 VOB/A) und Verbandsgemeinde Dahner Felsenland (PDF-Linkliste). Erkundung aus dem Generator-
+# Abgleich der 14 IONAS-Einheiten des Kommunal-Scans: Cochem, Oberes Glantal, Rhein-Mosel, Rodalben mit leeren Listen,
+# Kandel und Bobenheim-Roxheim als Fließtext bzw. Verweis auf eine Vergabestelle, Gau-Algesheim 404 – nicht angebunden.
+# robots.txt: kein Verbot der Vergabeseiten (geprüft 16.11.2026). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers (11.11.2026), 5 s Abstand.
+kennung: kommunal-ionas
+name: Kommunen auf CMS IONAS (Linklisten)
+basis_url: https://www.hassloch.de/gv_hassloch/Rathaus/Ausschreibungen%20und%20Vergaben/
+land: DE
+region: Rheinland-Pfalz
+zugangsart: html
+produktfamilie: CMS IONAS
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 10
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-16
+befund_quelle: https://www.hassloch.de/robots.txt
+freigabe: testphase

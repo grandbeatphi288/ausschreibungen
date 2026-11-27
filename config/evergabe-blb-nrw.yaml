@@ -1,0 +1,21 @@
+# evergabe-blb-nrw: cosinex-Instanz, Spiegel von evergabe-nrw (Welle 6, 13.11.2026). Erkundung: Präfix /Vergabe (Startseite leitet auf /Vergabe/company/welcome.do), 24 CPV-Abteilungen, 592 Tabellenzeilen, Tabelle unsortiert, keine robots.txt (HTTP 404).
+# Die 5 Fixture-Bekanntmachungen (13.11.) stehen mit derselben cosinex-ID schon bei evergabe-nrw (dort 644 IDs dieser Instanz, Präfix CXS7YY).
+# Schon bei der Spiegelgruppe Geladenes wird nur als Fundstelle vermerkt, Neues voll geladen (config.spiegelgruppe).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: evergabe-blb-nrw
+name: BLB NRW – Vergabemarktplatz (Bau- und Liegenschaftsbetrieb NRW)
+basis_url: https://evergabe.blb.nrw.de/Vergabe/company/announcements/categoryOverview.do
+land: DE
+region: Nordrhein-Westfalen
+zugangsart: html
+produktfamilie: cosinex Vergabemarktplatz (DTVP)
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 6
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-13
+befund_quelle: https://evergabe.blb.nrw.de/robots.txt
+freigabe: testphase
+spiegel_von: evergabe-nrw

@@ -1,0 +1,19 @@
+# landkreis-aurich-ausschreibungen: Landkreis Aurich – Ausschreibungen, Welle 14 (17.11.2026, crawler/kommunal_links.py): Ausschreibungen der Ämter als Beiträge mit Detailseite (Verweis auf vergabe.niedersachsen.de).
+# Fundort: Vergabeseite des Kommunal-Scans ohne CMS-Familie. robots.txt (geprüft 17.11.2026): erlaubt (gesperrt nur Suche und /wp-admin/). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: landkreis-aurich-ausschreibungen
+name: Landkreis Aurich – Ausschreibungen
+basis_url: https://www.landkreis-aurich.de/ausschreibungen/
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: WordPress
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.landkreis-aurich.de/robots.txt
+freigabe: testphase

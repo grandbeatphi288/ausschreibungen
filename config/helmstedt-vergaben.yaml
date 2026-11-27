@@ -1,0 +1,19 @@
+# helmstedt-vergaben: Stadt Helmstedt – Veröffentlichung von Auftragsvergaben, Welle 14 (17.11.2026, crawler/kommunal_links.py): Bekanntmachungen über Auftragsvergaben als PDF-Liste (Titel aus dem Dateinamen).
+# Fundort: Vergabeseite des Kommunal-Scans ohne CMS-Familie. robots.txt (geprüft 17.11.2026): keine robots.txt (HTTP 404). Nutzungsbedingungen nicht einzeln geprüft:
+# Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: helmstedt-vergaben
+name: Stadt Helmstedt – Veröffentlichung von Auftragsvergaben
+basis_url: https://www.stadt-helmstedt.de/rathaus/ausschreibungen-bekanntmachungen/veroeffentl-von-auftragsvergaben.html
+land: DE
+region: Niedersachsen
+zugangsart: html
+produktfamilie: TYPO3
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 14
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-17
+befund_quelle: https://www.stadt-helmstedt.de/robots.txt
+freigabe: testphase

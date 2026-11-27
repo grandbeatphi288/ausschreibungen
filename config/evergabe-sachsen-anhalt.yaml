@@ -1,0 +1,24 @@
+# evergabe-sachsen-anhalt: Recherche aktueller Vergaben des Landesportals (BUS-Recherche, Klassen tsaid_*), Erkundung
+# 14.11.2026: 650 aktuelle Vergaben, 20 je Seite; Einzelansicht mit Eckdaten und Link auf die Vergabeplattform des
+# Verfahrens (meist evergabe.de, dort ohne Konto nicht abrufbar). Keine robots.txt (HTTP 404).
+# Seit 24.11.2026 zweiter Abschnitt: vergebene Aufträge aus den Sammel-PDFs (§ 20 VOB/A, § 30 UVgO) der Seite
+# /auftragserteilungen-binnenmarktrelevanz, je Tabellenzeile eine Vergabebekanntmachung (crawler/sachsen_anhalt_zuschlag.py).
+# Seit 25.11.2026 dritter Abschnitt: Ankündigungen beabsichtigter Vergaben (ex ante, Binnenmarktrelevanz) aus der Dateiliste
+# derselben Seite, je Datei eine Vorinformation (crawler/sachsen_anhalt_ankuendigung.py).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: evergabe-sachsen-anhalt
+name: eVergabe-Portal Sachsen-Anhalt – Recherche aktueller Vergaben
+basis_url: https://evergabe.sachsen-anhalt.de/recherche-aktueller-vergaben
+land: DE
+region: Sachsen-Anhalt
+zugangsart: html
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 8
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-14
+befund_quelle: https://evergabe.sachsen-anhalt.de/robots.txt
+freigabe: testphase

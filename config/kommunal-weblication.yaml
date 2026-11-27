@@ -1,0 +1,26 @@
+# kommunal-weblication: Vergabeseiten von 8 Kommunen auf dem CMS Weblication in Niedersachsen, Baden-Württemberg und
+# Rheinland-Pfalz: Landkreis Emsland und Stadt Peine (Liste mit Detailseite je Vergabe), Gemeinde Kronau (beschriftete
+# Einträge mit Datenseite und PDF), Stadt Mühlacker, Stadt Pfullendorf, Verbandsgemeinde Alzey-Land und Landkreis
+# Mainz-Bingen (PDF-Listen ohne Datum). Erkundung 15.11.2026 aus dem Generator-Abgleich aller 84 Weblication-Einheiten
+# des Kommunal-Scans (docs/kommunal-scan-2026-11.md); Weblication hat kein Vergabemodul, die übrigen Einheiten haben
+# Freitext, Akkordeons, Tabellen oder nur Verweise auf Vergabeportale (crawler/kommunal_weblication.py). Ein Adapter
+# für alle Auftritte; Mindestabstand und robots.txt gelten je Host.
+# robots.txt (geprüft 15.11.2026): Peine, Kronau, Pfullendorf, Alzey-Land, Mainz-Bingen erlauben die Vergabeseiten und
+# Dokumente (gesperrt nur Suche, /cloud und interne Bereiche), kein Crawl-delay; Emsland und Mühlacker ohne robots.txt
+# (404). Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen).
+kennung: kommunal-weblication
+name: Kommunen auf Weblication (Vergabeseiten und PDF-Listen)
+basis_url: https://www.peine.de/de/wirtschaft/wirtschaftsstandort/ausschreibungen/bekanntmachungen/
+land: DE
+region: Niedersachsen, Baden-Württemberg, Rheinland-Pfalz
+zugangsart: html
+produktfamilie: Weblication (Scholl Communications)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-15
+befund_quelle: https://www.peine.de/robots.txt
+freigabe: testphase

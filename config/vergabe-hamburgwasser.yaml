@@ -1,0 +1,18 @@
+# vergabe-hamburgwasser: AI-NetServer-Instanz, Erkundung 12.11.2026: 12 Ausschreibungen, 35 vergebene Aufträge, 4 Vorinformationen, keine robots.txt (RecursionError vom 11.11. = robots.txt-Weiterleitungsschleife, behoben).
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-hamburgwasser
+name: HAMBURG WASSER – Vergabeplattform
+basis_url: https://vergabe.hamburgwasser.de/NetServer/
+land: DE
+region: Hamburg
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 4
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: keine
+befund_datum: 2026-11-12
+befund_quelle: https://vergabe.hamburgwasser.de/robots.txt
+freigabe: testphase

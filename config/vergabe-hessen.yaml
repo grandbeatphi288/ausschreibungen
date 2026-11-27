@@ -1,0 +1,21 @@
+# vergabe-hessen: Vergabeplattform Land Hessen (AI NetServer), Erkundung 14.11.2026: Listen als Karten
+# (div[role=listitem] mit data-oid, 50 je Seite, ohne Datum), Detailseiten in div#PubDetTab; über 50 Ausschreibungen,
+# über 50 vergebene Aufträge, 4 Vorinformationen. Nationale Ex-post-Seiten von Hessen Mobil nennen keinen Auftraggeber
+# (Stichprobe 2 von 8) → Quellenfehler. robots.txt sperrt alles (Disallow: /, auch die Suche): nur Testphase.
+# Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+kennung: vergabe-hessen
+name: Vergabeplattform Land Hessen
+basis_url: https://vergabe.hessen.de/NetServer/
+land: DE
+region: Hessen
+zugangsart: html
+produktfamilie: AI Vergabemanager / NetServer
+rate_limit_sekunden: 5.0
+prioritaet: 2
+welle: 9
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: verbot
+befund_datum: 2026-11-14
+befund_quelle: https://vergabe.hessen.de/robots.txt
+freigabe: testphase
