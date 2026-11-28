@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -32,7 +33,7 @@ from sqlalchemy.orm import Session, load_only
 
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.instanzen import COSINEX as COSINEX_INSTANZEN
-from ausschreibungen.model.tabellen import BekanntmachungZeile
+from ausschreibungen.model.tabellen import BekanntmachungZeile, eu_status_setzen
 
 DATENSERVICE = "doe"
 DTVP_KENNUNG = re.compile(r"Satellite/(?:public/company/project|notice)/(CX[A-Z0-9]{6,})")  # /Satellite/, /VMPSatellite/
@@ -131,10 +132,22 @@ def begleitdatei_anwenden(sitzung: Session, quelle: str, quell_id: str, text: st
     leistung = leistung_aus_text(text)
     for zeile in zeilen:
         zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = text, "pdf", html
+        eu_status_setzen(zeile)
         if leistung:
             zeile.leistungstext, zeile.leistungstext_quelle = leistung, "pdf"
         _neu_kategorisieren(zeile)
+        _felder_fuellen(sitzung, zeile)
     return len(zeilen)
+
+
+def _felder_fuellen(sitzung: Session, zeile: BekanntmachungZeile) -> None:
+    """Leere Felder aus dem neuen Volltext (``felder.py``); mit neuer Referenznummer oder PLZ wird neu gruppiert."""
+    from ausschreibungen.importer import felder, verbund
+    from ausschreibungen.importer.gruppen import Angaben
+
+    neu = felder.zeile_ergaenzen(zeile)
+    if "referenznummer" in neu or "auftraggeber" in neu:
+        verbund.zuordnen(sitzung, zeile, Angaben.aus(zeile), datetime.now(timezone.utc))
 
 
 def _neu_kategorisieren(zeile: BekanntmachungZeile) -> None:
@@ -161,12 +174,14 @@ def _merken(texte: dict[str, tuple[int, Texte]], schluessel: str, version: int, 
         texte[schluessel] = (version, text)
 
 
-def _uebernehmen(zeile: BekanntmachungZeile, texte: Texte) -> None:
+def _uebernehmen(sitzung: Session, zeile: BekanntmachungZeile, texte: Texte) -> None:
     """Volltext (und, wenn die Zeile keinen hat, Leistungstext) der Datenservice-Bekanntmachung übernehmen."""
     zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = texte[0], "eforms", texte[3]
+    eu_status_setzen(zeile)
     if texte[1] and not zeile.leistungstext:
         zeile.leistungstext, zeile.leistungstext_quelle = texte[1], texte[2]
     _neu_kategorisieren(zeile)
+    _felder_fuellen(sitzung, zeile)
 
 
 def _offen(sitzung: Session, ziel: str) -> list[BekanntmachungZeile]:
@@ -237,7 +252,7 @@ def vom_datenservice(sitzung: Session, kennung: str | None = None) -> dict[str, 
         for zeile in offen:
             treffer = texte.get(schluessel(zeile))
             if treffer:
-                _uebernehmen(zeile, treffer[1])
+                _uebernehmen(sitzung, zeile, treffer[1])
                 gefuellt += 1
             else:
                 rest.append(zeile)
@@ -280,5 +295,5 @@ def _ueber_gruppe(sitzung: Session, offen: list[BekanntmachungZeile]) -> int:
         ).where(BekanntmachungZeile.id.in_(zeilen_ids[start : start + 500]))
         texte |= {zeilen_id: (text, lt, ltq, html) for zeilen_id, text, lt, ltq, html in sitzung.execute(abfrage)}
     for zeile, zeilen_id in zuordnung.items():
-        _uebernehmen(zeile, texte[zeilen_id])
+        _uebernehmen(sitzung, zeile, texte[zeilen_id])
     return len(zuordnung)

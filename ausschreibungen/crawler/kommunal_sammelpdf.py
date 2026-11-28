@@ -14,16 +14,17 @@ Die Familien der Linklisten nehmen davon nur die Datei als einen Eintrag. Dieser
 * je Zeile ein vergebener Auftrag: Titel aus Maßnahme, Gegenstand und „Art und Umfang“ (Nord-Elm: Bauvorhaben – Gewerk),
   Auftraggeber aus der Spalte (ohne Anschrift) bzw. die Stelle, Verfahren, Ort, beauftragtes Unternehmen (im Volltext).
 
-Datum je Zeile: die Datumsspalte („Auftragsdatum“, „online seit“, „eingestellt ab“), ein Datum am Ende einer Zelle (Nord-Elm
-„öffentliche Ausschreibung / 01.04.26“) oder ein Monat („März 2026“ → der Monatserste). Fehlt es, gilt der Stand der Datei
-(Linktext, Adresse, Text „Stand: …“, zuletzt das Änderungsdatum des PDFs). Zeilen ohne eigenes Datum zählen nur, wenn ihr
-Jahr ab ``JAHR_AB`` liegt (Vergabenummer „01-2026“, Jahr der Liste im Linktext „Auftragsvergaben 2026“) oder die Stelle
-alle Zeilen dem Stand zuordnet (``Stelle.stand_fuer_alle``, Hermeskeil VOB/A); ältere Zeilen ohne Datum blieben sonst mit
-falschem Datum stehen. Nicht angebunden: Großenkneten (19 Zeilen ohne Datum über mehrere Jahre), Butjadingen (Stelle schon in
+Veröffentlichungsdatum nur, wenn die Spalte selbst eine Veröffentlichung nennt („online seit“, „eingestellt ab“: Ruwer, Mayen,
+Hermeskeil UVgO; Korrektur 28.11.2026). Auftrags- und Zuschlagsdatum (Diepholz „Auftragsdatum“, Nord-Elm „Auftrag vom“ hinter
+dem Schrägstrich, Speicher „Zuschlagserteilung“ als Monat) und der Stand der Datei sind keins: Das Feld bleibt leer, auch der
+Ordnertag (Abruf) füllt es nicht; das Auftragsdatum steht im Volltext. Das Datum der Zeile gleich welcher Art dient nur zur
+Auswahl: Zeilen ohne eigenes Datum zählen nur, wenn ihr Jahr ab ``JAHR_AB`` liegt (Vergabenummer „01-2026“, Jahr der Liste im
+Linktext „Auftragsvergaben 2026“) oder die Stelle alle Zeilen dem Stand zuordnet (``Stelle.stand_fuer_alle``, Hermeskeil
+VOB/A). Nicht angebunden: Großenkneten (19 Zeilen ohne Datum über mehrere Jahre), Butjadingen (Stelle schon in
 ``kommunal-verwaltungsportal``), Droyßiger-Zeitzer Forst und Weser-Aue (kein Tabellenraster), Zetel (Text ohne Datum).
 
-Quell-ID ``<host><Pfad der Vergabeseite>#<Prüfsumme>``; die Prüfsumme geht über Maßnahme, Gegenstand und Unternehmen (nur
-Buchstaben und Ziffern), so behält dieselbe Zeile in einer neuen „Stand“-Datei ihre Quell-ID. Rohdatei: ZIP mit
+Quell-ID ``<host><Pfad der Vergabeseite>#<Prüfsumme>``; die Prüfsumme geht über Auftraggeber, Maßnahme, Gegenstand, Umfang,
+Ort, Unternehmen, Nummer und Datumsspalte (nur Buchstaben und Ziffern), so behält dieselbe Zeile in einer neuen „Stand“-Datei ihre Quell-ID. Rohdatei: ZIP mit
 ``seite.url``, ``datei.url``, ``linktext.txt``, ``eintrag.txt`` (Quell-ID) und ``liste.pdf`` (unverändert).
 """
 
@@ -72,6 +73,7 @@ MONAT_JAHR = re.compile(r"\b(" + "|".join(MONATE) + r")\s+(20\d\d)\b", re.I)
 STAND = re.compile(r"Stand[:\s]*(\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})|\d{1,2}\.\s*(?:" + "|".join(MONATE) + r")\s+20\d\d)", re.I)
 JAHR_NUMMER = re.compile(r"(?:^|[-/ ])(20\d\d)(?:$|[-/ ])|^(?:\d{1,3})[-/](20\d\d)$")
 VERFAHRENSWORT = re.compile(r"freih|beschr|öffentl|offen|verhandl|direkt|nicht\s*offen", re.I)
+VEROEFFENTLICHT_KOPF = re.compile(r"online\s+seit|eingestellt\s+ab|ver[öo]ffentlicht", re.I)
 AG_ENDE = re.compile(r",|\s+-\s+|\s\d{5}\b|\s+\S*(?:straße|strasse|str\.|gasse|platz|weg|ring|markt|allee)\s*\d", re.I)
 
 
@@ -125,11 +127,17 @@ NACH_HOST = {s.host: s for s in STELLEN}
 class Zeile:
     werte: dict[str, str] = field(default_factory=dict)  # Feld → Zelltext
     koepfe: dict[str, str] = field(default_factory=dict)  # Feld → Spaltenkopf
-    datum: date | None = None  # eigenes Datum der Zeile
+    datum: date | None = None  # eigenes Datum der Zeile, gleich welcher Art (nur für Jahr und Auswahl)
     jahr: int | None = None  # Jahr ohne Datum (Vergabenummer, Monat)
 
     def wert(self, feld: str) -> str:
         return self.werte.get(feld, "")
+
+    @property
+    def veroeffentlicht(self) -> date | None:
+        """Nur ein Datum, das die Liste selbst als Veröffentlichung nennt („online seit“, „eingestellt ab“). Auftrags- und
+        Zuschlagsdatum (Diepholz, Nord-Elm, Speicher) und der Stand der Datei sind keins (Korrektur 28.11.2026)."""
+        return self.datum if VEROEFFENTLICHT_KOPF.search(self.koepfe.get("datum", "")) else None
 
     @property
     def schluessel(self) -> str:
@@ -286,7 +294,7 @@ def ordnung_der_datei(pdf: bytes, linktext: str, url: str) -> str | None:
 class Eintrag:
     quell_id: str
     zeile: Zeile
-    datum: date | None  # Veröffentlichung: Datum der Zeile, sonst Stand
+    datum: date | None  # Veröffentlichung laut Quelle, sonst leer
 
 
 _ZWISCHENSPEICHER: dict[str, list[Eintrag]] = {}
@@ -307,7 +315,7 @@ def eintraege_der_datei(pdf: bytes, stelle: Stelle, url: str, linktext: str) -> 
             if jahr is None or jahr < JAHR_AB:
                 continue  # Zeile ohne Datum und ohne Jahr ab 2026: nicht datierbar
         qid = f"{stelle.host}{stelle.pfad}#{z.schluessel}"
-        ergebnis.setdefault(qid, Eintrag(qid, z, z.datum or stand))
+        ergebnis.setdefault(qid, Eintrag(qid, z, z.veroeffentlicht))
     if len(_ZWISCHENSPEICHER) >= 8:
         _ZWISCHENSPEICHER.pop(next(iter(_ZWISCHENSPEICHER)))
     _ZWISCHENSPEICHER[schluessel] = list(ergebnis.values())
@@ -377,6 +385,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         ordnung = "UVgO"
     verfahren = next((wert for muster, wert in _VERFAHREN if re.search(muster, verfahren_text, re.I)), None)
     teile = [f"{z.koepfe.get(f, f)}: {z.wert(f)}" for f in z.werte if f not in ("unternehmen",)]
+    if z.datum and "datum" not in z.werte:  # Nord-Elm: Datum stand hinter dem Verfahren
+        teile.append(f"Auftrag vom: {z.datum:%d.%m.%Y}")
     if z.wert("unternehmen"):
         teile.append(f"Beauftragtes Unternehmen: {z.wert('unternehmen')}")
     ort = z.wert("ort")
@@ -395,7 +405,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         vergabeordnung=ordnung,
         auftragsart="bauleistung" if ordnung == "VOB/A" else h.auftragsart(titel),
         ausfuehrungsorte=[ort] if ort else [],
-        veroeffentlicht_am=kd._berlin(eintrag.datum) or veroeffentlicht_am,
+        veroeffentlicht_am=kd._berlin(eintrag.datum),  # nie der Ordnertag: er ist hier der Abruftag
         volltext=f"{linktext}\n" + "\n".join(teile),
         volltext_quelle="pdf",
         bundesland=stelle.land,

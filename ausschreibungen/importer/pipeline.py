@@ -75,7 +75,7 @@ from ausschreibungen.crawler.ablage import datenverzeichnis
 from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import ex_post_beleg
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import quellen, verbund, volltext
+from ausschreibungen.importer import felder, quellen, verbund, volltext
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
 from ausschreibungen.model import db
@@ -330,6 +330,8 @@ def datei_verarbeiten(
     # Ex-post-Meldungen („Vergebener Auftrag gemäß § 20 (3) VOB/A“, „Information über vergebene Aufträge“)
     if (kennung == "doe" and modell.bekanntmachungsart == "auftragsbekanntmachung" and EX_POST_TITEL.match(modell.titel)):
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"bekanntmachungsart": "vergabebekanntmachung"})
+    # Referenznummer, CPV und Auftraggeber-Ort aus dem Volltext, wo die Quelle sie leer lässt (28.11.2026)
+    modell = felder.ergaenzen(modell)
     # Einzelauftraggeber ohne Ortsangabe (Charité, DFG, SWM …): Bundesland aus der Region der Plattform-Konfiguration
     if modell.bundesland is None and modell.land == "DE":
         region = region_bundesland(kennung)

@@ -2,11 +2,17 @@
 {% block titel %}{% if anfrage.q %}{{ anfrage.q }} – {% endif %}Ausschreibungen{% endblock %}
 {% block stil %}
 form.suche { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
-form.suche label { display: flex; flex-direction: column; font-size: 13px; color: var(--leise); gap: 2px; }
+form.suche label { min-width: 0; display: flex; flex-direction: column; font-size: 13px; color: var(--leise); gap: 2px; }
+form.suche select, form.suche input:not([type=checkbox]) { width: 100%; min-width: 0; }
 form.suche .breit { grid-column: 1 / -1; display: flex; gap: 8px; }
 form.suche .breit input { flex: 1; font-size: 16px; padding: 8px 10px; }
 form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
-@media (max-width: 760px) { form.suche { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { form.suche { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) {
+  form.suche { grid-template-columns: minmax(0, 1fr); }
+  .kopf { flex-wrap: wrap; gap: 2px 12px; }
+}
+.treffer { overflow-wrap: anywhere; }
 .kopf { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 10px; }
 .treffer h2 { font-size: 16px; margin: 0 0 4px; line-height: 1.35; }
 .treffer h2 a { text-decoration: none; }
@@ -63,7 +69,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
       {% for k in auswahl.quellen %}<option value="{{ k }}" {% if anfrage.quelle == k %}selected{% endif %}>{{ k }}</option>{% endfor %}
     </select></label>
   <label>EU-Ausschreibungen
-    <select name="eu" title="EU-weit: Kennzeichen der Quelle, TED-Nummer oder EU-Vergabeordnung (VgV, VOB/A-EU, SektVO, KonzVgV, VSVgV); Ausschreibungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar">
+    <select name="eu" title="EU-weit laut Quelle, TED-Nummer, Vergabeordnung, Verfahrensart oder Text; Ausschreibungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar">
       <option value="">alle</option>
       <option value="ohne" {% if anfrage.eu == "ohne" %}selected{% endif %}>ausblenden</option>
       <option value="nur" {% if anfrage.eu == "nur" %}selected{% endif %}>nur EU</option>

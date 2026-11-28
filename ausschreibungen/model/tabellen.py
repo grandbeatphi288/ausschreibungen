@@ -42,6 +42,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from ausschreibungen.geo import bundesland_aus_plz, verorten
+from ausschreibungen.model.eu_status import ableiten
 from ausschreibungen.model.schema import Bekanntmachung
 
 JsonSpalte = JSON().with_variant(postgresql.JSONB(), "postgresql")
@@ -123,6 +124,9 @@ class BekanntmachungZeile(Basis):
     # Zielfelder (Auszug als Spalten; Rest in felder)
     eu: Mapped[bool | None] = mapped_column(Boolean)
     ted_nummer: Mapped[str | None] = mapped_column(String(32))
+    # EU-weit ja/nein, abgeleitet (Revision 0012, model/eu_status.py); ``eu`` bleibt die Angabe der Quelle
+    eu_status: Mapped[bool | None] = mapped_column(Boolean)
+    eu_status_herkunft: Mapped[str | None] = mapped_column(String(16))
     original_nr: Mapped[str | None] = mapped_column(String(255))
     referenznummer: Mapped[str | None] = mapped_column(String(255))
     eforms_notice_type: Mapped[str | None] = mapped_column(String(32))
@@ -253,6 +257,38 @@ class FundstelleZeile(Basis):
     zuletzt_am: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+def eu_status_setzen(zeile: BekanntmachungZeile) -> bool:
+    """Leitet ``eu_status`` und seine Herkunft neu ab (auch nach nachgetragenem Volltext); True bei Änderung."""
+    neu = ableiten(zeile.eu, zeile.ted_nummer, zeile.vergabeordnung, zeile.verfahrensart,
+                   (zeile.titel, zeile.kurzbeschreibung, zeile.langbeschreibung, zeile.volltext))
+    if neu == (zeile.eu_status, zeile.eu_status_herkunft):
+        return False
+    zeile.eu_status, zeile.eu_status_herkunft = neu
+    return True
+
+
+def eu_status_bestand(sitzung, alle: bool = False, stapel: int = 500, melden=lambda _: None) -> tuple[int, int]:
+    """EU-Status im Bestand ableiten, ohne ``alle`` nur für Zeilen ohne Status; liefert (geprüft, geändert)."""
+    from sqlalchemy import select
+
+    B = BekanntmachungZeile
+    spalten = (B.id, B.eu, B.ted_nummer, B.vergabeordnung, B.verfahrensart, B.titel, B.kurzbeschreibung, B.langbeschreibung, B.volltext,
+               B.eu_status, B.eu_status_herkunft)
+    abfrage = select(B.id).order_by(B.id)
+    ids = list(sitzung.scalars(abfrage if alle else abfrage.where(B.eu_status.is_(None))))
+    geaendert = 0
+    for start in range(0, len(ids), stapel):
+        for z in sitzung.execute(select(*spalten).where(B.id.in_(ids[start : start + stapel]))).all():
+            neu = ableiten(z.eu, z.ted_nummer, z.vergabeordnung, z.verfahrensart, (z.titel, z.kurzbeschreibung, z.langbeschreibung, z.volltext))
+            if neu != (z.eu_status, z.eu_status_herkunft):
+                sitzung.execute(B.__table__.update().where(B.__table__.c.id == z.id).values(eu_status=neu[0], eu_status_herkunft=neu[1]))
+                geaendert += 1
+        sitzung.commit()
+        if start // stapel % 20 == 19:
+            melden(f"  … {min(start + stapel, len(ids))} von {len(ids)}, {geaendert} geändert")
+    return len(ids), geaendert
+
+
 def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> BekanntmachungZeile:
     """Überträgt ein validiertes Modell in eine Tabellenzeile."""
     lage = verorten(
@@ -262,7 +298,7 @@ def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> Bekannt
         modell.bundesland,
         modell.land,
     ) or (None, None, None)
-    return BekanntmachungZeile(
+    zeile = BekanntmachungZeile(
         breite=lage[0],
         laenge=lage[1],
         ort_herkunft=lage[2],
@@ -318,6 +354,8 @@ def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> Bekannt
         felder=modell.model_dump(mode="json", exclude=VOLLTEXT_FELDER),
         importiert_am=importiert_am,
     )
+    eu_status_setzen(zeile)
+    return zeile
 
 
 def _plz_ort(modell: Bekanntmachung) -> tuple[str | None, str | None]:

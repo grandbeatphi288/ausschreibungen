@@ -36,12 +36,13 @@ from __future__ import annotations
 import calendar
 import hashlib
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from lxml import etree
 
+from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
 from ausschreibungen.model.schema import Adresse, Bekanntmachung, Kontakt, Los, VerfahrensartEforms
 
 NS = {
@@ -64,7 +65,6 @@ VERGABEORDNUNG = {
     # Kurzformen aus RegulatoryDomain der Unterschwellen-Übernahmen (de-vob, de-uvgo, de-vol)
     "vob": "VOB/A", "vol": "VOL/A",
 }
-EU_VERGABEORDNUNGEN = {"VgV", "VOB/A-EU", "SektVO", "KonzVgV", "VSVgV"}
 VERFAHREN_TEXT = {
     "open": "Offenes Verfahren",
     "restricted": "Nichtoffenes Verfahren",
@@ -265,6 +265,24 @@ def zeitpunkt(datum: str | None, zeit: str | None = None) -> datetime | None:
         if lokal.utcoffset() != zp.utcoffset():
             return lokal
     return zp
+
+
+# e-VA-Bieterportale (CoinDMS): *.e-va.eu und die Charité unter eigener Adresse
+EVA_ADRESSE = re.compile(r"^https?://(?:[a-z0-9-]+\.)*(?:e-va\.eu|vergabeplattform\.charite\.de)(?:[/:?]|$)", re.IGNORECASE)
+
+
+def eva_doppelt_umgerechnet(wurzel: etree._Element) -> bool:
+    """Unterschwellige Meldungen der e-VA-Portale (``eforms-sdk-0.1``, numerische DÖE-ID): Der Export hält die Ortszeit für
+    UTC und rechnet sie noch einmal in deutsche Zeit um. Befund 28.11.2026: alle 12 gleich datierten Paare mit DFG und
+    Charité eine Stunde zu spät, alle Meldungen derselben Portale im Format ``eforms-de`` minutengenau gleich."""
+    if not (_t(wurzel, "cbc:CustomizationID") or "").startswith("eforms-sdk-0.1"):
+        return False
+    return any(EVA_ADRESSE.match((u or "").strip()) for u in wurzel.xpath("//cac:CallForTendersDocumentReference//cbc:URI/text()", namespaces=NS))
+
+
+def eva_ortszeit(zp: datetime | None) -> datetime | None:
+    """Nimmt die doppelte Umrechnung zurück: 13:00+01:00 → 12:00 deutscher Zeit, im Sommer 12:00+02:00 → 10:00."""
+    return zp.astimezone(timezone.utc).replace(tzinfo=BERLIN) if zp else None
 
 
 def datum(wert: str | None) -> date | None:
@@ -518,6 +536,7 @@ def bekanntmachung_aus_eforms(
     teilnahmefristen: list[datetime] = []
     eroeffnungen: list[datetime] = []
     unterlagen_urls: list[str] = []
+    eva_versatz = eva_doppelt_umgerechnet(wurzel)
     bindefrist_tage: list[tuple[str, int]] = []
     nebenangebote: bool | None = None
     elektronisch: bool | None = None
@@ -555,6 +574,8 @@ def bekanntmachung_aus_eforms(
             _t(tp_el, "cac:TenderSubmissionDeadlinePeriod/cbc:EndDate"),
             _t(tp_el, "cac:TenderSubmissionDeadlinePeriod/cbc:EndTime"),
         )
+        if eva_versatz:
+            frist = eva_ortszeit(frist)
         if frist:
             fristen.append(frist)
         teilnahmefrist_los = zeitpunkt(  # BT-1311

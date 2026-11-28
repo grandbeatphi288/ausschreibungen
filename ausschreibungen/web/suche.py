@@ -20,8 +20,8 @@ dem Ortsverzeichnis (``ausschreibungen.geo``). Gefiltert wird über ``breite``/`
 rechnet Haversine. Bekanntmachungen ohne auflösbaren Ort fehlen in der Umkreissuche.
 
 EU-Filter (28.11.2026): ``eu`` = ``ohne`` blendet EU-weite Ausschreibungen aus, ``nur`` zeigt nur sie.
-Als EU gilt eine Zeile mit ``eu = true`` oder, wenn ``eu`` leer ist, mit TED-Nummer oder EU-Vergabeordnung
-(VgV, VOB/A-EU, SektVO, KonzVgV, VSVgV). Maßgeblich ist die Gruppe: ist eine Bekanntmachung der Gruppe
+Als EU gilt eine Zeile mit ``eu_status = true`` (aus Quelle, TED-Nummer, Vergabeordnung, Verfahrensart oder Text
+abgeleitet, ``model/eu_status.py``). Maßgeblich ist die Gruppe: ist eine Bekanntmachung der Gruppe
 EU, gilt das für alle (sonst käme beim Ausblenden die Plattform-Dublette einer EU-Ausschreibung durch).
 Bekanntmachungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar.
 """
@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session, aliased
 
 from ausschreibungen import geo
 from ausschreibungen.categories.katalog import Katalog
-from ausschreibungen.model.eforms import EU_VERGABEORDNUNGEN
+from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
 from ausschreibungen.model.tabellen import BekanntmachungZeile as B
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -209,8 +209,10 @@ def _frist():
 
 
 def eu_zeile(t=B):
-    """Die Zeile selbst ist EU-weit: ``eu`` gesetzt, sonst aus TED-Nummer oder Vergabeordnung abgeleitet."""
-    return or_(t.eu.is_(True), and_(t.eu.is_(None), or_(t.ted_nummer.is_not(None), t.vergabeordnung.in_(EU_ORDNUNGEN))))
+    """Die Zeile selbst ist EU-weit: ``eu_status`` (model/eu_status.py), ``eu``, TED-Nummer oder Vergabeordnung.
+    Nie NULL (``coalesce``): sonst fielen Zeilen ohne Vergabeordnung auch bei ``not_`` heraus."""
+    ordnung = func.coalesce(t.vergabeordnung, "").in_(EU_ORDNUNGEN)
+    return or_(t.eu_status.is_(True), t.eu.is_(True), and_(t.eu.is_(None), or_(t.ted_nummer.is_not(None), ordnung)))
 
 
 def _eu_bedingung():

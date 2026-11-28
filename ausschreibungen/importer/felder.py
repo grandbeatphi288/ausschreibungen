@@ -1,0 +1,255 @@
+"""Leere Felder aus dem Volltext füllen: Referenznummer, CPV-Codes, PLZ und Ort des Auftraggebers
+(Datenprüfung 26.11.2026, Schritt 6; gemessen an 78.177 Volltexten).
+
+Gefüllt wird nur, was die Quelle leer lässt; im Zweifel bleibt das Feld leer (mehrere Vergabenummern, Name des
+Auftraggebers kommt im Adressblock nicht vor). Eine falsche Referenznummer würde fremde Bekanntmachungen zu einer
+Gruppe verbinden (``gruppen.py``), deshalb nur beschriftete Werte am Zeilenanfang und in Formularköpfen.
+"""
+
+from __future__ import annotations
+
+import re
+
+from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
+from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Bekanntmachung
+
+# --- Referenznummer ---------------------------------------------------------------------------
+
+_VERGABENR = r"Vergabe\s?-?\s?(?:/\s?Projekt-?)?(?:nummer|Nr\b\.?)"
+# vor der Beschriftung: Zeilenanfang, Buchstabe bzw. Nummer eines Formulars, Formularkopf mit Verfahrensart
+_VOR = (r"^\s*(?:(?:[a-z]|\d{1,2})[.)]?\)?\s+)?(?:Nationale Ausschreibung nach [^:;]{2,60}? |(?:Verfahrens|Vergabe)art:? [^:;]{3,70}?[ ,;] ?|"
+        r"UVgO;\s|Öffentliche Ausschreibung,\s|ggf\.\s?Losnummer,\s)?")
+REFERENZ_STUFEN = tuple(
+    re.compile(_VOR + label + r"(?P<trenner>\s*:\s*|\s+|$)(?P<wert>.*)$", re.I)
+    for label in (_VERGABENR, r"Referenznummer der Bekanntmachung", r"(?:Ihre )?interne Kennung", r"Aktenzeichen")
+)
+# Kommunen, deren „Vergabenummer“ eine Haushaltsstelle ist (mehrere Vorhaben unter 787200 bzw. 21100500): kein Verfahren
+NUMMER_IST_HAUSHALTSSTELLE = frozenset({"Stadt Walsrode", "Stadt Haslach im Kinzigtal"})
+_AKTENPLAN = re.compile(r"\d{1,3}(?:\.\d{1,3}){1,5}")  # „01.09.03.11“: Aktenplan, kein einzelnes Verfahren
+# was im selben Absatz auf die Nummer folgt
+_REST = re.compile(
+    r"\s*(?:;|\||\s[a-z]\)\s|\s\d{1,2}[.)]\s+[A-ZÄÖÜ]|\s(?:Bezeichnung|Maßnahme|Baumaßnahme|Titel|Auftragsgegenstand|Auftraggeber|Vergabeart|Leistung|Beschreibung|Gegenstand)\b"
+    r"|\s(?:Aktenzeichen|Projekt|Bekanntmachungs-ID|Datum|Ort)\s*:).*$", re.I | re.S)
+_BESCHRIFTUNG = re.compile(r"^[A-ZÄÖÜ][\w./ -]{2,40}:")
+
+
+def _referenz_wert(text: str) -> str | None:
+    wert = _REST.sub("", text.replace(" ", " ").replace(" ", " ") + " ").strip(" \t_.,:;*„“\"")
+    wert = re.sub(r"\s*\(Veröffentlicht am.*$", "", wert, flags=re.I)
+    if wert.startswith("(") and wert.endswith(")"):
+        wert = wert[1:-1].strip()
+    if not 4 <= len(wert) <= 60 or len(wert.split()) > 7 or not re.search(r"\d{2}", wert) or not referenz(wert):
+        return None
+    # Satz statt Nummer („sowie der Vergabenummer zu erfolgen“), Datum, Leerfeld, Verweis
+    if len(re.findall(r"\b[a-zäöü]{4,}\b", wert)) > 1 or re.fullmatch(r"\d{1,2}\.\d{1,2}\.(?:20)?\d\d", wert) or re.fullmatch(r"(?:LOT|PAR|GLO)-\d+", wert) or ".." in wert or "@" in wert or "http" in wert:
+        return None
+    return wert
+
+
+def referenz_aus_text(text: str) -> str | None:
+    """Vergabenummer aus beschrifteten Zeilen; mehrere verschiedene in der besten Stufe (Lose, Sammeltexte) → None."""
+    zeilen = text.split("\n")
+    for muster in REFERENZ_STUFEN:
+        werte: dict[str, str] = {}
+        for i, zeile in enumerate(zeilen):
+            m = muster.match(zeile)
+            if not m:
+                continue
+            roh = m.group("wert").strip()
+            if not roh and i + 1 < len(zeilen):
+                roh = zeilen[i + 1].strip()
+                if _BESCHRIFTUNG.match(roh):
+                    continue
+            wert = _referenz_wert(roh)
+            if wert and not (muster is REFERENZ_STUFEN[-1] and _AKTENPLAN.fullmatch(wert)):
+                werte.setdefault(normalisieren(wert, kompakt=True), wert)
+        if len(werte) == 1:
+            return next(iter(werte.values()))
+        if werte:
+            return None
+    return None
+
+
+# --- CPV --------------------------------------------------------------------------------------
+
+_CPV_LABEL = re.compile(r"\bcpv\b[^\d\n;]{0,45}?(?:\(?BT-\d+\)?\s*)?[:)\s]\s*(?=\d{8})", re.I)
+_CPV_CODE = re.compile(r"(?<![\d-])(\d{8})(-\d)?(?![\d])")
+_CPV_HAUPT = re.compile(r"Haupt", re.I)
+_CPV_WEITERE = re.compile(r"\s*(?:[^\d\n:;]{0,90}?)[,;]?\s*")
+
+
+def cpv_aus_text(text: str) -> list[str]:
+    """CPV-Codes hinter einer CPV-Beschriftung, Hauptcode zuerst. Weitere Codes zählen, solange zwischen ihnen nur
+    Bezeichnungen ohne Doppelpunkt und Ziffern stehen („45112500 Erdbewegungsarbeiten, 45112200 Bodenabtrag“)."""
+    haupt: list[str] = []
+    weitere: list[str] = []
+    zeilen_text = re.sub(r"(\bcpv[^\n\d]{0,40})\n(?=\d{8})", r"\1 ", text, flags=re.I)
+    for m in _CPV_LABEL.finditer(zeilen_text):
+        davor = zeilen_text[max(0, m.start() - 25) : m.end()]
+        ziel = haupt if _CPV_HAUPT.search(davor) and not re.search(r"Weitere|Zusätzlich", davor, re.I) else weitere
+        pos = m.end()
+        while (c := _CPV_CODE.match(zeilen_text, pos)) is not None:
+            if c.group(1)[:2] in CPV_ABTEILUNGEN:
+                ziel.append(c.group(1) + (c.group(2) or ""))
+            naechster = re.compile(r"[^\d\n:;]{0,90}?[, \n]\s*(?=\d{8}(?!\d))").match(zeilen_text, c.end())
+            if naechster is None:
+                break
+            pos = naechster.end()
+    ergebnis: list[str] = []
+    for code in haupt + weitere:
+        if code[:8] not in {e[:8] for e in ergebnis}:
+            ergebnis.append(code)
+    return ergebnis[:30]
+
+
+# --- Auftraggeber-Adresse -----------------------------------------------------------------------
+
+_ANKER = re.compile(
+    r"Auftraggeber|Vergabestelle|auffordernde(?:n)? Stelle|Zuschlag erteilende(?:n)? Stelle|^\W*Bezeichnung\b|Beschaffer\b", re.I)
+_STOPP = re.compile(
+    r"Auftragnehmer|beauftragte[sn]? Unternehme|Zuschlagsempfänger|Bieter|Ort der (?:Ausführung|Leistung)|Ausführungsort|Erfüllungsort|Leistungsort|"
+    r"Leistungserbringung|Nachprüf|Vergabekammer|Rechtsbehelf|Gegenstand|Verfahrensart|Vergabeart|Vergabeverfahren\b|Art und Umfang|Baumaßnahme|Maßnahme\b", re.I)
+_PLZ_ORT = re.compile(r"(?<![\d.,/-])(?:D-)?(?P<plz>\d{5})\s+(?P<ort>[A-ZÄÖÜ][^\d\n|:;,]{1,60})")
+_ORT_ENDE = re.compile(r"\s+(?:Tel|Fax|E-?Mail|Deutschland|Germany|Land\b|www|Internet|Straße|Telefon|NUTS|Postfach|Kontakt|Ansprech|Öffnungs|Postanschrift|Beschreibung|Gemeinde\b|\(Stufen|Name des|Auftragnehmer|mit de[nr]\b|i\.\s?A\.|Sachgebiet|Ingolstädter|\S*@|- Hochwasser|b\)|2\.).*$", re.I)
+ADRESSE_ZEILEN = 9
+
+
+def _kennwoerter_im(name: str, text: str) -> bool:
+    woerter = kennwoerter(name)
+    im_text = {w[:6] for w in normalisieren(text).split()}
+    return bool(woerter & im_text)
+
+
+def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[str, str] | None:
+    """(PLZ, Ort) aus dem ersten Adressblock eines Auftraggebers, der ein Kennwort seines Namens enthält; ``gueltig``
+    prüft die PLZ (Ortsverzeichnis). Ein anderer Name im Block (Bedarfsträger, Partneramt) ergibt nichts."""
+    zeilen = text.split("\n")
+    for i, zeile in enumerate(zeilen):
+        anker = _ANKER.search(zeile)
+        if anker is None:
+            continue
+        block = ""
+        for j in range(i, min(len(zeilen), i + ADRESSE_ZEILEN)):
+            stueck = zeilen[j][anker.end() :] if j == i else zeilen[j]
+            treffer = _PLZ_ORT.search(stueck)
+            stopp = _STOPP.search(stueck)
+            if stopp and (treffer is None or stopp.start() < treffer.start()):
+                break
+            if treffer is None:
+                block += "\n" + stueck
+                if len(block) > 600:
+                    break
+                continue
+            vor = block + "\n" + stueck[: treffer.start()]
+            ort = re.split(r"(?<=[a-zäöüß]{3})\. ", treffer.group("ort"))[0]
+            ort = _ORT_ENDE.sub("", " " + re.sub(r"\s{2,}", " ", ort)).strip(" .-–_(")
+            if len(vor) <= 600 and "@" not in ort and 2 <= len(ort) <= 60 and _kennwoerter_im(auftraggeber_name, vor) and (gueltig is None or gueltig(treffer.group("plz"))):
+                return treffer.group("plz"), ort
+            break
+    return None
+
+
+# --- Anwenden ---------------------------------------------------------------------------------
+
+
+def _plz_bekannt(plz: str) -> bool:
+    from ausschreibungen.geo import lade_verzeichnis
+
+    return lade_verzeichnis().plz(plz) is not None
+
+
+def fehlende_felder(modell: Bekanntmachung) -> dict:
+    """Modellfelder, die der Volltext füllt; leer, wenn nichts fehlt oder nichts zu finden ist."""
+    text = modell.volltext
+    if not text:
+        return {}
+    neu: dict = {}
+    if not modell.referenznummer and modell.auftraggeber_name not in NUMMER_IST_HAUSHALTSSTELLE:
+        wert = referenz_aus_text(text)
+        if wert:
+            neu["referenznummer"] = wert
+    if not modell.cpv_codes:
+        codes = cpv_aus_text(text)
+        if codes:
+            neu["cpv_codes"] = codes
+    adresse = modell.auftraggeber
+    if modell.land == "DE" and not (adresse and (adresse.plz or adresse.ort or adresse.land not in (None, "DE"))):
+        fund = adresse_aus_text(text, modell.auftraggeber_name, _plz_bekannt)
+        if fund:
+            neu["auftraggeber"] = ((adresse or Adresse()).model_dump() | {"plz": fund[0], "ort": fund[1]})
+    return neu
+
+
+def zeile_ergaenzen(zeile) -> dict:
+    """Leere Felder einer Tabellenzeile aus ihrem Volltext füllen (samt Lage, Bundesland, Kategorien); liefert, was
+    neu ist. Gruppe und Verfahren ordnet der Aufrufer neu zu."""
+    from ausschreibungen.categories.katalog import standard_katalog
+    from ausschreibungen.categories.lauf import zeile_zuordnen
+    from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
+
+    if not zeile.volltext:
+        return {}
+    modell = modell_aus_zeile(zeile)
+    neu = fehlende_felder(modell)
+    if not neu:
+        return {}
+    modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | neu)
+    frisch = zeile_aus_modell(modell, importiert_am=zeile.importiert_am)
+    for spalte in ("referenznummer", "auftraggeber_plz", "auftraggeber_ort", "cpv_haupt", "cpv_codes", "breite", "laenge", "ort_herkunft"):
+        setattr(zeile, spalte, getattr(frisch, spalte))
+    zeile.bundesland = zeile.bundesland or frisch.bundesland
+    zeile.felder = frisch.felder
+    if "cpv_codes" in neu:
+        zeile_zuordnen(standard_katalog(), zeile)
+    return neu
+
+
+STAPEL = 1000
+
+
+def bestand_fuellen(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
+    """Bestand ohne Neu-Import füllen; danach ``gruppen neu``. Jede Änderung wird als Zeile ``AENDERUNG {json}``
+    gemeldet (Grundlage einer Rücknahme). ``probe`` schreibt nichts."""
+    import json
+    from collections import Counter
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model import db
+    from ausschreibungen.model.tabellen import BekanntmachungZeile as B
+
+    zaehler: Counter = Counter()
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            ids = list(sitzung.scalars(select(B.id).where(B.volltext.is_not(None)).order_by(B.id)))
+            for beginn in range(0, len(ids), STAPEL):
+                for zeile in sitzung.scalars(select(B).where(B.id.in_(ids[beginn : beginn + STAPEL]))):
+                    zaehler["geprueft"] += 1
+                    try:
+                        with sitzung.no_autoflush:
+                            neu = zeile_ergaenzen(zeile)
+                    except ValueError as fehler:
+                        zaehler["ungueltig"] += 1
+                        sitzung.expire(zeile)
+                        melden(f"  UNGUELTIG {zeile.id}: {str(fehler)[:150]}")
+                        continue
+                    for feld in neu:
+                        zaehler[feld] += 1
+                    if neu:
+                        zaehler["geaendert"] += 1
+                        melden("AENDERUNG " + json.dumps({"id": zeile.id, "quelle": zeile.quelle} | neu, ensure_ascii=False))
+                if probe:
+                    sitzung.rollback()
+                else:
+                    sitzung.commit()
+                sitzung.expunge_all()
+    finally:
+        engine.dispose()
+    return dict(zaehler)
+
+
+def ergaenzen(modell: Bekanntmachung) -> Bekanntmachung:
+    neu = fehlende_felder(modell)
+    return Bekanntmachung.model_validate(modell.model_dump(mode="json") | neu) if neu else modell

@@ -273,6 +273,20 @@ def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
     }
 
 
+# 28.11.2026: Die Trefferliste und das PDF nennen kein Veröffentlichungsdatum; die eForms-Ansicht nennt „Datum der Übermittlung
+# der Bekanntmachung: TT/MM/JJJJ HH:MM“ (Versanddatum, wie im übrigen Projekt bei eForms). Nur dieses Datum wird übernommen;
+# aus der Bekanntmachungsnummer wird nichts abgeleitet (die laufende Nummer beginnt mit der Kalenderwoche, der Tag ist nicht belegt).
+UEBERMITTLUNG = re.compile(r"Datum der Übermittlung der Bekanntmachung:\s*(\d{2})/(\d{2})/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?")
+
+
+def datum_der_bekanntmachung(text: str) -> datetime | None:
+    m = UEBERMITTLUNG.search(text)
+    if not m:
+        return None
+    tag, monat, jahr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return datetime(jahr, monat, tag, int(m.group(4) or 0), int(m.group(5) or 0), tzinfo=h.BERLIN)
+
+
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
     from ausschreibungen.importer.text import pdf_inhalt  # Text des eingebetteten PDFs (wie Volltext Schritt 2)
 
@@ -318,7 +332,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         ausfuehrungsorte=[ort_text] if ort_text else [],
         auftragsart=RUBRIK_ART.get(rubrik) or h.auftragsart(rubrik, cpv),
         eu=True if re.search(r"\bEU\b|europaweit|Abschnitt 2", text[:2000]) else None,
-        veroeffentlicht_am=veroeffentlicht_am,
+        veroeffentlicht_am=datum_der_bekanntmachung(text) or veroeffentlicht_am,
         volltext=text or None,
         volltext_quelle=("pdf" if ist_pdf else "seite") if text else None,
         volltext_html=anzeige,

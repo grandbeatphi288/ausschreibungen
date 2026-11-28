@@ -343,6 +343,27 @@ def _cmd_categorize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_eu_status(args: argparse.Namespace) -> int:
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model import db
+    from ausschreibungen.model.tabellen import eu_status_bestand
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            geprueft, geaendert = eu_status_bestand(sitzung, alle=args.alle, melden=lambda z: print(z, flush=True))
+    finally:
+        engine.dispose()
+    print(f"EU-Status: {geprueft} Zeilen geprüft, {geaendert} geändert")
+    return 0
+
+
 def _cmd_geo(args: argparse.Namespace) -> int:
     from ausschreibungen.geo import bestand_bundesland, bestand_verorten
     from ausschreibungen.model import db
@@ -362,6 +383,12 @@ def _cmd_geo(args: argparse.Namespace) -> int:
 
         z = bestand_nachberechnen(url, melden=print)
         print(f"Leistungstext: {z['geprueft']} an der alten Grenze gekürzte geprüft, {z['ersetzt']} neu berechnet, Kategorien bei {z['kategorien_geaendert']} geändert")
+        return 0
+    if args.felder:
+        from ausschreibungen.importer.felder import bestand_fuellen
+
+        z = bestand_fuellen(url, probe=args.probe, melden=print)
+        print("Felder aus dem Volltext" + (" (Probe, nichts geschrieben)" if args.probe else "") + ": " + ", ".join(f"{k} {n}" for k, n in z.items()))
         return 0
     z = bestand_verorten(url, alle=args.alle, melden=print)
     gesamt = sum(n for k, n in z.items() if k != "geaendert")
@@ -563,11 +590,18 @@ def _parser() -> argparse.ArgumentParser:
     p_kat.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_kat.set_defaults(func=_cmd_categorize)
 
+    p_eu = sub.add_parser("eu-status", help="EU-Status (EU-weit oder national) aus Verfahrensart, Vergabeordnung und Text ableiten, ohne Neu-Import (Server)")
+    p_eu.add_argument("--alle", action="store_true", help="alle Zeilen (nach geänderten Regeln); sonst nur solche ohne Status")
+    p_eu.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_eu.set_defaults(func=_cmd_eu_status)
+
     p_geo = sub.add_parser("geo", help="Lage (Breite, Länge) für die Umkreissuche aus dem Ortsverzeichnis setzen, ohne Neu-Import (Server)")
     p_geo.add_argument("--alle", action="store_true", help="alle Zeilen (nach einer neuen Ortsdatei); sonst nur solche ohne Lage")
     p_geo.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_geo.add_argument("--bundesland", action="store_true", help="statt der Lage: fehlendes Bundesland aus der PLZ von Auftraggeber bzw. Ausführungsort setzen")
     p_geo.add_argument("--leistungstext", action="store_true", help="statt der Lage: bei 6.000 Zeichen abgeschnittene Leistungstexte neu berechnen (26.11.2026)")
+    p_geo.add_argument("--felder", action="store_true", help="statt der Lage: leere Referenznummer, CPV und Auftraggeber-Adresse aus dem Volltext füllen (28.11.2026); danach gruppen neu")
+    p_geo.add_argument("--probe", action="store_true", help="mit --felder: nur melden, nichts schreiben")
     p_geo.set_defaults(func=_cmd_geo)
 
     p_validate = sub.add_parser("validate", help="Crawler-Validierung: Golden-Sets live, Gesamtzahl, Vollständigkeit und Füllgrad der letzten 30 Tage (Server)")
