@@ -38,6 +38,7 @@ import hashlib
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from lxml import etree
 
@@ -86,6 +87,8 @@ VERFAHREN_CODES = set(VerfahrensartEforms.__args__)  # type: ignore[attr-defined
 CPV_TRENNER = re.compile(r"[\s,;]+")
 DATUM_MUSTER = re.compile(r"^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$")
 ZEIT_MUSTER = re.compile(r"^(\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})?$")
+BERLIN = ZoneInfo("Europe/Berlin")
+DEUTSCHE_OFFSETS = frozenset({"+01:00", "+02:00"})  # MEZ/MESZ: Uhrzeit gilt als deutsche Ortszeit, wenn der Offset nicht zum Tag passt
 
 
 def inhalts_hash(rohdaten: bytes) -> str:
@@ -253,7 +256,15 @@ def zeitpunkt(datum: str | None, zeit: str | None = None) -> datetime | None:
             uhr, bruch = mz.group(1), (mz.group(2) or "")[:7]
             offset = mz.group(3) or offset
     offset = "+00:00" if offset in ("", "Z") else offset
-    return datetime.fromisoformat(f"{tag}T{uhr}{bruch}{offset}")
+    zp = datetime.fromisoformat(f"{tag}T{uhr}{bruch}{offset}")
+    if offset in DEUTSCHE_OFFSETS:
+        # Manche Vergabeplattformen schreiben die Uhrzeit mit dem Offset des Veröffentlichungstags (Sommerzeit) zu einem
+        # Datum in der Winterzeit: „EndDate 2026-11-13+01:00“, „EndTime 09:00:00+02:00“ meint 09:00 Uhr deutscher Zeit
+        # (deutsche-evergabe zeigt 09:00; Befund 28.11.2026, 13 von 1.224 Paaren mit doe um eine Stunde versetzt).
+        lokal = datetime.fromisoformat(f"{tag}T{uhr}{bruch}").replace(tzinfo=BERLIN)
+        if lokal.utcoffset() != zp.utcoffset():
+            return lokal
+    return zp
 
 
 def datum(wert: str | None) -> date | None:

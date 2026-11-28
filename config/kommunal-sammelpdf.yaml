@@ -1,0 +1,22 @@
+# kommunal-sammelpdf: Sammel-PDFs von Kommunen (eine fortgeschriebene Tabelle mit vielen vergebenen Aufträgen nach § 20 Abs. 3
+# VOB/A bzw. § 30 Abs. 1 UVgO), Welle 32 (28.11.2026, crawler/kommunal_sammelpdf.py): Samtgemeinde Nord-Elm, Stadt Diepholz,
+# VG Ruwer, VG Speicher, VG Hermeskeil, Stadt Mayen, Samtgemeinde Uelsen, Gemeinde Mettlach. Fundort: Lücken-Liste kleiner
+# Kommunen und Machbarkeitsprüfung der Recherche-Sitzung (Notizen klein-expost-bauwege-2026-11-27.md, pdf-bausteine-2026-11-28.md).
+# Je Stelle die Vergabeseite und darauf die Sammel-PDFs (Linkmuster), je Tabellenzeile ein Eintrag. robots.txt nicht einzeln
+# geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-sammelpdf
+name: Kommunen mit Sammel-PDFs vergebener Aufträge
+basis_url: https://www.stadt-diepholz.de/rathaus/aktuelles/auftragsvergaben/
+land: DE
+region: Niedersachsen, Rheinland-Pfalz, Saarland
+zugangsart: pdf
+produktfamilie: Website (keine Plattform)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 32
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: unbekannt
+befund_datum: 2026-11-28
+befund_quelle: https://www.stadt-diepholz.de/rathaus/aktuelles/auftragsvergaben/
+freigabe: testphase

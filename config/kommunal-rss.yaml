@@ -1,0 +1,21 @@
+# kommunal-rss: Vergaben von Kommunen über den RSS-Feed ihrer Nachrichtenkategorie (Joomla ``?format=feed&type=rss``),
+# Welle 34 (28.11.2026, crawler/kommunal_rss.py): Stadt Bad Münder am Deister, Kategorie „Veröffentlichung erteilter Aufträge“
+# (die Seite selbst zeigt kein Datum, der Feed liefert pubDate und den vollen Text). Fundort: Neubewertung der zurückgestellten
+# Stellen durch die Recherche-Sitzung (Notiz klein-expost-bauwege-2026-11-27.md, Nachtrag 28.11. abends). robots.txt nicht
+# einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-rss
+name: Kommunen mit Vergaben im RSS-Feed einer Nachrichtenkategorie
+basis_url: https://www.bad-muender.de/rathaus/vergaben/veroeffentlichung-erteilter-auftraege.html
+land: DE
+region: Niedersachsen
+zugangsart: rss
+produktfamilie: Joomla
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 34
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: unbekannt
+befund_datum: 2026-11-28
+befund_quelle: https://www.bad-muender.de/rathaus/vergaben/veroeffentlichung-erteilter-auftraege.html
+freigabe: testphase

@@ -94,6 +94,13 @@ class Liste:
     # Errichtung von zwei Löschwasserbrunnen“, Auftragsgegenstand „Errichtung von zwei Löschwasserbrunnen“). Nur je Liste,
     # damit sich die Quell-IDs der bestehenden Stellen mit Zusatz nicht ändern
     zusatz_ohne_wiederholung: bool = False
+    # 28.11.2026 (Amt Föhr-Amrum, Verwaltungsportal-Bekanntmachungen): je Körperschaft eine Überschrift über ihrer Tabelle;
+    # der Auftraggeber ist die Rubrik, umgeschrieben über (Regex auf den Rubriktext, Vorlage für ``Match.expand``), die erste
+    # passende Regel gilt
+    auftraggeber_rubrik: tuple[tuple[str, str], ...] = ()
+    # 28.11.2026 (Föhr-Amrum): Pfad für die Quell-ID statt des Pfads der Seite; Hauptseite und Archiv tragen denselben, damit
+    # ein Eintrag beim Umzug ins Archiv seine Quell-ID behält
+    quell_pfad: str | None = None
 
 
 @dataclass(frozen=True)
@@ -294,7 +301,7 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
     """Einträge einer Vergabeseite in Reihenfolge der Seite."""
     von, bis = _bereich(roh, liste)
     rubriken = [(m.start(), m.group(0)) for m in re.finditer(liste.rubrik.encode(), roh, re.I | re.S)] if liste.rubrik else []
-    praefix = f"{host_kurz(seiten_url)}{_pfad(seiten_url)}"
+    praefix = f"{host_kurz(seiten_url)}{liste.quell_pfad or _pfad(seiten_url)}"
     if liste.tabelle:
         kandidaten = [(a, fragment, kopf, gruppe if gruppe is not None else next((r for pos, r in reversed(rubriken) if pos < a), None))
                       for a, fragment, kopf, gruppe in _tabellenzeilen(roh, von, bis, liste)]
@@ -972,6 +979,37 @@ STELLEN: tuple[Stelle, ...] = (
         auftraggeber=(r"Name",), art_muster=arten) for pfad, arten in (
             ("/ALP/Ausschreibung_Vergabe/auftragsvergaben.php", ((r".", _V),)),
             ("/ALP/Ausschreibung_Vergabe/bau.php", ((r"^\S+\s+Vorinformation", _P), (r".", _A)))))),
+    # --- Welle 34 (28.11.2026) ---
+    # Amt Föhr-Amrum: Verwaltungsportal-Bekanntmachungen aller Art (Sitzungen, Satzungen, Bauleitplanung …) als Tabellen je
+    # Körperschaft (Überschrift h2.legacy_h4 „Midlum“, „Wyk auf Föhr“, „Zweckverband …“), Zeile = „Veröffentlicht am
+    # (Bereitstellungstag)“ | Titel | PDF. Nur Zeilen mit Titel „Vergabeinformation nach § 20 Abs. 3 VOB/A bzw. § 30 Abs. 1 UVgO
+    # …“ (ex post); Auftraggeber = Körperschaft der Überschrift (Gemeinden als „Gemeinde …“, Wyk auf Föhr ist Stadt). Ältere
+    # Einträge wandern ins Archiv: beide Seiten mit demselben Quell-Pfad
+    Stelle("amtfa.de", "Amt Föhr-Amrum", "SH", tuple(Liste(
+        pfad, r"Veröffentlicht am", tabelle=True, rubrik=r'<h2 class="legacy_h4">.*?</h2\s*>', titel=(r"Titel",),
+        titel_vorspann=r"(?:Landschaftszweckverband\s+)?Vergabeinformation\s+(?:nach\s+|gemäß\s+)?§\s*\d+\s*(?:Abs\.\s*\d+\s*)?"
+                       r"(?:VOB\s*/?\s*A|UVgO)(?:\s*,\s*Abs\.\s*\d+)?\s*",
+        datum_muster=r"^Veröffentlicht am.*", pflicht=r"^Titel:\s*(?:\S+\s+)?Vergabeinformation", art=_V, auftraggeber=(),
+        auftraggeber_rubrik=((r"^(?:Amt|Stadt|Zweckverband|Landschaftszweckverband)\b.*", r"\g<0>"), (r"^Wyk auf Föhr$", "Stadt Wyk auf Föhr"),
+                             (r"^.+$", r"Gemeinde \g<0>")),
+        quell_pfad="/bekanntmachungen") for pfad in ("/bekanntmachungen", "/bekanntmachungen/archiv"))),
+    # --- Welle 35 (28.11.2026) ---
+    # Landgemeinde Stadt Großbreitenbach „Auftragsvergaben“ (Verwaltungsportal): je Auftrag ein Aufklappelement
+    # details.ds-wrap-collabsible, Titel im summary, darin „Informationen nach § 20 Absatz 3 VOB/A bzw. § 30 Absatz 1 UVgO über
+    # die Erteilung eines Auftrages“ mit Feldern (Vergabeverfahren, Auftragsgegenstand, Ort, beauftragtes Unternehmen,
+    # „veröffentlicht am: TT.MM.JJJJ“)
+    Stelle("lg-grossbreitenbach.de", "Landgemeinde Stadt Großbreitenbach", "TH", (Liste(
+        "/seite/472192/auftragsvergaben.html", r'<details class="ds-wrap-collabsible', datum_muster=r"veröffentlicht am.*", art=_V,
+        auftraggeber=()),)),
+    # --- Welle 36 (28.11.2026) ---
+    # Stadt Wittingen „Auftragsvergaben (Ex-post-Transparenz)“ (Verwaltungsportal): nach der Überschrift „Information über
+    # Zuschlagserteilungen …“ je Auftrag ein Block bis zum nächsten <hr> mit Beschriftungen als eigenen Absätzen
+    # (Vergabeverfahren, „Auftragsgegenstand bzw. Art und Umfang der Leistung“, Ort, Auftragnehmer, Ausführungszeitraum);
+    # kein Datum der Veröffentlichung (der Ausführungszeitraum ist keins)
+    Stelle("wittingen.eu", "Stadt Wittingen", "NI", (Liste(
+        "/seite/771528/auftragsvergaben-ex-post-transparenz.html", r"<hr\b",
+        bereich=(r"Information über Zuschlagserteilungen", r'<div class="ds-|</main>|<footer'),
+        titel=(r"Auftragsgegenstand bzw\. Art und Umfang der Leistung",), pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -991,10 +1029,18 @@ def zerlegen(qid: str) -> tuple[Stelle, Liste]:
     if not raute or host not in NACH_HOST:
         raise LookupError(f"{qid}: keine Quell-ID von {KENNUNG} (<host><Pfad>#<Eintrag>)")
     stelle = NACH_HOST[host]
-    liste = next((l for l in stelle.listen if unquote(l.pfad) == "/" + pfad), None)
+    liste = next((l for l in stelle.listen if unquote(l.quell_pfad or l.pfad) == "/" + pfad), None)
     if liste is None:
         raise LookupError(f"{qid}: keine angebundene Vergabeseite von {stelle.name}")
     return stelle, liste
+
+
+def listen_der_quell_id(qid: str) -> list[tuple[Stelle, Liste]]:
+    """Alle Seiten, auf denen der Eintrag stehen kann (mit ``quell_pfad``: Hauptseite und Archiv)."""
+    stelle, liste = zerlegen(qid)
+    if not liste.quell_pfad:
+        return [(stelle, liste)]
+    return [(stelle, l) for l in stelle.listen if l.quell_pfad == liste.quell_pfad]
 
 
 # --- Adapter ------------------------------------------------------------------------------------
@@ -1030,12 +1076,12 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
         return f"{stelle.basis}{liste.pfad}"
 
     def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
-        url = self.einzel_url(qid)
-        for seite in self.seiten(url, "full", None):
-            for e in seite:
-                if e.schluessel == qid:
-                    inhalt, url, _ = self.detail(e)
-                    return inhalt, url
+        for stelle, liste in listen_der_quell_id(qid):
+            for seite in self.seiten(f"{stelle.basis}{liste.pfad}", "full", None):
+                for e in seite:
+                    if e.schluessel == qid:
+                        inhalt, url, _ = self.detail(e)
+                        return inhalt, url
         raise LookupError(f"{qid}: auf der Vergabeseite nicht (mehr) veröffentlicht")
 
     def begleitdateien(self, inhalt: bytes, qid: str) -> list[bytes]:
@@ -1095,6 +1141,11 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
             if re.search(r"[A-Za-zÄÖÜäöü]{3}", teile[0]) and not re.search(r"\bTel|@|\d{4,}", teile[0]):
                 name, adresse = teile[0], h.adresse_aus_zeilen(teile[1:])
             break
+    if liste.auftraggeber_rubrik and rubrik_html is not None and (kopftext := " ".join(zeilen(rubrik_html))):
+        for muster, vorlage in liste.auftraggeber_rubrik:
+            if m := re.match(muster, kopftext):
+                name = m.expand(vorlage)
+                break
     datum = datum_des_blocks(z, liste.datum_muster)
     nummer = None
     for muster in NUMMER:

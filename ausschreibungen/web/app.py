@@ -34,7 +34,7 @@ from ausschreibungen.crawler.ablage import datenverzeichnis
 from ausschreibungen.model import db
 from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, modell_aus_zeile
 from ausschreibungen.web import anzeige
-from ausschreibungen.web.suche import SEITENGROESSE, UMKREISE, Suchanfrage, optionen, suchen
+from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, optionen, suchen
 
 app = FastAPI(title="Ausschreibungen", version=__version__, docs_url=None, redoc_url=None)
 vorlagen = Jinja2Templates(directory=str(Path(__file__).parent / "vorlagen"))
@@ -128,6 +128,7 @@ def _anfrage(request: Request) -> Suchanfrage:
         ort=feld("ort"),
         umkreis=umkreis if umkreis in UMKREISE else None,
         sortierung=feld("sortierung"),
+        eu=feld("eu") if feld("eu") in EU_FILTER else None,
         unscharf=p.get("unscharf") in ("1", "on", "ja"),
         seite=seite,
     )
@@ -430,7 +431,7 @@ def api_suche(request: Request) -> JSONResponse:
                     "auftraggeber": t.auftraggeber_name, "ort": t.auftraggeber_ort, "bekanntmachungsart": t.bekanntmachungsart,
                     "auftragsart": t.auftragsart, "kategorien": t.kategorien, "bundesland": t.bundesland,
                     "angebotsfrist": _iso(t.angebotsfrist), "teilnahmefrist": _iso(t.teilnahmefrist),
-                    "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "auch_bei": t.auch_bei,
+                    "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "auch_bei": t.auch_bei, "eu": t.eu,
                 }
                 for t in ergebnis.treffer
             ],

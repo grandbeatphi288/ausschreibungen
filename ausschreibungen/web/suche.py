@@ -18,6 +18,12 @@ dem Ortsverzeichnis (``ausschreibungen.geo``). Gefiltert wird über ``breite``/`
 0009): zuerst das Rechteck um den Mittelpunkt (Index), dann der Abstand in der ebenen Näherung
 (bis 200 km unter 1 % Fehler, in beiden Datenbanken ohne Winkelfunktionen). Die angezeigte Entfernung
 rechnet Haversine. Bekanntmachungen ohne auflösbaren Ort fehlen in der Umkreissuche.
+
+EU-Filter (28.11.2026): ``eu`` = ``ohne`` blendet EU-weite Ausschreibungen aus, ``nur`` zeigt nur sie.
+Als EU gilt eine Zeile mit ``eu = true`` oder, wenn ``eu`` leer ist, mit TED-Nummer oder EU-Vergabeordnung
+(VgV, VOB/A-EU, SektVO, KonzVgV, VSVgV). Maßgeblich ist die Gruppe: ist eine Bekanntmachung der Gruppe
+EU, gilt das für alle (sonst käme beim Ausblenden die Plattform-Dublette einer EU-Ausschreibung durch).
+Bekanntmachungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar.
 """
 
 from __future__ import annotations
@@ -35,9 +41,12 @@ from sqlalchemy.orm import Session, aliased
 
 from ausschreibungen import geo
 from ausschreibungen.categories.katalog import Katalog
+from ausschreibungen.model.eforms import EU_VERGABEORDNUNGEN
 from ausschreibungen.model.tabellen import BekanntmachungZeile as B
 
 BERLIN = ZoneInfo("Europe/Berlin")
+EU_FILTER = ("ohne", "nur")
+EU_ORDNUNGEN = tuple(sorted(EU_VERGABEORDNUNGEN))
 SEITENGROESSE = 50
 SORTIERUNGEN = ("relevanz", "frist", "veroeffentlicht", "entfernung")
 UMKREISE = (5, 10, 25, 50, 100, 200)
@@ -59,6 +68,7 @@ class Suchanfrage:
     ort: str | None = None
     umkreis: int | None = None  # km um ``ort``; None: ``ort`` ist Anfang von Ort oder PLZ des Auftraggebers
     sortierung: str | None = None
+    eu: str | None = None  # "ohne": EU-weite ausblenden, "nur": nur EU-weite
     unscharf: bool = False
     seite: int = 1
     locker: bool = False  # ein Wort genügt (Rückfall, wenn mit allen Wörtern nichts gefunden wird)
@@ -119,6 +129,7 @@ class Treffer:
     auch_bei: list[str] = field(default_factory=list)
     entfernung_km: float | None = None  # nur in der Umkreissuche
     ort_herkunft: str | None = None
+    eu: bool = False  # EU-weite Ausschreibung (Zeile oder Gruppe)
 
 
 @dataclass
@@ -197,6 +208,17 @@ def _frist():
     return func.coalesce(B.angebotsfrist, B.teilnahmefrist)
 
 
+def eu_zeile(t=B):
+    """Die Zeile selbst ist EU-weit: ``eu`` gesetzt, sonst aus TED-Nummer oder Vergabeordnung abgeleitet."""
+    return or_(t.eu.is_(True), and_(t.eu.is_(None), or_(t.ted_nummer.is_not(None), t.vergabeordnung.in_(EU_ORDNUNGEN))))
+
+
+def _eu_bedingung():
+    """Die Zeile oder eine andere Bekanntmachung ihrer Gruppe ist EU-weit."""
+    andere = aliased(B)
+    return or_(eu_zeile(B), exists().where(andere.gruppe_id == B.gruppe_id, eu_zeile(andere)))
+
+
 def unterkategorien(katalog: Katalog, kategorie: str) -> list[str]:
     """Die Kategorie selbst und, bei einer Oberkategorie, alle ihre Unterkategorien."""
     if kategorie not in katalog.kategorien:
@@ -248,6 +270,10 @@ def abfrage(anfrage: Suchanfrage, dialekt: str, katalog: Katalog, mitte: geo.Ort
         bedingungen.append(B.land == anfrage.land)
     if anfrage.quelle:
         bedingungen.append(B.quelle == anfrage.quelle)
+    if anfrage.eu == "ohne":
+        bedingungen.append(not_(_eu_bedingung()))
+    elif anfrage.eu == "nur":
+        bedingungen.append(_eu_bedingung())
     if anfrage.kategorie:
         bedingungen.append(_kategorie_bedingung(dialekt, unterkategorien(katalog, anfrage.kategorie)))
     if anfrage.frist_ab:
@@ -313,6 +339,7 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
             t.entfernung_km = geo.entfernung_km(zentrum.breite, zentrum.laenge, z.breite, z.laenge)
         treffer.append(t)
     _auch_bei(sitzung, treffer)
+    _eu_marke(sitzung, treffer)
     return Suchergebnis(anfrage=anfrage, gesamt=gesamt, treffer=treffer, mitte=mitte)
 
 
@@ -348,6 +375,18 @@ def _auch_bei(sitzung: Session, treffer: list[Treffer]) -> None:
         if t.gruppe_id:
             weitere = [(q, i) for q, i in andere.get(t.gruppe_id, ()) if (q, i) != (t.quelle, t.quell_id)]
             t.auch_bei = sorted({q for q, _ in weitere if q != t.quelle}) + (["weitere Bekanntmachung derselben Quelle"] if any(q == t.quelle for q, _ in weitere) else [])
+
+
+def _eu_marke(sitzung: Session, treffer: list[Treffer]) -> None:
+    """EU-Marke je Treffer der Seite: die Zeile oder eine Bekanntmachung ihrer Gruppe ist EU-weit."""
+    if not treffer:
+        return
+    ids = [t.id for t in treffer]
+    gruppen = {t.gruppe_id for t in treffer if t.gruppe_id}
+    eu_ids = set(sitzung.scalars(select(B.id).where(B.id.in_(ids), eu_zeile(B))))
+    eu_gruppen = set(sitzung.scalars(select(B.gruppe_id).where(B.gruppe_id.in_(gruppen), eu_zeile(B)).distinct())) if gruppen else set()
+    for t in treffer:
+        t.eu = t.id in eu_ids or (t.gruppe_id in eu_gruppen)
 
 
 def optionen(sitzung: Session) -> dict[str, list[str]]:

@@ -14,6 +14,8 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 .treffer .zeile { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--leise); margin-bottom: 4px; }
 .treffer .frist { color: var(--text); font-weight: 600; }
 .treffer .auszug { font-size: 14px; margin: 4px 0; }
+.treffer .eu { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 1px 6px; margin-right: 6px; border-radius: 4px;
+               border: 1px solid var(--akzent); color: var(--akzent); vertical-align: 2px; }
 .seiten { display: flex; gap: 6px; justify-content: center; margin: 16px 0; }
 .seiten a, .seiten span { padding: 4px 10px; border: 1px solid var(--linie); border-radius: 6px; background: var(--flaeche); text-decoration: none; }
 {% endblock %}
@@ -60,6 +62,12 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
     <select name="quelle"><option value="">alle</option>
       {% for k in auswahl.quellen %}<option value="{{ k }}" {% if anfrage.quelle == k %}selected{% endif %}>{{ k }}</option>{% endfor %}
     </select></label>
+  <label>EU-Ausschreibungen
+    <select name="eu" title="EU-weit: Kennzeichen der Quelle, TED-Nummer oder EU-Vergabeordnung (VgV, VOB/A-EU, SektVO, KonzVgV, VSVgV); Ausschreibungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar">
+      <option value="">alle</option>
+      <option value="ohne" {% if anfrage.eu == "ohne" %}selected{% endif %}>ausblenden</option>
+      <option value="nur" {% if anfrage.eu == "nur" %}selected{% endif %}>nur EU</option>
+    </select></label>
   <label>Sortierung
     <select name="sortierung">
       {% for k, n in anzeige.SORTIERUNGEN.items() %}<option value="{{ k }}" {% if anfrage.wirksame_sortierung == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
@@ -91,7 +99,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 
 {% for t in ergebnis.treffer %}
 <article class="karte treffer">
-  <h2><a href="/bekanntmachung/{{ t.id }}">{{ t.titel }}</a></h2>
+  <h2>{% if t.eu %}<span class="eu" title="EU-weite Ausschreibung (oberhalb der Schwelle)">EU</span>{% endif %}<a href="/bekanntmachung/{{ t.id }}">{{ t.titel }}</a></h2>
   <div class="zeile">
     <span>{{ t.auftraggeber_name }}{% if t.auftraggeber_ort %}, {{ t.auftraggeber_ort }}{% endif %}</span>
     {% if t.entfernung_km is not none %}<span title="Lage aus: {{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }}">≈ {{ "%.0f"|format(t.entfernung_km) }} km ({{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }})</span>{% endif %}

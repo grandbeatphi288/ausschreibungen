@@ -36,6 +36,8 @@ from ausschreibungen.crawler import (
     kommunal_dvv,
     kommunal_geocms,
     kommunal_links,
+    kommunal_rss,
+    kommunal_sammelpdf,
     kommunal_textbloecke,
     kommunal_weblication,
     lingen_vergaben,
@@ -120,6 +122,8 @@ registrieren(dab_kommunal.KENNUNG, dab_kommunal.bekanntmachung_aus_datei)  # Wel
 registrieren(service_bund.KENNUNG, service_bund.bekanntmachung_aus_datei)  # Welle 22
 registrieren(aok_ausschreibungen.KENNUNG, aok_ausschreibungen.bekanntmachung_aus_datei)  # Welle 23: DTVP-Projektraum
 registrieren(kommunal_cross7.KENNUNG, kommunal_cross7.bekanntmachung_aus_datei)  # Welle 31: Meldung als JSON
+registrieren(kommunal_sammelpdf.KENNUNG, kommunal_sammelpdf.bekanntmachung_aus_datei)  # Welle 32: Tabellenzeile im Sammel-PDF
+registrieren(kommunal_rss.KENNUNG, kommunal_rss.bekanntmachung_aus_datei)  # Welle 34: RSS-Item der Kategorie
 for _eva in eva_coindms.ADAPTER:  # e-VA-Bieterportale (Welle 9): Rohdatei ist die Tabellenzeile
     registrieren(_eva.kennung, _eva.aus_datei, mit_dateiname=True)  # 24.11.2026: „vergeben-…“ im Dateinamen
 # RIB-Ansichten der Landesportale (Welle 8): RIB-Detailseiten unter der Kennung des Portals, dazu die eigenen

@@ -182,6 +182,17 @@ class Liste:
     # nicht im Linktext („Download“ bzw. das Symbol). (Regex auf den Anfang des Moduls, Regex mit Gruppe 1 = Titel im
     # Modul); der Treffer gilt als Linktext, beide Links des Moduls bekommen ihn
     titel_modul: tuple[str, str] | None = None
+    # 28.11.2026 (Schneverdingen, contentXXL mit ``<base href="https://www.schneverdingen.de/">``): relative Links gelten ab
+    # der Wurzel der Website, nicht ab der Listenseite (auch beim erneuten Lesen des Fragments aus der Rohdatei, das den
+    # ``<base>``-Tag nicht enthält)
+    wurzel_relativ: bool = False
+
+
+def _basis(seiten_url: str, liste: Liste) -> str:
+    if not liste.wurzel_relativ:
+        return seiten_url
+    t = urlsplit(seiten_url)
+    return f"{t.scheme}://{t.netloc}/"
 
 
 @dataclass(frozen=True)
@@ -496,7 +507,7 @@ def _treffer_im_fragment(fragment: bytes, seiten_url: str, liste: Liste, muster:
     """Quell-IDs der verschiedenen Links im Listenpunkt, die zur Liste gehören, in Reihenfolge."""
     ziele: list[str] = []
     for m in LINK.finditer(KOMMENTAR.sub(b"", fragment)):
-        url = urljoin(seiten_url, html_modul.unescape(_dekodiert(m.group(1))).strip()).split("#", 1)[0]
+        url = urljoin(_basis(seiten_url, liste), html_modul.unescape(_dekodiert(m.group(1))).strip()).split("#", 1)[0]
         teile = urlsplit(url)
         behalten = bool(liste.abfrage_behalten and teile.query and re.search(liste.abfrage_behalten, teile.path, re.I))
         if not muster.search(unquote(teile.path) + (f"?{teile.query}" if teile.query and (liste.id_parameter or behalten) else "")):
@@ -616,7 +627,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         href = html_modul.unescape(_dekodiert(m.group(1))).strip()
         if not href or href.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
-        url = urljoin(seiten_url, href).split("#", 1)[0]
+        url = urljoin(_basis(seiten_url, liste), href).split("#", 1)[0]
         teile = urlsplit(url)
         # Muster gegen den Pfad, bei Kennungen in der Abfrage (contentXXL, iKISS) gegen Pfad und Abfrage
         behalten = bool(liste.abfrage_behalten and teile.query and re.search(liste.abfrage_behalten, teile.path, re.I))
@@ -2792,6 +2803,38 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
         "/seite/560156/vergebene-auftr%C3%A4ge.html", art=_V, kontext="teaser",
         titel_nachspann=r"\s+–\s+(?:\d{3}[\s_]|145-|Information|Formular|Auftragsbekanntmachung|Bekanntmachung Auftragserteilung$)[^–]*$",
         datum_text=r"Auftragsbekanntmachung vom (\d{1,2}\.\d{1,2}\.\d{4})"),)),
+))
+
+# --- Welle 33 (28.11.2026): VG Herxheim (zurückgestellte Stelle, Neubewertung der Recherche-Sitzung) -------------------------
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    # VG Herxheim „Zentrale Vergabestelle“: oben laufende Ausschreibungen („(Sub. TT.MM.JJJJ, HH Uhr)“), unten Akkordeons;
+    # nur das Akkordeon „Information nach § 20 Absatz 3 VOB/A … (FB 341)“ (#accordion-2-1) ist ex post: je Auftrag ein Link
+    # „<Maßnahme>; <Gewerk> (bis TT.MM.JJJJ)“ auf das ausgefüllte FB 341 (Auftragnehmer, Vergabenummer, Zeitraum). „bis …“ ist
+    # das Ende des Aushangs (danach verschwindet der Eintrag), kein Datum der Veröffentlichung; FB 113 (#accordion-2-2) ist
+    # die Vorinformation und bleibt weg
+    Stelle("vg-herxheim.de", "Verbandsgemeinde Herxheim", "RP", (Liste(
+        "/infrastruktur/wirtschaft-gewerbe/ausschreibungen/zentrale-vergabestelle/",
+        r"^/infrastruktur/wirtschaft-gewerbe/ausschreibungen/zentrale-vergabestelle/(?:beschraenkte-ausschreibungen|freihaendige-vergaben)/"
+        + _IO_PDF, _V, bereich=(r'id="accordion-2-1"', r'href="#accordion-2-2"'),
+        titel_nachspann=r"\s*\(bis\s+\d{1,2}\.\d{1,2}\.\d{4}\)\s*$"),)),
+))
+
+# --- Welle 35 (28.11.2026): Schneverdingen (zurückgestellte Stelle, Neubewertung der Recherche-Sitzung) -------------------
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Schneverdingen „Öffentliches Auftragswesen (Ex-Post-Transparenz)“ (contentXXL, tabid-8527): li.news mit Link
+    # „TT.MM.JJJJ: Gegenstand“ auf eine Detailseite (Tabelle Auftraggeber, Verfahren, Ort, Gegenstand, beauftragtes
+    # Unternehmen); die Links sind relativ zu ``<base href>`` = Wurzel der Website. Die Ex-ante-Seite (tabid-9584) bleibt weg
+    Stelle("schneverdingen.de", "Stadt Schneverdingen", "NI", (Liste(
+        "/desktopdefault.aspx/tabid-8527/", r"^/desktopdefault\.aspx/tabid-8527/\d+_read-\d+/?$", _V, wurzel_relativ=True,
+        datum_text=r"^(\d{1,2}\.\d{1,2}\.\d{4})\s*:", titel_vorspann=r"\d{1,2}\.\d{1,2}\.\d{4}\s*:\s*", ausschluss=r"^weiterlesen",
+        titel_nachspann=r"\s+Auftragsvergabe\s+(?:der|des|für|von)\b.*$"),)),  # Vorschautext (div.preview) im Listenpunkt
+    # --- Welle 36 (28.11.2026) ---
+    # Graben-Neudorf „Ausschreibungen“ (TYPO3): unter „Auftragsvergaben“ PDF-Links „<Verfahren> / <Gegenstand> / Bekanntmachung
+    # vergebener Aufträge gemäß § 20 Abs. 3 VOB/A (PDF-Dokument, Größe, TT.MM.JJJJ)“, Dateien ``…/Ausschreibungen/<Jahr>/Vergabe_…pdf``
+    Stelle("graben-neudorf.de", "Gemeinde Graben-Neudorf", "BW", (Liste(
+        "/rathaus-politik/ausschreibungen", r"^/fileadmin/Dateien_Gemeinde/Pdf-Dateien/Ausschreibungen/\d{4}/Vergabe_[^/]+\.pdf$", _V,
+        datum_text=r"(\d{1,2}\.\d{1,2}\.\d{4})\)\s*$", titel_vorspann=r".+?\s/\s",  # „… nach VOB/A / “: erstes „ / “ mit Leerzeichen
+        titel_nachspann=r"\s*/\s*Bekanntmachung vergebener.*$"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

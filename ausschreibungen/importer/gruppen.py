@@ -218,6 +218,26 @@ def _plz(wert: str | None) -> str:
     return plz if len(plz) == 5 else ""
 
 
+# Quellen, die an den Titel den Erfüllungsort hängen (plattform-aumass: „…, (DE40C)“, „…, 71032 Böblingen“,
+# „…, 44139 Dortmund (DEA52)“, „…, Dortmund (DEA52)“); andere Plattformen führen denselben Titel ohne Anhang
+TITEL_ORTSANHANG_QUELLEN = frozenset({"plattform-aumass"})
+_NUTS = r"\((?:DE[0-9A-Z]{0,3}|Extra-Regio NUTS \d)\)"
+_ORTSANHANG = re.compile(
+    rf",\s*(?:{_NUTS}"                              # „, (DE212)“
+    rf"|\d{{5}}\s[^,]{{1,80}}?(?:\s{_NUTS})?"        # „, 71032 Böblingen“, „, 44139 Dortmund (DEA52)“
+    rf"|[^,]{{1,60}}\s{_NUTS})\s*$"                  # „, Dortmund (DEA52)“
+)
+
+
+def vergleichstitel(quelle: str, titel: str | None) -> str | None:
+    """Titel für die Schlüssel: bei ``TITEL_ORTSANHANG_QUELLEN`` ohne angehängten Erfüllungsort. Die Anzeige behält den
+    Titel der Seite. Messung 28.11.2026: 2.214 von 3.282 aumass-Titeln mit PLZ und Ort, 336 nur mit NUTS-Code."""
+    if not titel or quelle not in TITEL_ORTSANHANG_QUELLEN:
+        return titel
+    kurz = _ORTSANHANG.sub("", titel).strip()
+    return kurz if len(kurz) >= 8 else titel
+
+
 def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     auftraggeber = normalisieren(a.auftraggeber_name)
     ref = referenz(a.referenznummer)
@@ -227,7 +247,7 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         schluessel.append(("referenz", _kuerzen(f"ref:{praefix}{ref}|{auftraggeber}")))
     if len(ref) >= REFERENZ_PLZ_MINDESTLAENGE and plz:
         schluessel.append(("referenz_plz", _kuerzen(f"rp:{praefix}{ref}|{plz}")))
-    titel = normalisieren(a.titel)
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
     if ref and auftraggeber and titel and praefix:
         # trägt, wenn die Nummer allein mehrdeutig ist (Abrufe eines Rahmenvertrags, Lose; verbund._mehrdeutig)
         schluessel.append(("referenz_titel", _kuerzen(f"rt:{praefix}{ref}|{auftraggeber}|{titel}")))

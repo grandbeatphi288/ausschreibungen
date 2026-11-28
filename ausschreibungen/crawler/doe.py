@@ -312,6 +312,8 @@ def _fabriken() -> dict:
         kommunal_dvv,
         kommunal_geocms,
         kommunal_links,
+        kommunal_rss,
+        kommunal_sammelpdf,
         kommunal_textbloecke,
         kommunal_weblication,
         lingen_vergaben,
@@ -355,6 +357,8 @@ def _fabriken() -> dict:
         service_bund.KENNUNG: service_bund.ServiceBundAdapter,  # Welle 22
         aok_ausschreibungen.KENNUNG: aok_ausschreibungen.AokAusschreibungenAdapter,  # Welle 23
         kommunal_cross7.KENNUNG: kommunal_cross7.KommunalCross7Adapter,  # Welle 31
+        kommunal_sammelpdf.KENNUNG: kommunal_sammelpdf.KommunalSammelpdfAdapter,  # Welle 32
+        kommunal_rss.KENNUNG: kommunal_rss.KommunalRssAdapter,  # Welle 34
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,
         rib_ansicht.VergabeplattformBerlinAdapter.kennung: rib_ansicht.VergabeplattformBerlinAdapter,
         plattform_aumass.KENNUNG: plattform_aumass.PlattformAumassAdapter,
