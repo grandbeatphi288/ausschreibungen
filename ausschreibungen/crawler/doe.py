@@ -308,6 +308,7 @@ def _fabriken() -> dict:
         had,
         instanzen,
         kommunal_ceasy,
+        kommunal_cross7,
         kommunal_dvv,
         kommunal_geocms,
         kommunal_links,
@@ -353,6 +354,7 @@ def _fabriken() -> dict:
         dab_kommunal.KENNUNG: dab_kommunal.DabKommunalAdapter,  # Welle 21
         service_bund.KENNUNG: service_bund.ServiceBundAdapter,  # Welle 22
         aok_ausschreibungen.KENNUNG: aok_ausschreibungen.AokAusschreibungenAdapter,  # Welle 23
+        kommunal_cross7.KENNUNG: kommunal_cross7.KommunalCross7Adapter,  # Welle 31
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,
         rib_ansicht.VergabeplattformBerlinAdapter.kennung: rib_ansicht.VergabeplattformBerlinAdapter,
         plattform_aumass.KENNUNG: plattform_aumass.PlattformAumassAdapter,

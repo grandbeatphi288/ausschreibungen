@@ -130,8 +130,12 @@ _KEIN_TEXT_ENDUNGEN = ("ID", "Code", "Date", "Time", "Indicator", "Numeric", "Qu
 def _texte(element: etree._Element, nur_deutsch: bool, mit_ziffern: bool = False, ausser: frozenset[str] = frozenset()) -> list[str]:
     """Lesbare Blatt-Texte eines Teilbaums in Dokumentreihenfolge; ``ausser``: lokale Namen von
     Teilbäumen, die ein eigener Abschnitt sind."""
+    return _texte_kinder(list(element), nur_deutsch, mit_ziffern, ausser)
+
+
+def _texte_kinder(kinder: list, nur_deutsch: bool, mit_ziffern: bool = False, ausser: frozenset[str] = frozenset()) -> list[str]:
     ergebnis: list[str] = []
-    for kind in element:
+    for kind in kinder:
         if not isinstance(kind.tag, str):
             continue
         name = _lokal(kind.tag)
@@ -156,38 +160,81 @@ def _texte(element: etree._Element, nur_deutsch: bool, mit_ziffern: bool = False
     return ergebnis
 
 
-def volltext_aus_eforms(wurzel: etree._Element) -> str | None:
-    """Lesbarer Volltext einer eForms-Bekanntmachung: Bekanntmachung (Verfahren, Auftraggeber,
-    Bedingungen), je Los ein Abschnitt, Änderungen, Ergebnis und je Organisation eine Zeile.
-    Codes, Kennungen, Datumsangaben und Wahrheitswerte stehen in den Feldern, nicht im Volltext;
-    bei mehrsprachigen Bekanntmachungen zählt nur der deutsche Text."""
+# Reihenfolge für Leser (Datenprüfung 26.11.2026, Schritt 4): UBL ordnet Bedingungen (Ausschlussgründe, Rechtsbehelf)
+# und Verfahren vor den Auftrag; rund 2.000 Volltexte begannen so mit §§ 123/124 GWB oder § 160 GWB.
+# Je Teil (Bekanntmachung, Los): Auftrag → Verfahren → Bedingungen → Übriges; Rechtsbehelf aller Teile am Schluss.
+TEIL_REIHENFOLGE = ("ProcurementProject", "TenderingProcess", "TenderingTerms")
+RECHTSBEHELF = "AppealTerms"
+
+
+def _teil_texte(element: etree._Element, nur_deutsch: bool, ausser: frozenset[str]) -> list[tuple[str, list[str]]]:
+    """Texte eines Teils (Wurzel oder Los) nach ``TEIL_REIHENFOLGE`` gruppiert, ohne Rechtsbehelf; (Name, Zeilen)."""
+    kinder = [k for k in element if isinstance(k.tag, str) and _lokal(k.tag) not in ausser and _lokal(k.tag) != "UBLExtensions"]
+    ohne = ausser | {RECHTSBEHELF}
+    gruppen = []
+    for name in TEIL_REIHENFOLGE:
+        gruppen.append((name, _texte_kinder([k for k in kinder if _lokal(k.tag) == name], nur_deutsch, ausser=ohne)))
+    gruppen.append(("", _texte_kinder([k for k in kinder if _lokal(k.tag) not in TEIL_REIHENFOLGE], nur_deutsch, ausser=ohne)))
+    return gruppen
+
+
+def eforms_abschnitte(wurzel: etree._Element) -> list[tuple[str, list[str]]]:
+    """Abschnitte (Überschrift, Zeilen) des eForms-Volltexts in Lesereihenfolge: Auftrag (Titel, Beschreibung),
+    Verfahren, Bedingungen, weitere Angaben, je Los ein Abschnitt (Auftrag des Loses zuerst), Änderungen, Ergebnis,
+    Rechtsbehelf, Organisationen. Jede Zeile nur einmal (der Titel wiederholt sich in den Losen)."""
     nur_deutsch = bool(wurzel.xpath(".//*[@languageID='DEU']"))
     gesehen: set[str] = set()
-    abschnitte: list[str] = []
+    abschnitte: list[tuple[str, list[str]]] = []
 
-    def abschnitt(ueberschrift: str | None, zeilen: list[str]) -> None:
+    def abschnitt(ueberschrift: str, zeilen: list[str]) -> None:
         neu = []
         for zeile in zeilen:
             if zeile not in gesehen:
                 gesehen.add(zeile)
                 neu.append(zeile)
         if neu:
-            abschnitte.append("\n".join(([ueberschrift] if ueberschrift else []) + neu))
+            abschnitte.append((ueberschrift, neu))
 
-    abschnitt(None, _texte(wurzel, nur_deutsch, ausser=frozenset({"ProcurementProjectLot"})))
-    for los in wurzel.xpath("cac:ProcurementProjectLot", namespaces=NS):
-        abschnitt(f"Los {_t(los, 'cbc:ID') or ''}".strip(), _texte(los, nur_deutsch))
+    ueberschriften = {"ProcurementProject": "Auftrag", "TenderingProcess": "Verfahren", "TenderingTerms": "Bedingungen", "": "Weitere Angaben"}
+    for name, zeilen in _teil_texte(wurzel, nur_deutsch, frozenset({"ProcurementProjectLot"})):
+        abschnitt(ueberschriften[name], zeilen)
+    lose = wurzel.xpath("cac:ProcurementProjectLot", namespaces=NS)
+    for los in lose:
+        abschnitt(f"Los {_t(los, 'cbc:ID') or ''}".strip(), [z for _, zeilen in _teil_texte(los, nur_deutsch, frozenset()) for z in zeilen])
     erweiterung = wurzel.xpath("ext:UBLExtensions//*[local-name()='EformsExtension']", namespaces=NS)
     if erweiterung:
         for name, ueberschrift in (("Changes", "Änderungen"), ("NoticeResult", "Ergebnis")):
             for teil in erweiterung[0].xpath(f"*[local-name()='{name}']"):
                 abschnitt(ueberschrift, _texte(teil, nur_deutsch))
+    rechtsbehelf = []
+    for teil in [wurzel, *lose]:
+        for element in teil.xpath(f"cac:TenderingTerms/cac:{RECHTSBEHELF}", namespaces=NS):
+            rechtsbehelf += _texte(element, nur_deutsch)
+    abschnitt("Rechtsbehelf", rechtsbehelf)
+    if erweiterung:
         organisationen = [
             ", ".join(_texte(org, nur_deutsch, mit_ziffern=True))
             for org in erweiterung[0].xpath("*[local-name()='Organizations']/*[local-name()='Organization']")
         ]
         abschnitt("Organisationen", [o for o in organisationen if o])
-    return "\n\n".join(abschnitte) or None
+    return abschnitte
+
+
+def volltext_aus_eforms(wurzel: etree._Element) -> str | None:
+    """Lesbarer Volltext einer eForms-Bekanntmachung (Abschnitte aus ``eforms_abschnitte``; der erste ohne
+    Überschrift, damit der Text mit dem Titel beginnt). Codes, Kennungen, Datumsangaben und Wahrheitswerte stehen
+    in den Feldern, nicht im Volltext; bei mehrsprachigen Bekanntmachungen zählt nur der deutsche Text."""
+    abschnitte = eforms_abschnitte(wurzel)
+    return "\n\n".join("\n".join(([u] if i else []) + z) for i, (u, z) in enumerate(abschnitte)) or None
+
+
+def volltext_html_aus_eforms(wurzel: etree._Element) -> str | None:
+    """Anzeigefassung des eForms-Volltexts: je Abschnitt eine Überschrift und ein Absatz; dieselben Elemente wie
+    ``importer/pdf_struktur.als_html`` (h4, p, br), jedes Textstück maskiert."""
+    from html import escape
+
+    abschnitte = eforms_abschnitte(wurzel)
+    return "\n".join(f"<h4>{escape(u)}</h4>\n<p>" + "<br>".join(escape(z) for z in zeilen) + "</p>" for u, zeilen in abschnitte) or None
 
 
 def zeitpunkt(datum: str | None, zeit: str | None = None) -> datetime | None:
@@ -586,6 +633,7 @@ def bekanntmachung_aus_eforms(
     versand = zeitpunkt(_t(wurzel, "cbc:IssueDate"), _t(wurzel, "cbc:IssueTime")) or zeitpunkt(_t(wurzel, "cbc:RequestedPublicationDate"))  # BT-05 / BT-738
     buyer_land = (_adresse(buyer_adresse_el) or Adresse()).land or "DE"
     volltext = volltext_aus_eforms(wurzel)
+    volltext_html = volltext_html_aus_eforms(wurzel) if volltext else None
 
     return Bekanntmachung(
         quelle=quelle,
@@ -633,6 +681,7 @@ def bekanntmachung_aus_eforms(
         auftragswert=wert,
         volltext=volltext,
         volltext_quelle="eforms" if volltext else None,
+        volltext_html=volltext_html,
         auftragsart=auftragsart,
         land=buyer_land,
     )

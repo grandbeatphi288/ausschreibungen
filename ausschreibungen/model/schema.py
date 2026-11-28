@@ -363,8 +363,8 @@ class Bekanntmachung(BaseModel):
     volltext: str | None = Field(default=None, description="Vollständiger, aufbereiteter Bekanntmachungstext")
     volltext_quelle: VolltextQuelle | None = Field(default=None, description="Herkunft des Volltexts: seite, pdf oder eforms")
     # Anzeigefassung des Bekanntmachungs-PDFs (importer/pdf_struktur.py, 27.11.2026): alle Optionen mit ☒/☐,
-    # Formularwerte, Tabellen; nur bei Herkunft pdf
-    volltext_html: str | None = Field(default=None, description="HTML-Anzeigefassung des PDF-Volltexts")
+    # Formularwerte, Tabellen; bei Herkunft eforms (28.11.2026) die Abschnitte mit Überschriften (model/eforms.py)
+    volltext_html: str | None = Field(default=None, description="HTML-Anzeigefassung des PDF- oder eForms-Volltexts")
     # Leistungstext: die Beschreibung der Leistung, getrennt vom übrigen Text (importer/leistung.py);
     # beim Import ermittelt, Grundlage der Kategorien
     leistungstext: str | None = Field(default=None, description="Beschreibung der geforderten Leistung")
@@ -386,7 +386,7 @@ class Bekanntmachung(BaseModel):
             self.volltext, self.volltext_quelle = None, None
         elif self.volltext_quelle is None:
             raise ValueError("Volltext ohne Angabe der Herkunft (volltext_quelle)")
-        if self.volltext_quelle != "pdf" or not self.volltext_html:
+        if self.volltext_quelle not in ("pdf", "eforms") or not self.volltext_html:
             self.volltext_html = None
         self._bereinigen()
         if not self.leistungstext:

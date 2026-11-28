@@ -551,12 +551,16 @@ def _nur_bekanntmachung(doc, rohdaten: bytes, abgerufen_am: datetime, veroeffent
     Plattform. Statt der Unterüberschriften Feldgruppen (``fieldset`` mit ``legend``: Ausschreibende
     Stelle, Beschreibung der Leistung, Hauptleistungsort, Fristen, Auftragsgegenstand, Weiterführende
     Informationen mit „Bekanntmachungs-ID“). Das verlinkte „PDF“ (``externalProject.do?method=showPDF``)
-    lieferte am 11.11.2026 nur 6 Byte und wird nicht geladen."""
+    lieferte am 11.11.2026 nur 6 Byte und führt seit November 2026 auf die Anmeldung (Keycloak, Probe 28.11.2026):
+    nicht laden. Volltext (Herkunft ``seite``, Datenprüfung Schritt 5): die Feldgruppen als „Bezeichnung: Wert“ je
+    Gruppe; rund 500 Ex-post- und Ex-ante-Meldungen von evergabe-nrw, vergabe-rlp und Brandenburg hatten keinen."""
     gruppen: dict[str, dict[str, str | None]] = {}
     cpv_texte: list[str] = []
+    abschnitte: list[str] = []
     for fs in doc.xpath("//fieldset[legend]"):
         name = h.text(h.erstes(fs, "./legend"))
         felder = {}
+        zeilen: list[str] = []
         for g in fs.xpath(".//div[contains(@class,'control-group')]"):
             label = (h.text(h.erstes(g, "./label")) or "").rstrip(":").rstrip(" 1)").strip()
             wert = h.text(h.erstes(g, ".//*[contains(@class,'controls')]")) or h.text(g)
@@ -564,6 +568,12 @@ def _nur_bekanntmachung(doc, rohdaten: bytes, abgerufen_am: datetime, veroeffent
                 felder.setdefault(label, wert)
             if name == "Auftragsgegenstand":
                 cpv_texte.append(h.text(g) or "")
+            if label and wert and wert != label and name != "Weiterführende Informationen":
+                zeilen.append(f"{label}: {wert}")
+            elif not label and wert and name != "Weiterführende Informationen":
+                zeilen.append(wert)
+        if zeilen:
+            abschnitte.append("\n".join([name or ""] + zeilen).strip())
         gruppen[name or ""] = felder
         if name == "Fristen":
             gruppen["_fristen_text"] = {"text": h.text(fs)}
@@ -601,6 +611,8 @@ def _nur_bekanntmachung(doc, rohdaten: bytes, abgerufen_am: datetime, veroeffent
         teilnahmefrist=h.zeitpunkt_de(teilnahme),
         veroeffentlicht_am=veroeffentlicht_am,
         auftragsart=h.auftragsart(leistung.get("Art der Leistung"), cpv),
+        volltext="\n\n".join(abschnitte) or None,
+        volltext_quelle="seite" if abschnitte else None,
     )
 
 

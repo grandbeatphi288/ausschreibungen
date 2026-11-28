@@ -20,8 +20,13 @@ from sqlalchemy.orm import Session
 from ausschreibungen.importer.gruppen import (
     Angaben,
     _eindeutig,
+    fristzeit,
+    fristzeit_konflikt,
     gruppenschluessel,
+    ist_losnummer,
     kennwoerter,
+    los_konflikt,
+    losbezeichnung,
     normalisieren,
     titel_kennzeichnend,
     verfahrensschluessel,
@@ -120,6 +125,39 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
     return {w for w, je_quelle in titel_je.items() if any(len(set(t.values())) > 1 for t in je_quelle.values())}
 
 
+# Gruppenschlüssel, die zwei Lose derselben Plattform nicht verbinden (``gruppen.los_konflikt``); ``titel_los`` enthält die
+# Losbezeichnung selbst
+LOS_ARTEN = frozenset({"referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag"})
+# Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
+FRISTTAG_ARTEN = frozenset({"titel_fristtag"})
+
+
+def _fristzeit_konflikt_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben) -> bool:
+    eigene = fristzeit(angaben.angebotsfrist)
+    if not eigene:
+        return False
+    return any(fristzeit_konflikt(eigene, fristzeit(f)) for f in sitzung.scalars(
+        select(BekanntmachungZeile.angebotsfrist).where(
+            BekanntmachungZeile.gruppe_id == gruppe_id, BekanntmachungZeile.angebotsfrist.is_not(None),
+            (BekanntmachungZeile.quelle != angaben.quelle) | (BekanntmachungZeile.quell_id != angaben.quell_id),
+        ).distinct()
+    ))
+
+
+def _los_konflikt_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben) -> bool:
+    if not angaben.losbezeichnung:
+        return False
+    abfrage = select(BekanntmachungZeile.quelle, BekanntmachungZeile.quell_id, BekanntmachungZeile.titel, BekanntmachungZeile.kurzbeschreibung).where(
+        BekanntmachungZeile.gruppe_id == gruppe_id
+    )
+    if not ist_losnummer(angaben.losbezeichnung):
+        abfrage = abfrage.where(BekanntmachungZeile.quelle == angaben.quelle)
+    for quelle, quell_id, titel, kurz in sitzung.execute(abfrage):
+        if los_konflikt(angaben.quelle, angaben.quell_id, angaben.losbezeichnung, quelle, quell_id, losbezeichnung(titel, kurz)):
+            return True
+    return False
+
+
 def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: Angaben, jetzt: datetime) -> bool:
     """Setzt die Spalte ``art.spalte`` der Zeile; True, wenn dadurch eine weitere (quelle, quell_id) zum
     Verbund kam, der schon eine andere Bekanntmachung hatte."""
@@ -139,6 +177,8 @@ def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: 
         if art is GRUPPE:
             mehrdeutig = {w for a, w in schluessel if a in REFERENZ_ARTEN and w in vorhanden and _mehrdeutig(sitzung, vorhanden[w], zeile, angaben)}
             mehrdeutig |= {w for a, w in schluessel if a in PRUEF_ARTEN and w in vorhanden and not _vertraeglich_mit_gruppe(sitzung, vorhanden[w], angaben)}
+            mehrdeutig |= {w for a, w in schluessel if a in LOS_ARTEN and w in vorhanden and _los_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
+            mehrdeutig |= {w for a, w in schluessel if a in FRISTTAG_ARTEN and w in vorhanden and _fristzeit_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
             schluessel = [(a, w) for a, w in schluessel if w not in mehrdeutig]
             vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
         kandidaten |= set(vorhanden.values())
@@ -219,39 +259,68 @@ class Neuaufbau:
         return z
 
 
+class _Haufen:
+    """Zeilen, die ein geprüfter Schlüssel verbinden darf: verträgliche Auftraggeber (``PRUEF_ARTEN``) und keine
+    zwei Lose derselben Plattform (``LOS_ARTEN``)."""
+
+    def __init__(self, erste: int) -> None:
+        self.erste = erste
+        self.woerter: set[str] = set()
+        self.lose: set[tuple[str, str, str]] = set()  # (quelle, quell_id, Losbezeichnung)
+        self.zeiten: set[str] = set()  # Uhrzeiten der Fristen (``FRISTTAG_ARTEN``)
+
+    def passt(self, los: tuple[str, str, str], woerter: set[str], kennzeichnend: bool, pruefen: bool, zeit: str = "") -> bool:
+        if any(los_konflikt(*los, *anderes) for anderes in self.lose):
+            return False
+        if any(fristzeit_konflikt(zeit, andere) for andere in self.zeiten):
+            return False
+        return not pruefen or kennzeichnend or bool(self.woerter & woerter)
+
+    def aufnehmen(self, los: tuple[str, str, str], woerter: set[str], zeit: str = "") -> None:
+        self.lose.add(los)
+        self.woerter |= woerter
+        if zeit:
+            self.zeiten.add(zeit)
+
+
 def _aufbauen(
     art: _Art, zeilen: list, ohne: frozenset[str] | set[str] = frozenset(), gruppe_von: dict[int, int] | None = None
 ) -> tuple[dict[int, int], dict[int, list[tuple[str, str]]]]:
     """Union-Find über Zeilen-IDs; liefert Zeile → Wurzel und Wurzel → Schlüssel. ``ohne``: Schlüssel, die
     nicht verbinden (mehrdeutige Referenzen). Schlüssel aus ``PRUEF_ARTEN`` verbinden nur verträgliche
-    Auftraggeber (``vertraeglich``); unverträgliche bilden eigene Haufen, der Schlüssel bleibt beim ersten.
+    Auftraggeber (``vertraeglich``), Schlüssel aus ``LOS_ARTEN`` keine zwei Lose derselben Plattform
+    (``gruppen.los_konflikt``); Unverträgliche bilden eigene Haufen, der Schlüssel bleibt beim ersten.
     ``gruppe_von`` (Verfahren): Zeilen derselben Dubletten-Gruppe gehören zum selben Verfahren."""
     uf = _UnionFind()
     erste: dict[str, int] = {}
-    haufen: dict[str, list[tuple[int, set[str]]]] = {}  # PRUEF-Schlüssel → [(erste Zeile, Kennwörter)]
+    haufen: dict[str, list[_Haufen]] = {}  # geprüfte Schlüssel → verträgliche Teilmengen
     je_bekanntmachung: dict[tuple[str, str], int] = {}
     erste_der_gruppe: dict[int, int] = {}
     schluessel_von: dict[int, list[tuple[str, str]]] = {}
     mit_gruppe: set[int] = set()
+    geprueft = (PRUEF_ARTEN | LOS_ARTEN | FRISTTAG_ARTEN) if art is GRUPPE else frozenset()
     for z in zeilen:
         schluessel = []
         uf.vereinen(je_bekanntmachung.setdefault((z.quelle, z.quell_id), z.id), z.id)  # Versionen bleiben zusammen
+        los = (z.quelle, z.quell_id, z.angaben.losbezeichnung)
         for a, wert in art.regeln(z.angaben):
             if wert in ohne:
                 continue
-            if a not in PRUEF_ARTEN:
+            if a not in geprueft:
                 schluessel.append((a, wert))
                 uf.vereinen(erste.setdefault(wert, z.id), z.id)
                 continue
             liste = haufen.setdefault(wert, [])
-            woerter = set(kennwoerter(z.angaben.auftraggeber_name))
-            treffer = 0 if liste and titel_kennzeichnend(z.angaben.titel) else next((i for i, (_, w) in enumerate(liste) if w & woerter), None)
+            woerter = set(kennwoerter(z.angaben.auftraggeber_name)) if a in PRUEF_ARTEN else set()
+            kennzeichnend = a not in PRUEF_ARTEN or titel_kennzeichnend(z.angaben.titel)
+            zeit = fristzeit(z.angaben.angebotsfrist) if a in FRISTTAG_ARTEN else ""
+            treffer = next((i for i, h in enumerate(liste) if h.passt(los, woerter, kennzeichnend, a in PRUEF_ARTEN, zeit)), None)
             if treffer is None:
-                liste.append((z.id, woerter))
+                liste.append(_Haufen(z.id))
                 treffer = len(liste) - 1
             else:
-                uf.vereinen(liste[treffer][0], z.id)
-                liste[treffer][1].update(woerter)
+                uf.vereinen(liste[treffer].erste, z.id)
+            liste[treffer].aufnehmen(los, woerter, zeit)
             if treffer == 0:
                 schluessel.append((a, wert))
         if gruppe_von is not None and z.id in gruppe_von:
@@ -285,11 +354,11 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart=r.bekanntmachungsart, titel=r.titel,
             auftraggeber_name=r.auftraggeber_name, referenznummer=r.referenznummer, angebotsfrist=r.angebotsfrist,
             auftraggeber_plz=r.auftraggeber_plz, verfahrenskennung=r.verfahrenskennung,
-            vorgaenger=tuple(r.vorgaenger_bekanntmachungen or ()),
+            vorgaenger=tuple(r.vorgaenger_bekanntmachungen or ()), losbezeichnung=losbezeichnung(r.titel, r.kurzbeschreibung),
         ))
         for r in sitzung.execute(select(
             B.id, B.quelle, B.quell_id, B.bekanntmachungsart, B.titel, B.auftraggeber_name, B.referenznummer,
-            B.angebotsfrist, B.auftraggeber_plz, B.verfahrenskennung, B.vorgaenger_bekanntmachungen,
+            B.angebotsfrist, B.auftraggeber_plz, B.verfahrenskennung, B.vorgaenger_bekanntmachungen, B.kurzbeschreibung,
         ).order_by(B.id))
     ]
     ergebnis = Neuaufbau(zeilen=len(zeilen))

@@ -145,15 +145,15 @@ def _neu_kategorisieren(zeile: BekanntmachungZeile) -> None:
     zeile_zuordnen(standard_katalog(), zeile)
 
 
-Texte = tuple[str, str | None, str | None]  # (Volltext, Leistungstext, Herkunft des Leistungstexts)
+Texte = tuple[str, str | None, str | None, str | None]  # (Volltext, Leistungstext, Herkunft des Leistungstexts, Anzeigefassung)
 
 
 def _datenservice_texte(sitzung: Session, bedingung) -> list[tuple[str, int, Texte, str | None]]:
     abfrage = select(
         BekanntmachungZeile.quell_id, BekanntmachungZeile.version, BekanntmachungZeile.volltext, BekanntmachungZeile.leistungstext,
-        BekanntmachungZeile.leistungstext_quelle, BekanntmachungZeile.vergabeunterlagen_url,
+        BekanntmachungZeile.leistungstext_quelle, BekanntmachungZeile.volltext_html, BekanntmachungZeile.vergabeunterlagen_url,
     ).where(BekanntmachungZeile.quelle == DATENSERVICE, BekanntmachungZeile.volltext.is_not(None), bedingung)
-    return [(q, v, (t, lt, ltq), url) for q, v, t, lt, ltq, url in sitzung.execute(abfrage)]
+    return [(q, v, (t, lt, ltq, html), url) for q, v, t, lt, ltq, html, url in sitzung.execute(abfrage)]
 
 
 def _merken(texte: dict[str, tuple[int, Texte]], schluessel: str, version: int, text: Texte) -> None:
@@ -163,16 +163,17 @@ def _merken(texte: dict[str, tuple[int, Texte]], schluessel: str, version: int, 
 
 def _uebernehmen(zeile: BekanntmachungZeile, texte: Texte) -> None:
     """Volltext (und, wenn die Zeile keinen hat, Leistungstext) der Datenservice-Bekanntmachung übernehmen."""
-    zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = texte[0], "eforms", None
+    zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = texte[0], "eforms", texte[3]
     if texte[1] and not zeile.leistungstext:
         zeile.leistungstext, zeile.leistungstext_quelle = texte[1], texte[2]
     _neu_kategorisieren(zeile)
 
 
 def _offen(sitzung: Session, ziel: str) -> list[BekanntmachungZeile]:
-    """Zeilen ohne Volltext; bei cosinex auch die mit dem Seitentext der Verfahrensangaben. Nur die Spalten
-    des Abgleichs werden geladen, der Rest erst bei einer Übernahme."""
-    bedingung = BekanntmachungZeile.volltext.is_(None)
+    """Zeilen ohne Volltext; bei cosinex auch die mit dem Seitentext der Verfahrensangaben. Dazu übernommene
+    eForms-Texte ohne Anzeigefassung (vor dem 28.11.2026 in alter Reihenfolge übernommen; einmalig neu). Nur die
+    Spalten des Abgleichs werden geladen, der Rest erst bei einer Übernahme."""
+    bedingung = BekanntmachungZeile.volltext.is_(None) | ((BekanntmachungZeile.volltext_quelle == "eforms") & BekanntmachungZeile.volltext_html.is_(None))
     if ziel in COSINEX:
         bedingung = bedingung | (BekanntmachungZeile.volltext_quelle == "seite")
     spalten = (BekanntmachungZeile.id, BekanntmachungZeile.quelle, BekanntmachungZeile.quell_id, BekanntmachungZeile.gruppe_id, BekanntmachungZeile.bekanntmachungsart)
@@ -194,12 +195,12 @@ def _cosinex_texte(sitzung: Session, ids: set[str]) -> dict[str, tuple[int, Text
     nach_zeile = {z: (cx, v) for cx, (v, z) in beste.items()}
     zeilen_ids = sorted(nach_zeile)
     for start in range(0, len(zeilen_ids), 500):
-        abfrage = select(BekanntmachungZeile.id, BekanntmachungZeile.volltext, BekanntmachungZeile.leistungstext, BekanntmachungZeile.leistungstext_quelle).where(
-            BekanntmachungZeile.id.in_(zeilen_ids[start : start + 500])
-        )
-        for zeilen_id, text, lt, ltq in sitzung.execute(abfrage):
+        abfrage = select(
+            BekanntmachungZeile.id, BekanntmachungZeile.volltext, BekanntmachungZeile.leistungstext, BekanntmachungZeile.leistungstext_quelle, BekanntmachungZeile.volltext_html,
+        ).where(BekanntmachungZeile.id.in_(zeilen_ids[start : start + 500]))
+        for zeilen_id, text, lt, ltq, html in sitzung.execute(abfrage):
             cx, version = nach_zeile[zeilen_id]
-            texte[cx] = (version, (text, lt, ltq))
+            texte[cx] = (version, (text, lt, ltq, html))
     return texte
 
 
@@ -274,10 +275,10 @@ def _ueber_gruppe(sitzung: Session, offen: list[BekanntmachungZeile]) -> int:
     texte: dict[int, Texte] = {}
     zeilen_ids = sorted(set(zuordnung.values()))
     for start in range(0, len(zeilen_ids), 500):
-        abfrage = select(BekanntmachungZeile.id, BekanntmachungZeile.volltext, BekanntmachungZeile.leistungstext, BekanntmachungZeile.leistungstext_quelle).where(
-            BekanntmachungZeile.id.in_(zeilen_ids[start : start + 500])
-        )
-        texte |= {zeilen_id: (text, lt, ltq) for zeilen_id, text, lt, ltq in sitzung.execute(abfrage)}
+        abfrage = select(
+            BekanntmachungZeile.id, BekanntmachungZeile.volltext, BekanntmachungZeile.leistungstext, BekanntmachungZeile.leistungstext_quelle, BekanntmachungZeile.volltext_html,
+        ).where(BekanntmachungZeile.id.in_(zeilen_ids[start : start + 500]))
+        texte |= {zeilen_id: (text, lt, ltq, html) for zeilen_id, text, lt, ltq, html in sitzung.execute(abfrage)}
     for zeile, zeilen_id in zuordnung.items():
         _uebernehmen(zeile, texte[zeilen_id])
     return len(zuordnung)

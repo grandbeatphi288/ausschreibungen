@@ -90,6 +90,10 @@ class Liste:
     # 25.11.2026 (Edewecht): Regex auf den ganzen Text des Eintrags, der passen muss; sonst fällt er weg (Beiträge mit
     # dem nie gepflegten Status „offen“ ohne Datum, nur die mit Auftragnehmer sind belegte Vergaben)
     pflicht: str | None = None
+    # 28.11.2026 (Löcknitz-Penkun): der Zusatz entfällt, wenn der Titel ihn schon enthält (Kopf „Gemeinde Grambow –
+    # Errichtung von zwei Löschwasserbrunnen“, Auftragsgegenstand „Errichtung von zwei Löschwasserbrunnen“). Nur je Liste,
+    # damit sich die Quell-IDs der bestehenden Stellen mit Zusatz nicht ändern
+    zusatz_ohne_wiederholung: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +252,8 @@ def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None) -> str:
         # Welle 27 (Hohe Börde „Los 27 TischlerarbeitenOrt der Ausführung: …“): der Nachspann gilt auch für den Zusatz
         if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, zusatz, re.I)) and zusatz[:v.start()].strip():
             zusatz = zusatz[:v.start()].strip()
-        titel = f"{titel} – {zusatz}"
+        if not (liste.zusatz_ohne_wiederholung and h.norm(zusatz).lower() in h.norm(titel).lower()):
+            titel = f"{titel} – {zusatz}"
     if liste.titel_rubrik and rubrik is not None and (gruppe := " ".join(zeilen(rubrik))):
         titel = f"{gruppe} – {titel}"
     return h.norm(titel.strip(" -–:→›»")) or titel  # Kernen: Pfeil des Akkordeon-Knopfs
@@ -956,6 +961,17 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("leinefelde-worbis.de", "Stadt Leinefelde-Worbis", "TH", (Liste(
         "/de/rathaus/stadtverwaltung/ausschreibungen-bekanntmachungen/bekanntmachungen/", r'<li class="accordion-item"',
         bereich=(r'class="xhtmlcomponent component-accordion', r"</main>|<footer"), titel=(r"Leistung",), art=_V, auftraggeber=()),)),
+    # --- Welle 30 (28.11.2026) ---
+    # Amt Löcknitz-Penkun: je Verfahren ein Kasten mit Kopf „TT.MM.JJJJ Gemeinde … – Maßnahme“. „Auftragsvergaben“ nach dem
+    # VHB-Muster (a) Auftraggeber mit „Name: …“, b) Verfahren, c) Auftragsgegenstand = Gewerk, e) beauftragtes Unternehmen)
+    # oder mit verlinkter EU-Bekanntmachung; „Bau“ = Ausschreibungen mit PDF der Bekanntmachung, dazwischen eine
+    # „Vorinformation im Rahmen der Binnenmarktrelevanz“
+    Stelle("amt-loecknitz-penkun.de", "Amt Löcknitz-Penkun", "MV", tuple(Liste(
+        pfad, r'<div class="textbox">\s*<h3>', bereich=(r'<main id="main"', r"</main>"), titel_vorspann=r"\d{1,2}\.\d{1,2}\.\d{4}\s*",
+        titel_zusatz=r"Auftragsgegenstand", zusatz_ohne_wiederholung=True, datum_muster=r"^\d{1,2}\.\d{1,2}\.\d{4}\s",
+        auftraggeber=(r"Name",), art_muster=arten) for pfad, arten in (
+            ("/ALP/Ausschreibung_Vergabe/auftragsvergaben.php", ((r".", _V),)),
+            ("/ALP/Ausschreibung_Vergabe/bau.php", ((r"^\S+\s+Vorinformation", _P), (r".", _A)))))),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 

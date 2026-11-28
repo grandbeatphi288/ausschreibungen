@@ -32,6 +32,7 @@ import zipfile
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime
 
+from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.model.schema import Bekanntmachung
@@ -40,6 +41,16 @@ KENNUNG = "deutsche-evergabe"
 BASIS_URL = "https://portal.deutsche-evergabe.de"
 LISTE = f"{BASIS_URL}/dashboards/GetPresentationTenderList?id={{art}}&BL=&CPV=&startid=&UID="
 MODAL = f"{BASIS_URL}/verfahren/BekSummaryModal/{{guid}}?isProd=true&FullSize=false&DashOff=true&UID="
+# Bekanntmachungstext als PDF (Datenprüfung 28.11.2026, Schritt 5): jedes Modal verlinkt im Reiter „Bekanntmachung“
+# den Dokumentbetrachter ``/Documentviewer/DocViewerIframe/<Dokument-GUID>`` (alle 5.700 Rohdateien, auch die 3.678
+# Zuschläge, deren Volltext fehlte); der Download liefert das PDF wie bei bayvebe (Probe 28.11.2026: 200, application/pdf)
+DOKUMENT = f"{BASIS_URL}/Documentviewer/docdownload?isProd=True&TempData=False&id={{dok}}"
+DOKUMENT_GUID = re.compile(r"/Documentviewer/DocViewerIframe/([0-9a-fA-F-]{36})")
+
+
+def dokument_ids(modal: bytes) -> list[str]:
+    """Dokument-GUIDs des Reiters „Bekanntmachung“ (in der Reihenfolge der Seite, ohne Doppelte)."""
+    return list(dict.fromkeys(DOKUMENT_GUID.findall(modal.decode("utf-8", "replace"))))
 ARTEN = {"V": "auftragsbekanntmachung", "Z": "vergabebekanntmachung", "I": "vorinformation"}
 EINTRAG = re.compile(rb"\{[^{}]*\}")
 GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -121,6 +132,20 @@ class DeutscheEvergabeAdapter(h.ListenAdapter):
 
     def einzel_url(self, quell_id: str, version: int | None = None) -> str:
         return detail_url(quell_id)
+
+    dokument_url = DOKUMENT  # bayvebe: eigener Host
+
+    def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
+        """Bekanntmachungs-PDFs aus dem Reiter „Bekanntmachung“ des Modals (Rohdatei = ZIP aus Liste und Modal)."""
+        _, _, modal = entbuendeln(inhalt)
+        pdfs = []
+        for dok in dokument_ids(modal):
+            antwort = self.abrufer.get(self.dokument_url.format(dok=dok))
+            h.antwort_pruefen(antwort, f"Bekanntmachungs-PDF {quell_id}")
+            if not begleit.ist_pdf(antwort.content):
+                raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: kein PDF ({antwort.headers.get('content-type')})")
+            pdfs.append(antwort.content)
+        return pdfs
 
     def einzel_laden(self, quell_id: str, version: int | None = None) -> tuple[bytes, str]:
         for art in ARTEN:

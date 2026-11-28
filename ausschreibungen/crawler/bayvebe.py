@@ -26,10 +26,8 @@ Verbindung zur Herkunftsplattform zeigt der Link unter „Internetadresse“.
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 
-from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import deutsche_evergabe as de
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.model.schema import Bekanntmachung
@@ -39,20 +37,17 @@ BASIS_URL = "https://bayvebe.bayern.de"
 LISTE = f"{BASIS_URL}/verfahren/GetPresentationTenderList_Bayern?id={{art}}&BL=&CPV="
 MODAL = f"{BASIS_URL}/verfahren/BekSummaryModal_Bayern/{{guid}}?isProd=true"
 DOKUMENT = f"{BASIS_URL}/Documentviewer/docdownload?isProd=True&TempData=False&id={{dok}}"
-DOKUMENT_GUID = re.compile(r"/Documentviewer/DocViewerIframe/([0-9a-fA-F-]{36})")
+DOKUMENT_GUID = de.DOKUMENT_GUID
+dokument_ids = de.dokument_ids  # Dokument-GUIDs des Reiters „Bekanntmachung“ (gemeinsam mit deutsche-evergabe)
 
 
 def detail_url(guid: str) -> str:
     return MODAL.format(guid=guid)
 
 
-def dokument_ids(modal: bytes) -> list[str]:
-    """Dokument-GUIDs des Reiters „Bekanntmachung“ (in der Reihenfolge der Seite, ohne Doppelte)."""
-    return list(dict.fromkeys(DOKUMENT_GUID.findall(modal.decode("utf-8", "replace"))))
-
-
 class BayvebeAdapter(de.DeutscheEvergabeAdapter):
     kennung = KENNUNG
+    dokument_url = DOKUMENT
 
     def _liste(self, art: str) -> list[tuple[dict, bytes]]:
         if art not in self._listen:
@@ -69,17 +64,6 @@ class BayvebeAdapter(de.DeutscheEvergabeAdapter):
 
     def einzel_url(self, quell_id: str, version: int | None = None) -> str:
         return detail_url(quell_id)
-
-    def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
-        _, _, modal = de.entbuendeln(inhalt)
-        pdfs = []
-        for dok in dokument_ids(modal):
-            antwort = self.abrufer.get(DOKUMENT.format(dok=dok))
-            h.antwort_pruefen(antwort, f"Bekanntmachungs-PDF {quell_id}")
-            if not begleit.ist_pdf(antwort.content):
-                raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: kein PDF ({antwort.headers.get('content-type')})")
-            pdfs.append(antwort.content)
-        return pdfs
 
     @staticmethod
     def parse(rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:

@@ -29,6 +29,16 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   Löschgruppenfahrzeugs …“). Gemessen an den 807 Fällen, die nach dem ersten Umbau noch getrennt
   waren (27.11.2026): 792 verbunden; „Trockenbauarbeiten“ der TU Darmstadt und des Bezirksamts
   Hamburg-Mitte mit zufällig gleicher Frist bleiben getrennt. Prüfung in ``verbund.py``.
+* ``titel_los``: Titel + Frist (oder Vergabenummer) + Losbezeichnung (``losbezeichnung``). Führt eine Plattform
+  mehrere Lose unter demselben Titel als eigene Bekanntmachungen (DÖE: „Sanierung EFH Südostallee 223“, elf
+  Gewerke), verbindet keiner der Schlüssel oben zwei Bekanntmachungen derselben Plattform mit verschiedener
+  Losbezeichnung (``los_konflikt``); dieser Schlüssel hält dann dasselbe Los zusammen. Im Verfahren bleiben
+  die Lose zusammen.
+* ``titel_fristtag``: Titel + Kalendertag der Frist (deutsche Zeit) + Auftraggeber. service-bund, aumass und HAD
+  liefern die Frist nur als Datum (00:00), ``titel_frist`` vergleicht minutengenau: Messung 28.11.2026 fand
+  7.769 getrennte Dubletten (docs/messung-dubletten-ketten-2026-11-28.md). Verbindet nur Zeilen, von denen
+  höchstens eine Uhrzeit hat oder deren Uhrzeit gleich ist (``fristzeit_konflikt``): 10:00 und 10:30 am selben Tag
+  bleiben getrennt (Lose). Nur für Gruppen; Verfahren folgen den Gruppen.
 
 Verfahrensschlüssel (ohne Stufe): dieselben drei, dazu
 
@@ -55,6 +65,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 UMLAUTE = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 NICHT_ALNUM = re.compile(r"[^a-z0-9]+")
@@ -106,6 +117,7 @@ class Angaben:
     auftraggeber_plz: str | None = None
     verfahrenskennung: str | None = None
     vorgaenger: tuple[str, ...] = ()
+    losbezeichnung: str = ""
 
     @classmethod
     def aus(cls, obj, *, plz: str | None = None) -> "Angaben":
@@ -125,7 +137,80 @@ class Angaben:
             auftraggeber_plz=plz,
             verfahrenskennung=getattr(obj, "verfahrenskennung", None),
             vorgaenger=tuple(getattr(obj, "vorgaenger_bekanntmachungen", None) or ()),
+            losbezeichnung=losbezeichnung(obj.titel, getattr(obj, "kurzbeschreibung", None)),
         )
+
+
+# „Los 3“, „Los-Nr. 12“ in der Kurzbeschreibung (normalisiert)
+_LOS_NUMMER = re.compile(r"\blos\s*(?:nr\s*)?(\d{1,3})\b")
+LOS_PRAEFIX_HOECHSTENS_WOERTER = 8
+LOS_ERSTE_ZEILE_HOECHSTENS_WOERTER = 15
+# Vorsätze, die kein Los bezeichnen („Die Vergabestelle gibt bekannt, dass die Ausschreibung „…“ aufgehoben …“)
+_LOS_KEIN_PRAEFIX = frozenset({"bekannt", "ausschreibung", "vergabestelle", "bekanntmachung", "aufgehoben", "auftraggeber"})
+
+
+def losbezeichnung(titel: str | None, kurzbeschreibung: str | None) -> str:
+    """Was ein Los unter gleich betitelten Bekanntmachungen *einer* Plattform unterscheidet (leer, wenn nichts):
+    „Los 2“ in der Kurzbeschreibung oder das Gewerk vor dem Titel („Bauhauptgewerk EFH Sanierung Südostallee 223“
+    / „Stahlbauarbeiten EFH Sanierung …“ mit Titel „Sanierung EFH Südostallee 223“). Plattformen wie das DÖE
+    führen jedes Los als eigene Bekanntmachung unter dem Titel des Bauvorhabens (Auswertung 28.11.2026)."""
+    kb = normalisieren(kurzbeschreibung)
+    if not kb:
+        return ""
+    m = _LOS_NUMMER.search(kb)
+    if m:
+        return f"los {int(m.group(1))}"
+    t = normalisieren(titel)
+    if len(t) < 8:
+        return ""
+    # Titel als eigene spätere Zeile: die erste Zeile benennt das Los, auch wenn sie länger ist
+    # („Fenster- und Türenarbeiten inkl. Tischlerarbeiten EFH Sanierung Südostallee 223“ / Titel-Zeile)
+    zeilen = [z for z in (normalisieren(z) for z in (kurzbeschreibung or "").splitlines()) if z]
+    if len(zeilen) > 1 and zeilen[0] != t and t in zeilen[1:]:
+        erste = zeilen[0].split()
+        if len(erste) <= LOS_ERSTE_ZEILE_HOECHSTENS_WOERTER and not _LOS_KEIN_PRAEFIX & set(erste):
+            return zeilen[0]
+    pos = kb.find(t)
+    if pos <= 0:
+        return ""
+    vorsatz = kb[:pos].split()
+    if not 1 <= len(vorsatz) <= LOS_PRAEFIX_HOECHSTENS_WOERTER or _LOS_KEIN_PRAEFIX & set(vorsatz):
+        return ""
+    return " ".join(vorsatz)
+
+
+def los_konflikt(a_quelle: str, a_quell_id: str, a_los: str, b_quelle: str, b_quell_id: str, b_los: str) -> bool:
+    """Zwei Bekanntmachungen mit verschiedenen Losbezeichnungen sind verschiedene Lose. Losnummern („los 2“) gelten
+    über Plattformen hinweg, ein Gewerk vor dem Titel nur innerhalb einer Plattform: andere Plattformen schreiben die
+    Kurzbeschreibung anders („Erfüllungsort: …“)."""
+    if not a_los or not b_los or a_los == b_los or (a_quelle, a_quell_id) == (b_quelle, b_quell_id):
+        return False
+    return a_quelle == b_quelle or (ist_losnummer(a_los) and ist_losnummer(b_los))
+
+
+def ist_losnummer(los: str) -> bool:
+    return los.startswith("los ") and los[4:].isdigit()
+
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def fristtag(frist: datetime) -> str:
+    """Kalendertag der Frist in deutscher Zeit."""
+    return frist.astimezone(BERLIN).strftime("%Y-%m-%d")
+
+
+def fristzeit(frist: datetime | None) -> str:
+    """Uhrzeit der Frist in deutscher Zeit; leer, wenn die Quelle nur das Datum liefert (00:00)."""
+    if frist is None:
+        return ""
+    t = frist.astimezone(BERLIN).strftime("%H:%M")
+    return "" if t == "00:00" else t
+
+
+def fristzeit_konflikt(a: str, b: str) -> bool:
+    """Zwei Fristen desselben Tages mit verschiedener Uhrzeit sind verschiedene Ausschreibungen (Lose)."""
+    return bool(a and b and a != b)
 
 
 def _plz(wert: str | None) -> str:
@@ -153,6 +238,14 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         # nur mit Prüfung der Auftraggeber (verbund._vertraeglich); Verfahren folgen den Gruppen
         frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
         schluessel.append(("titel_frist_lose", _kuerzen(f"tl:{praefix}{titel}|{frist}")))
+    if a.angebotsfrist and titel and auftraggeber and praefix:
+        # Quellen mit Frist nur als Datum (service-bund, aumass, HAD: 00:00); verbindet nur, wenn höchstens eine Seite
+        # eine Uhrzeit hat (verbund.FRISTTAG_ARTEN, ``fristzeit_konflikt``)
+        schluessel.append(("titel_fristtag", _kuerzen(f"td:{praefix}{titel}|{fristtag(a.angebotsfrist)}|{auftraggeber}")))
+    if a.losbezeichnung and titel and praefix and (a.angebotsfrist or ref):
+        # verbindet dasselbe Los, wenn die Titel-Schlüssel wegen anderer Lose der Plattform nicht verbinden (verbund.LOS_ARTEN)
+        frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M") if a.angebotsfrist else ""
+        schluessel.append(("titel_los", _kuerzen(f"tlos:{praefix}{titel}|{frist}|{ref}|{a.losbezeichnung}")))
     return schluessel
 
 

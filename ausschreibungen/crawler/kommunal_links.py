@@ -81,8 +81,11 @@ LEERER_LINKTEXT = re.compile(r"^(?:Bekanntmachung|Download|herunterladen|hier|me
                              r"|(?:Ausführliche Informationen:\s*)?Hier zum Download|Details anzeigen"  # Welle 12: Winnweiler, Überlingen
                              r"|Bekanntmachung der Auftragsvergabe"  # Welle 15, Rust: Gegenstand in der Überschrift
                              r"|Link Vergabebekanntmachung)$", re.I)  # Welle 16, Ueckermünde: Maßnahme und Los davor
-FORMULAR = re.compile(r"Eigenerkl[äa]rung|Bieterdatei|Bieterkartei|Tariftreue|Mustererkl[äa]rung|Formular|Stellenausschreibung"
-                      r"|Formblatt", re.I)  # Welle 13: Amt Lütjenburg „Formblatt 124 zur Bestätigung der Eignung“
+# Welle 13: Amt Lütjenburg „Formblatt 124 zur Bestätigung der Eignung“. 28.11.2026 (Bad Bramstedt-Land „Formular 341
+# Information über eine Beauftragung - VOB B 2023.22“): das ausgefüllte VHB-Formblatt 341 ist die Information über einen
+# vergebenen Auftrag, kein Vordruck für Bieter
+FORMULAR = re.compile(r"Eigenerkl[äa]rung|Bieterdatei|Bieterkartei|Tariftreue|Mustererkl[äa]rung|Formular(?![\s_-]*341)|Stellenausschreibung"
+                      r"|Formblatt(?![\s_-]*341)", re.I)
 DAB = re.compile(r"deutsches-ausschreibungsblatt\.de/VN/([A-Za-z0-9][\w.-]+)")
 
 
@@ -175,6 +178,10 @@ class Liste:
     # 26.11.2026 (Rastatt „Prallwände, Projekt-Nr.: ZVS-2026-007, Veröffentlichungsdatum: 3. November 2026“): Regex auf den
     # Titel (vor Vor- und Nachspann), Gruppe 1 ist das Datum der Veröffentlichung, auch mit Monatsnamen
     datum_text: str | None = None
+    # 28.11.2026 (Geestequelle, Jimdo-Downloadmodul): der Gegenstand steht im Modul neben dem Link („cc-m-download-title“),
+    # nicht im Linktext („Download“ bzw. das Symbol). (Regex auf den Anfang des Moduls, Regex mit Gruppe 1 = Titel im
+    # Modul); der Treffer gilt als Linktext, beide Links des Moduls bekommen ihn
+    titel_modul: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -452,6 +459,21 @@ def _teaser_kopf(roh: bytes, start: int, ende: int, skripte: list[tuple[int, int
     return kopf if kopf and _klartext(kopf) else None
 
 
+def _titel_im_modul(roh: bytes, start: int, muster: tuple[str, str]) -> tuple[str, tuple[int, int]] | None:
+    """``Liste.titel_modul``: Titel im Modul, das den Link enthält (letzter Modulanfang vor dem Link bis zum nächsten),
+    und die Spanne des Moduls; sie ist der Listeneintrag in der Rohdatei, damit der Parser den Titel wiederfindet. Im
+    Fragment allein (Modul ab Anfang) gilt der Anfang 0."""
+    anfang_re = re.compile(muster[0].encode(), re.I)
+    anfang = max((a.start() for a in anfang_re.finditer(roh, max(0, start - 8000), start + 1)), default=-1)
+    if anfang < 0:
+        return None
+    naechstes = anfang_re.search(roh, anfang + 1)
+    ende = min(naechstes.start() if naechstes else len(roh), anfang + 8000)
+    t = re.compile(muster[1].encode(), re.I | re.S).search(roh, anfang, ende)
+    titel = _klartext(t.group(1)) if t else ""
+    return (titel, (anfang, ende)) if titel else None
+
+
 def titel_mit_ueberschrift(ueberschrift: bytes, titel: str, linktext: str) -> tuple[str, date | None]:
     """„Maßnahme – Gewerk“ aus Überschrift und Linktext; ein Datum vorn in der Überschrift ist die Veröffentlichung.
     Folgt der Überschrift ein Absatz (``kontext="ueberschrift_absatz"``), gilt „Überschrift – Absatz“ als Kopf."""
@@ -614,6 +636,9 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
             abfrage = "&".join(p for p in teile.query.split("&") if not re.fullmatch(liste.abfrage_weg, p))
             url = url.split("?", 1)[0] + (f"?{abfrage}" if abfrage else "")
         linktext = WEG.sub("", DATEIINFO.sub("", _klartext(m.group(2)))).strip()
+        modul = _titel_im_modul(roh, m.start(), liste.titel_modul) if liste.titel_modul else None
+        if modul:
+            linktext = modul[0]
         datei_datum = None
         datum_kontext: bytes | None = None
         if p := PDF_DOKUMENT.search(linktext):
@@ -625,7 +650,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         # 26.11.2026: „div“ = innerstes <div> um den Link (Lüneburg, Neos-Downloadliste: Text und Link „Download“ daneben)
         tag = {"p": b"p", "absatz": b"p", "tr": b"tr", "div": b"div"}.get(liste.kontext or "", b"li")
         bereich = _umgebendes_li(roh, m.start(), m.end(), skripte, tag)
-        fragment = roh[bereich[0]:bereich[1]] if bereich else m.group(0)
+        fragment = roh[bereich[0]:bereich[1]] if bereich else (roh[modul[1][0]:modul[1][1]] if modul else m.group(0))
         text = WEG.sub("", DATEIINFO.sub(" ", _klartext(fragment))).strip() if bereich else linktext
         treffer = _treffer_im_fragment(fragment, seiten_url, liste, muster) if bereich and linktext else []
         if len(treffer) > 1:
@@ -2731,6 +2756,42 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
     Stelle("schmalkalden.de", "Stadt Schmalkalden", "TH", (Liste(
         "/ausschreibungen-2/", _WP_PDF, _V, bereich=(r"Abgeschlossene Ausschreibungen", r"</main>|<footer"),
         titel_vorspann=r"Bekanntmachung vergebener Auftr(?:ag|äge)\s*[-–]?\s*", bindestrich=True),)),
+))
+
+# --- Welle 30 (28.11.2026): die in Welle 29 zurückgestellten Stellen mit eigenem Aufbau ------------------------------------
+# Löcknitz-Penkun steht als Textblöcke in kommunal_textbloecke. Weiter zurückgestellt: VG Selters (die Maßnahme steht nur in
+# der ersten Tabellenzeile einer Gruppe, die übrigen Zeilen nennen nur das Los – eine Zuordnung über Zeilen hinweg wäre
+# geraten).
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Amt Gnoien „Bekanntmachung über zu vergebene Aufträge“ (Text: „Zu folgenden Maßnahmen wurden Aufträge erteilt“):
+    # Tabelle Maßnahme | Vergabe-Nr. | veröffentlicht am, Linktext „Gemeinde … - Gegenstand“, das Amt vergibt für seine
+    # Gemeinden. Die Zeile liefert das Datum der Veröffentlichung; Nummer und Datum fallen aus dem Titel
+    Stelle("amt-gnoien.de", "Amt Gnoien", "MV", (Liste(
+        "/Auftraege.cfm", r"^/fckresources/File/Ausschreibungen/Vergabeauftr_ge/[^/]+\.pdf$", _V, kontext="tr",
+        datum_text=r"(\d{2}\.\d{2}\.\d{4})\s*$", titel_nachspann=r"\s+\S+/\S+/\d{4}\s+\d{2}\.\d{2}\.\d{4}\s*$",
+        auftraggeber_titel=r"^((?:Gemeinde|Amt|Stadt|Warbelstadt)\s.+?)\s+[-–]\s"),)),
+    # Samtgemeinde Geestequelle (Jimdo): „Auftragsvergaben nach VOB/A und UVGO“, je Maßnahme eine Überschrift, je Gewerk
+    # ein Downloadmodul (Titel im Modul, Dateiname „341 Information über Auftrag <Firma>.pdf“)
+    Stelle("geestequelle.de", "Samtgemeinde Geestequelle", "NI", (Liste(
+        "/b%C3%BCrgerservice-1/ausschreibungen-vergaben/", r"^/app/download/\d+/[^/]+\.pdf$", _V, kontext="ueberschrift",
+        titel_modul=(r'class="j-module n j-downloadDocument', r'class="cc-m-download-title">(.*?)</div>'),
+        bereich=(r"Auftragsvergaben nach VOB/A", r'id="cc-m-[^"]*"[^>]*><h\d[^>]*>\s*Kontakt|</body>')),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    # Gnarrenburg „Zuschlagserteilungen“ (die Seite „Ausschreibungen“ verweist nur auf die Vergabeplattform)
+    Stelle("gnarrenburg.de", "Gemeinde Gnarrenburg", "NI", (_no(
+        "/rathaus-buergerservice/bekanntmachungen/zuschlagserteilungen/", _V, bereich=(r"<main\b", r"</main>"),
+        titel_vorspann=r"(?:Auftragsvergabe|Zuschlagserteilung)\s*:\s*"),)),
+))
+VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
+    # Amt Bad Bramstedt-Land „Vergebene Aufträge“: je Auftrag ein Kasten mit Verfahren, Maßnahme und Gewerk als Absätze über
+    # dem Link (Formblatt 341 „Information über eine Beauftragung …“ als Linktext). Titel = Kopf des Kastens; ein Linktext
+    # mit Formblatt bzw. „Information über …“ fällt weg (er wiederholt den Gegenstand), einer mit eigenem Gewerk bleibt
+    # (Weddelbrook: zwei Dateien in einem Kasten, „…VOB_F_2024.10_-_Fenster_u._Tueren_sig“)
+    Stelle("amt-bad-bramstedt-land.de", "Amt Bad Bramstedt-Land", "SH", (_vp(
+        "/seite/560156/vergebene-auftr%C3%A4ge.html", art=_V, kontext="teaser",
+        titel_nachspann=r"\s+–\s+(?:\d{3}[\s_]|145-|Information|Formular|Auftragsbekanntmachung|Bekanntmachung Auftragserteilung$)[^–]*$",
+        datum_text=r"Auftragsbekanntmachung vom (\d{1,2}\.\d{1,2}\.\d{4})"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

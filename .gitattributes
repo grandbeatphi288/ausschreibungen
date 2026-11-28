@@ -149,3 +149,5 @@ tests/fixtures/service-bund/** -text
 # Welle 23 (24.11.2026)
 tests/fixtures/bieterportal-kfw/** -text
 tests/fixtures/aok-ausschreibungen/** -text
+# Welle 31 (28.11.2026)
+tests/fixtures/kommunal-cross7/** -text

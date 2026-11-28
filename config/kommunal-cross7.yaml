@@ -1,0 +1,23 @@
+# kommunal-cross7: Nachrichtenmodul cross-7 (cm city media) auf den Seiten von Kommunen, Welle 31 (28.11.2026,
+# crawler/kommunal_cross7.py). Die Seiten laden ihre Meldungen per Skript aus der öffentlichen Schnittstelle
+# api.cross-7.de (ohne Anmeldung); der Adapter liest dieselbe Schnittstelle: Rubriken, Listen (Seiten zu 50), Meldung als
+# JSON, PDFs der Meldung. Stellen: Oberkirch, Waldshut-Tiengen, Waldachtal, Hohentengen (Landkreis Sigmaringen), die vier
+# von 92 bekannten cross-7-Kommunen mit eigener Rubrik für vergebene Aufträge (Recherche-Sitzung, Notiz
+# cross7-2026-11-28.md). robots.txt (geprüft 28.11.2026): api.cross-7.de hat keine (404); die Seiten der Kommunen sperren
+# nur SEO-Bots. Nutzungsbedingungen der Schnittstelle nicht gefunden: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: kommunal-cross7
+name: Kommunen mit Vergaben im Nachrichtenmodul cross-7
+basis_url: https://api.cross-7.de/public/news
+land: DE
+region: Baden-Württemberg
+zugangsart: api
+produktfamilie: cross-7 (cm city media)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 31
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-11-28
+befund_quelle: https://api.cross-7.de/robots.txt
+freigabe: testphase

@@ -79,9 +79,9 @@ ul.knapp { margin: 0; padding-left: 18px; }
 <section class="karte">
   <details{% if modell.volltext_html %} open{% endif %}><summary>Volltext der Bekanntmachung <span class="leise klein">({{ anzeige.TEXTQUELLEN.get(modell.volltext_quelle, modell.volltext_quelle) }}, {{ "{:,}".format(modell.volltext | length).replace(",", ".") }} Zeichen, Originalsprache {{ modell.sprache }})</span></summary>
     {% if modell.volltext_html %}
-    {# Entsteht in importer/pdf_struktur.py aus maskierten Textstücken; der Filter prüft die Elemente vor der Ausgabe #}
+    {# Entsteht in importer/pdf_struktur.py bzw. model/eforms.py aus maskierten Textstücken; der Filter prüft die Elemente vor der Ausgabe #}
     <div class="volltext">{{ modell.volltext_html | volltext_html }}</div>
-    <p class="leise klein">☒ angekreuzt · ☐ nicht angekreuzt · <span style="color:var(--akzent);font-weight:600">farbig</span>: eingetragener Wert</p>
+    {% if modell.volltext_quelle == "pdf" %}<p class="leise klein">☒ angekreuzt · ☐ nicht angekreuzt · <span style="color:var(--akzent);font-weight:600">farbig</span>: eingetragener Wert</p>{% endif %}
     <details class="klein"><summary>Als reinen Text anzeigen</summary><pre class="text" style="margin-top:8px">{{ modell.volltext }}</pre></details>
     {% else %}
     <pre class="text" style="margin-top:8px">{{ modell.volltext }}</pre>

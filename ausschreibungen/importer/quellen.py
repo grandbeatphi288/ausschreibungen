@@ -32,6 +32,7 @@ from ausschreibungen.crawler import (
     evergabe_sachsen_anhalt,
     had,
     kommunal_ceasy,
+    kommunal_cross7,
     kommunal_dvv,
     kommunal_geocms,
     kommunal_links,
@@ -118,6 +119,7 @@ registrieren(vergabe24_whitelabel.KENNUNG, vergabe24_whitelabel.bekanntmachung_a
 registrieren(dab_kommunal.KENNUNG, dab_kommunal.bekanntmachung_aus_datei)  # Welle 21
 registrieren(service_bund.KENNUNG, service_bund.bekanntmachung_aus_datei)  # Welle 22
 registrieren(aok_ausschreibungen.KENNUNG, aok_ausschreibungen.bekanntmachung_aus_datei)  # Welle 23: DTVP-Projektraum
+registrieren(kommunal_cross7.KENNUNG, kommunal_cross7.bekanntmachung_aus_datei)  # Welle 31: Meldung als JSON
 for _eva in eva_coindms.ADAPTER:  # e-VA-Bieterportale (Welle 9): Rohdatei ist die Tabellenzeile
     registrieren(_eva.kennung, _eva.aus_datei, mit_dateiname=True)  # 24.11.2026: „vergeben-…“ im Dateinamen
 # RIB-Ansichten der Landesportale (Welle 8): RIB-Detailseiten unter der Kennung des Portals, dazu die eigenen
