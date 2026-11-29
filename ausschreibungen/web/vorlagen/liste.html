@@ -105,13 +105,14 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 
 {% for t in ergebnis.treffer %}
 <article class="karte treffer">
-  <h2>{% if t.eu %}<span class="eu" title="EU-weite Ausschreibung (oberhalb der Schwelle)">EU</span>{% endif %}<a href="/bekanntmachung/{{ t.id }}">{{ t.titel }}</a></h2>
+  <h2>{% if t.eu %}<span class="eu" title="EU-weite Ausschreibung (oberhalb der Schwelle)">EU</span>{% endif %}<a href="/bekanntmachung/{{ t.id }}"{% if t.titel|length > 300 %} title="{{ t.titel }}"{% endif %}>{{ t.titel | truncate(300, False, " …", 0) }}</a></h2>
   <div class="zeile">
     <span>{{ t.auftraggeber_name }}{% if t.auftraggeber_ort %}, {{ t.auftraggeber_ort }}{% endif %}</span>
     {% if t.entfernung_km is not none %}<span title="Lage aus: {{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }}">≈ {{ "%.0f"|format(t.entfernung_km) }} km ({{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }})</span>{% endif %}
     {% if t.angebotsfrist %}<span class="frist">Angebotsfrist {{ t.angebotsfrist | zeitpunkt }}</span>
     {% elif t.teilnahmefrist %}<span class="frist">Teilnahmefrist {{ t.teilnahmefrist | zeitpunkt }}</span>{% endif %}
-    {% if t.veroeffentlicht_am %}<span>veröffentlicht {{ t.veroeffentlicht_am | zeitpunkt }}</span>{% endif %}
+    {% if t.veroeffentlicht_am %}<span>veröffentlicht {{ t.veroeffentlicht_am | zeitpunkt }}</span>
+    {% elif t.eingang_am %}<span title="Die Quelle nennt kein Veröffentlichungsdatum">Eingang bei uns {{ t.eingang_am | zeitpunkt }}</span>{% endif %}
   </div>
   {% if t.auszug %}<div class="auszug">{{ t.auszug | hervorheben }}</div>{% endif %}
   <div class="zeile">

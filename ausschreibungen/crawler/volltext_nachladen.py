@@ -25,12 +25,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 
 from ausschreibungen.crawler import begleit
-from ausschreibungen.crawler.ablage import Ablage
+from ausschreibungen.crawler.ablage import Ablage, ordner_tag
 from ausschreibungen.crawler.http import BotSperre, RobotsVerbot
 from ausschreibungen.crawler.status import Fortschritt, Gesehen, Status
 from ausschreibungen.messung import Lastmesser
@@ -168,10 +168,10 @@ def nachladen(
                 if len(leer) >= SAMMELN:
                     leer_schreiben()
                 continue
-            tag = date.fromisoformat(eintrag.pfad.split("/")[1])
+            tag, ohne_datum = ordner_tag(eintrag.pfad.split("/")[1])
             jetzt = datetime.now(timezone.utc)
             for nr, inhalt in enumerate(pdfs, start=1):
-                ziel, _ = ablage.speichern(kennung, tag, begleit.dateiname(eintrag.quell_id, nr), inhalt)
+                ziel, _ = ablage.speichern(kennung, tag, begleit.dateiname(eintrag.quell_id, nr), inhalt, ohne_datum=ohne_datum)
                 status.merken(kennung, begleit.status_id(eintrag.quell_id, nr), 1, inhalts_hash(inhalt), ablage.relativ(ziel), jetzt, None, None)
             ergebnis.mit_pdf += 1
             ergebnis.pdfs += len(pdfs)

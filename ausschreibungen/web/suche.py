@@ -123,6 +123,7 @@ class Treffer:
     angebotsfrist: datetime | None
     teilnahmefrist: datetime | None
     veroeffentlicht_am: datetime | None
+    eingang_am: datetime | None
     bundesland: str | None
     gruppe_id: int | None
     auszug: str = ""
@@ -202,6 +203,11 @@ def _text_sqlite(gruppen: list[list[tuple[str, bool]]]):
         teile = [(~gesamt.contains(wort)) if neg else gesamt.contains(wort) for wort, neg in gruppe]
         alternativen.append(and_(*teile))
     return or_(*alternativen)
+
+
+def _neueste():
+    """Reihenfolge „neueste zuerst“: Veröffentlichung laut Quelle, ohne sie der Eingang bei uns (Revision 0013)."""
+    return func.coalesce(B.veroeffentlicht_am, B.eingang_am, B.abgerufen_am).desc()
 
 
 def _frist():
@@ -307,7 +313,7 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
     sortierung = anfrage.wirksame_sortierung
     seltenheit = _seltenheit(sitzung, dialekt, anfrage.begriffe()) if anfrage.locker and sortierung == "relevanz" else None
     if sortierung == "relevanz" and (tsq is not None or seltenheit is not None):
-        reihenfolge = [B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+        reihenfolge = [_neueste(), B.id.desc()]
         if tsq is not None:
             reihenfolge.insert(0, func.ts_rank_cd(literal_column("suchvektor"), tsq).desc())
         if seltenheit is not None:
@@ -315,12 +321,12 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
     elif sortierung == "frist":
         reihenfolge = [_frist().asc().nulls_last(), B.id.desc()]
     elif sortierung == "entfernung" and zentrum is not None:
-        reihenfolge = [_abstand_quadrat(zentrum).asc(), B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+        reihenfolge = [_abstand_quadrat(zentrum).asc(), _neueste(), B.id.desc()]
     else:
-        reihenfolge = [B.veroeffentlicht_am.desc().nulls_last(), B.id.desc()]
+        reihenfolge = [_neueste(), B.id.desc()]
     seite = max(1, anfrage.seite)
     spalten = [B.id, B.quelle, B.quell_id, B.version, B.titel, B.auftraggeber_name, B.auftraggeber_ort, B.bekanntmachungsart, B.auftragsart,
-               B.kategorien, B.angebotsfrist, B.teilnahmefrist, B.veroeffentlicht_am, B.bundesland, B.gruppe_id, B.ort_herkunft,
+               B.kategorien, B.angebotsfrist, B.teilnahmefrist, B.veroeffentlicht_am, B.eingang_am, B.bundesland, B.gruppe_id, B.ort_herkunft,
                B.breite, B.laenge]
     text = func.coalesce(B.leistungstext, B.kurzbeschreibung, B.langbeschreibung, "")
     if tsq is not None:

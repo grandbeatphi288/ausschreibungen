@@ -364,6 +364,47 @@ def _cmd_eu_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_datum(args: argparse.Namespace) -> int:
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.crawler.ablage import datenverzeichnis
+    from ausschreibungen.importer import datum
+    from ausschreibungen.model import db
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    archiv = datenverzeichnis(args.daten) / "raw" / "archive"
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            if args.eingang:
+                print(f"Eingang: {datum.eingang_setzen(sitzung)} Zeilen gesetzt", flush=True)
+                return 0
+            angaben = datum.angaben_laden(sitzung, args.kennung)
+            sitzung.rollback()
+            nachweis = {}
+            if args.nachweis:
+                with open(args.nachweis, encoding="utf-8") as datei:
+                    nachweis = datum.nachweis_lesen(datei)
+            bericht = datum.entscheiden(angaben, lambda rel: (archiv / rel).read_bytes(), nachweis, melden=lambda z: print(z, flush=True))
+            for (quelle, host), zahlen in sorted(bericht.je_stelle.items()):
+                if zahlen["abruftag"] or zahlen["offen"]:
+                    print(f"{quelle}\t{host or '-'}\tseite {zahlen['seite']}\tliste {zahlen['liste']}\tabruftag {zahlen['abruftag']}\toffen {zahlen['offen']}")
+            for text in bericht.fehler[:20]:
+                print(f"  nicht lesbar: {text}")
+            print(f"Datum: {bericht.geprueft} Zeilen geprüft, {dict(bericht.zahlen())}, {len(bericht.fehler)} nicht lesbar")
+            if args.schreiben:
+                print(f"geschrieben, {datum.schreiben(sitzung, bericht)} Veröffentlichungsdaten geleert")
+            else:
+                print("Probelauf, nichts geändert (--schreiben zum Eintragen)")
+    finally:
+        engine.dispose()
+    return 0
+
+
 def _cmd_geo(args: argparse.Namespace) -> int:
     from ausschreibungen.geo import bestand_bundesland, bestand_verorten
     from ausschreibungen.model import db
@@ -594,6 +635,15 @@ def _parser() -> argparse.ArgumentParser:
     p_eu.add_argument("--alle", action="store_true", help="alle Zeilen (nach geänderten Regeln); sonst nur solche ohne Status")
     p_eu.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_eu.set_defaults(func=_cmd_eu_status)
+
+    p_datum = sub.add_parser("datum", help="Eingang bei uns und Veröffentlichung laut Quelle im Bestand trennen (Server); ohne --schreiben nur Probelauf")
+    p_datum.add_argument("--eingang", action="store_true", help="nur eingang_am füllen (frühester Abruf)")
+    p_datum.add_argument("--kennung", help="nur diese Plattform")
+    p_datum.add_argument("--nachweis", help="Tage der Liste aus den Crawl-Protokollen: kette<TAB>schlüssel<TAB>tag oder -")
+    p_datum.add_argument("--schreiben", action="store_true", help="Herkunft eintragen und Abruftage aus dem Veröffentlichungsdatum nehmen")
+    p_datum.add_argument("--daten", help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN")
+    p_datum.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_datum.set_defaults(func=_cmd_datum)
 
     p_geo = sub.add_parser("geo", help="Lage (Breite, Länge) für die Umkreissuche aus dem Ortsverzeichnis setzen, ohne Neu-Import (Server)")
     p_geo.add_argument("--alle", action="store_true", help="alle Zeilen (nach einer neuen Ortsdatei); sonst nur solche ohne Lage")

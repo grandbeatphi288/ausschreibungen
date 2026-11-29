@@ -59,23 +59,24 @@ import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ausschreibungen.categories.katalog import standard_katalog
 from ausschreibungen.categories.zuordnung import fuer_modell
 from ausschreibungen.importer.leistung import leistungstext_ermitteln
 from ausschreibungen.crawler import begleit
-from ausschreibungen.crawler.ablage import datenverzeichnis
+from ausschreibungen.crawler.ablage import datenverzeichnis, ordner_tag
 from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import ex_post_beleg
 from ausschreibungen.geo import bundesland_aus_plz
 from ausschreibungen.importer import felder, quellen, verbund, volltext
+from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
 from ausschreibungen.model import db
@@ -91,6 +92,7 @@ from ausschreibungen.model.tabellen import (
 BERLIN = ZoneInfo("Europe/Berlin")
 FEHLERBEISPIELE_MAX = 50
 NICHT_IMPORTIEREN = frozenset({"_logs"})
+ABRUFTAG = "abruftag"  # veroeffentlicht_herkunft: Ordnertag verworfen (importer/datum.py)
 # Quellenfehler: fehlendes Pflichtfeld, das die Quelle selbst nicht angibt (Feld → Bezeichnung)
 QUELLENFEHLER_FELDER = {"auftraggeber_name": "ohne Auftraggeber"}
 QUELLENFEHLER_MIN = 5  # bis zu so vielen je Plattform und Lauf nie auffällig
@@ -206,8 +208,10 @@ def rohdateien(wurzel: Path, kennung: str | None = None) -> Iterator[Path]:
 def _veroeffentlicht_aus_pfad(relativ: Path) -> datetime | None:
     if len(relativ.parts) >= 3:
         try:
-            tag = date.fromisoformat(relativ.parts[1])
+            tag, ohne_datum = ordner_tag(relativ.parts[1])
         except ValueError:
+            return None
+        if ohne_datum:  # „2026-11-28_eingang“: die Quelle nennt kein Datum, der Ordner ist der Abruftag
             return None
         return datetime.combine(tag, datetime.min.time(), tzinfo=BERLIN)
     return None
@@ -250,9 +254,27 @@ def gruppe_zuordnen(sitzung: Session, zeile: BekanntmachungZeile, modell: Bekann
 def _felder_uebertragen(zeile: BekanntmachungZeile, modell: Bekanntmachung) -> None:
     frisch = zeile_aus_modell(modell, importiert_am=zeile.importiert_am)
     for spalte in BekanntmachungZeile.__table__.columns:
-        if spalte.name in ("id", "importiert_am", "gruppe_id", "verfahren_id", "rohdatei"):
+        if spalte.name in ("id", "importiert_am", "gruppe_id", "verfahren_id", "rohdatei", "eingang_am", "veroeffentlicht_herkunft"):
             continue
         setattr(zeile, spalte.name, getattr(frisch, spalte.name))
+
+
+def _datum_herkunft(modell: Bekanntmachung, ordnertag: datetime | None, bisher: str | None) -> str | None:
+    """Herkunft des Veröffentlichungsdatums (Revision 0013): ``liste`` = Ordnertag (Liste bzw. Export der Quelle), ``seite`` =
+    Angabe der Rohdatei; ``abruftag`` bleibt an der Zeile, solange die Rohdatei selbst kein Datum nennt."""
+    if modell.veroeffentlicht_am is None:
+        return bisher if bisher == ABRUFTAG else None
+    return "liste" if ordnertag is not None and modell.veroeffentlicht_am == ordnertag else "seite"
+
+
+def _eingang(sitzung: Session, quelle: str, quell_id: str, abgerufen_am: datetime) -> datetime:
+    """Erster Abruf der (quelle, quell_id): der früheste bekannte Eingang, sonst dieser Abruf."""
+    B = BekanntmachungZeile
+    frueher = sitzung.scalar(select(func.min(func.coalesce(B.eingang_am, B.abgerufen_am))).where(B.quelle == quelle, B.quell_id == quell_id))
+    if frueher is None:
+        return abgerufen_am
+    frueher = frueher if frueher.tzinfo else frueher.replace(tzinfo=timezone.utc)  # SQLite (Tests) liefert ohne Zeitzone
+    return min(frueher, abgerufen_am)
 
 
 EX_POST_TITEL = re.compile(
@@ -316,6 +338,8 @@ def datei_verarbeiten(
         vorhanden.rohdatei = rohdatei
     if vorhanden is not None and not ersetzen:
         return "uebersprungen", False
+    if vorhanden is not None and vorhanden.veroeffentlicht_herkunft == ABRUFTAG:
+        veroeffentlicht_am = None  # Bestandskorrektur (importer/datum.py): der Ordnertag dieser Rohdatei ist der Abruftag
     modell = quellen.parsen(kennung, inhalt, abgerufen_am, veroeffentlicht_am, dateiname)
     if modell.quelle != kennung:
         raise ValueError(f"Parser liefert Quelle {modell.quelle!r}, erwartet {kennung!r}")
@@ -349,6 +373,8 @@ def datei_verarbeiten(
     kurz = {"quell_id": quell_id_kuerzen(modell.quell_id), "original_nr": quell_id_kuerzen(modell.original_nr)}
     if kurz != {"quell_id": modell.quell_id, "original_nr": modell.original_nr}:
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | kurz)
+    # Überlange Titel (29.11.2026): nach der Einstufung, die den ganzen Titel sieht; vor dem Leistungstext, der die Beschreibung bekommt
+    modell = titel_modul.kuerzen(modell)
     # Leistungstext (Abschnitt 7): Abschnitt des Bekanntmachungs-PDFs, sonst Beschreibung der Quelle
     leistung, leistung_quelle = leistungstext_ermitteln(modell.kurzbeschreibung, modell.langbeschreibung, pdf_text)
     if (leistung, leistung_quelle) != (modell.leistungstext, modell.leistungstext_quelle):
@@ -362,11 +388,16 @@ def datei_verarbeiten(
         if (modell.quell_id, modell.version) != (vorhanden.quell_id, vorhanden.version):
             modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"quell_id": vorhanden.quell_id, "version": vorhanden.version})
         _felder_uebertragen(vorhanden, modell)
+        vorhanden.veroeffentlicht_herkunft = _datum_herkunft(modell, veroeffentlicht_am, vorhanden.veroeffentlicht_herkunft)
+        if vorhanden.eingang_am is None:
+            vorhanden.eingang_am = _eingang(sitzung, vorhanden.quelle, vorhanden.quell_id, abgerufen_am)
         verknuepft = gruppe_zuordnen(sitzung, vorhanden, modell, jetzt)
         return "aktualisiert", verknuepft
     modell, art = einordnen(sitzung, modell)
     zeile = zeile_aus_modell(modell, importiert_am=jetzt)
     zeile.rohdatei = rohdatei
+    zeile.veroeffentlicht_herkunft = _datum_herkunft(modell, veroeffentlicht_am, None)
+    zeile.eingang_am = _eingang(sitzung, modell.quelle, modell.quell_id, abgerufen_am)
     verknuepft = gruppe_zuordnen(sitzung, zeile, modell, jetzt)
     sitzung.add(zeile)
     return art, verknuepft

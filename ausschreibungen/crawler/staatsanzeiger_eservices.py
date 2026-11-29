@@ -210,6 +210,11 @@ ABSCHNITT = re.compile(
     re.I)
 
 
+TITEL_KOPF = re.compile(r"Bezeichnung des Auftrag(?:e)?s|Auftragsgegenstand|Gegenstand des Auftrags", re.I)
+# Vordruck 1232EU: unter II.1.1 (gleiche Überschrift) stehen die Daten der Veröffentlichung, die Maßnahme erst unter II.1.2
+KEIN_TITEL = re.compile(r"^(?:Absendung der EU-Bekanntmachung|Tag der Veröffentlichung im Beschafferprofil)", re.I)
+
+
 def pdf_felder(text: str) -> dict[str, str | None]:
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     werte: dict[str, str | None] = {}
@@ -221,7 +226,12 @@ def pdf_felder(text: str) -> dict[str, str | None]:
         # Befund 18.11.2026 (660497, Stadtbau Aschaffenburg): Kopf ohne Überschrift, „Name, Straße Nr., PLZ Ort,“ in einer Zeile
         name = next((m.group(1).strip() for z in zeilen if (m := ANSCHRIFT_ZEILE.match(z))), None)
     werte["auftraggeber"] = name
-    titel = _zeilen_nach(zeilen, re.compile(r"Bezeichnung des Auftrag(?:e)?s|Auftragsgegenstand|Gegenstand des Auftrags", re.I), ABSCHNITT, 3)
+    titel: list[str] = []
+    for i, zeile in enumerate(zeilen):
+        if TITEL_KOPF.search(zeile):
+            titel = _zeilen_nach(zeilen[i:], TITEL_KOPF, ABSCHNITT, 3)
+            if titel and not KEIN_TITEL.match(titel[0]):
+                break
     werte["titel"] = " ".join(titel) or None
     nummer = next((m.group(1).strip() for z in zeilen if (m := re.match(r"^Vergabe-?(?:nummer|nr\.?)\s*:?\s+(\S.*)$", z, re.I))), None)
     werte["vergabenummer"] = nummer

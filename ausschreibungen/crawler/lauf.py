@@ -179,7 +179,7 @@ def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh:
     if bekannt is not None and bekannt.inhalts_hash == hash_wert:
         ergebnis.unveraendert += 1
         return
-    pfad, _ = ablage.speichern(adapter.kennung, roh.tag, roh.dateiname, roh.inhalt)
+    pfad, _ = ablage.speichern(adapter.kennung, roh.tag, roh.dateiname, roh.inhalt, ohne_datum=roh.veroeffentlicht_am is None)
     parse_fehler: str | None = None
     kurz: dict | None = None
     if roh.begleitdatei:

@@ -101,6 +101,7 @@ class BekanntmachungZeile(Basis):
         Index("ix_bekanntmachung_quelle_quell_id", "quelle", "quell_id"),
         Index("ix_bekanntmachung_angebotsfrist", "angebotsfrist"),
         Index("ix_bekanntmachung_veroeffentlicht_am", "veroeffentlicht_am"),
+        Index("ix_bekanntmachung_eingang_am", "eingang_am"),  # 0013
         Index("ix_bekanntmachung_referenznummer", "referenznummer"),
         Index("ix_bekanntmachung_gruppe_id", "gruppe_id"),
         Index("ix_bekanntmachung_quelle_hash", "quelle", "inhalts_hash"),  # Import/Reparse finden Rohdateien über den Hash (0002)
@@ -151,6 +152,10 @@ class BekanntmachungZeile(Basis):
     bindefrist: Mapped[date | None] = mapped_column(Date)
     eroeffnungstermin: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     veroeffentlicht_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Revision 0013: Veröffentlichung nur laut Quelle (Herkunft ``seite``, ``liste`` oder ``abruftag`` = Ordnertag
+    # verworfen, weil die Quelle kein Datum nennt); Eingang = erster Abruf der (quelle, quell_id) bei uns
+    veroeffentlicht_herkunft: Mapped[str | None] = mapped_column(String(16))
+    eingang_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     auftragswert: Mapped[float | None] = mapped_column(Float)
 
     # Volltext (Revision 0004); steht nur hier, nicht zusätzlich im Dump ``felder``
@@ -338,6 +343,7 @@ def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> Bekannt
         bindefrist=modell.bindefrist,
         eroeffnungstermin=modell.eroeffnungstermin,
         veroeffentlicht_am=modell.veroeffentlicht_am,
+        eingang_am=modell.abgerufen_am,
         auftragswert=modell.auftragswert,
         volltext=modell.volltext,
         volltext_quelle=modell.volltext_quelle,

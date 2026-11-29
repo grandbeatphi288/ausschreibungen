@@ -217,7 +217,8 @@ def zeitraum(jetzt: datetime, tage: int = ZEITRAUM_TAGE) -> tuple[datetime, date
 
 
 def zeilen_im_zeitraum(sitzung: Session, kennung: str, von: datetime, bis: datetime):
-    zeitpunkt = func.coalesce(BekanntmachungZeile.veroeffentlicht_am, BekanntmachungZeile.importiert_am)
+    # ohne Datum der Quelle der Eingang bei uns (Revision 0013)
+    zeitpunkt = func.coalesce(BekanntmachungZeile.veroeffentlicht_am, BekanntmachungZeile.eingang_am, BekanntmachungZeile.importiert_am)
     abfrage = (
         select(BekanntmachungZeile)
         .where(BekanntmachungZeile.quelle == kennung, zeitpunkt >= von, zeitpunkt <= bis)
@@ -286,8 +287,10 @@ def anzahl_bekanntmachungen(sitzung: Session, kennung: str, von: datetime | None
     Vergleichsgröße für die plattformseitige Gesamtzahl. ``von``/``bis`` None = ohne Zeitgrenze
     (Plattformen, deren Gesamtzahl den aktuellen Bestand ohne Zeitfenster angibt)."""
     abfrage = select(func.count(func.distinct(BekanntmachungZeile.quell_id))).where(BekanntmachungZeile.quelle == kennung)
+    # ohne Datum der Quelle zählt der Eingang bei uns (vor Revision 0013 stand dort der Abruftag im Veröffentlichungsdatum)
+    zeitpunkt = func.coalesce(BekanntmachungZeile.veroeffentlicht_am, BekanntmachungZeile.eingang_am, BekanntmachungZeile.importiert_am)
     if von is not None:
-        abfrage = abfrage.where(BekanntmachungZeile.veroeffentlicht_am >= von)
+        abfrage = abfrage.where(zeitpunkt >= von)
     if bis is not None:
-        abfrage = abfrage.where(BekanntmachungZeile.veroeffentlicht_am <= bis)
+        abfrage = abfrage.where(zeitpunkt <= bis)
     return int(sitzung.scalar(abfrage) or 0)

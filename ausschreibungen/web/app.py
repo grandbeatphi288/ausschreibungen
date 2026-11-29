@@ -431,7 +431,7 @@ def api_suche(request: Request) -> JSONResponse:
                     "auftraggeber": t.auftraggeber_name, "ort": t.auftraggeber_ort, "bekanntmachungsart": t.bekanntmachungsart,
                     "auftragsart": t.auftragsart, "kategorien": t.kategorien, "bundesland": t.bundesland,
                     "angebotsfrist": _iso(t.angebotsfrist), "teilnahmefrist": _iso(t.teilnahmefrist),
-                    "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "auch_bei": t.auch_bei, "eu": t.eu,
+                    "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "eingang_am": _iso(t.eingang_am), "auch_bei": t.auch_bei, "eu": t.eu,
                 }
                 for t in ergebnis.treffer
             ],

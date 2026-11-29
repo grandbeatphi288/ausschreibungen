@@ -27,6 +27,7 @@ from ausschreibungen.importer.gruppen import (
     kennwoerter,
     los_konflikt,
     losbezeichnung,
+    merkmale,
     normalisieren,
     titel_kennzeichnend,
     verfahrensschluessel,
@@ -78,7 +79,86 @@ def _zusammenlegen(sitzung: Session, art: _Art, ziel: int, andere: set[int]) -> 
     sitzung.execute(delete(art.verbund).where(art.verbund.id.in_(andere)).execution_options(synchronize_session="fetch"))
 
 
-REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz"})
+# verbinden nicht, wenn dieselbe Quelle darunter Bekanntmachungen mit verschiedenen Titeln führt (``_mehrdeutig``);
+# „adresse“: das DÖE nennt für mehrere Lose dieselbe Adresse
+REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz", "adresse"})
+# Reihenfolge, in der die Schlüssel beim Neuaufbau verbinden: was eindeutiger ist, zuerst. Erheblich nur, wenn der
+# Schutz gegen vermischte Lose einen späteren Schlüssel sperrt.
+RANG = {a: i for i, a in enumerate(("adresse", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag"))}
+
+
+class _Merkmale:
+    """Schutz gegen vermischte Lose: Gebiet → Kennung → (Vergabenummern, Titel) aller Zeilen einer Gruppe
+    (``gruppen.merkmale``)."""
+
+    def __init__(self) -> None:
+        self.je: dict[str, dict[str, tuple[set[str], set[str]]]] = {}
+
+    def aufnehmen(self, angaben: Angaben) -> None:
+        for gebiet, kennung, ref, titel in merkmale(angaben):
+            refs, titel_menge = self.je.setdefault(gebiet, {}).setdefault(kennung, (set(), set()))
+            if ref:
+                refs.add(ref)
+            if titel:
+                titel_menge.add(titel)
+
+    def vereinen(self, andere: "_Merkmale") -> None:
+        for gebiet, kennungen in andere.je.items():
+            ziel = self.je.setdefault(gebiet, {})
+            for kennung, (refs, titel) in kennungen.items():
+                r, t = ziel.setdefault(kennung, (set(), set()))
+                r |= refs
+                t |= titel
+
+    def konflikt(self, andere: "_Merkmale") -> bool:
+        """Dasselbe Gebiet führt verschiedene Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel."""
+        for gebiet, hier in self.je.items():
+            dort = andere.je.get(gebiet)
+            if not dort:
+                continue
+            for k1, (r1, t1) in hier.items():
+                for k2, (r2, t2) in dort.items():
+                    if k1 in dort or k2 in hier:
+                        continue  # dieselbe Bekanntmachung auf beiden Seiten
+                    if (r1 and r2 and not r1 & r2) or (t1 and t2 and not any(a in b or b in a for a in t1 for b in t2)):
+                        return True
+        return False
+
+
+def _merkmale_der_gruppe(sitzung: Session, gruppe_id: int) -> _Merkmale:
+    B = BekanntmachungZeile
+    m = _Merkmale()
+    for r in sitzung.execute(
+        select(B.quelle, B.quell_id, B.bekanntmachungsart, B.titel, B.referenznummer, B.angebotsfrist, B.vergabeunterlagen_url).where(B.gruppe_id == gruppe_id)
+    ):
+        m.aufnehmen(Angaben(
+            quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart=r.bekanntmachungsart, titel=r.titel, auftraggeber_name=None,
+            referenznummer=r.referenznummer, angebotsfrist=r.angebotsfrist, vergabeunterlagen_url=r.vergabeunterlagen_url,
+        ))
+    return m
+
+
+def _ohne_vermischte_lose(
+    sitzung: Session, angaben: Angaben, eigene: set[int], schluessel: list[tuple[str, str]], vorhanden: dict[str, int]
+) -> list[tuple[str, str]]:
+    """Schlüssel ohne die, deren Gruppe ein anderes Los derselben Plattform enthält. ``eigene``: Gruppen früherer
+    Versionen. Die eindeutigeren Schlüssel entscheiden zuerst (``RANG``)."""
+    gesamt = _Merkmale()
+    gesamt.aufnehmen(angaben)
+    for g in eigene:
+        gesamt.vereinen(_merkmale_der_gruppe(sitzung, g))
+    gut, gesperrt = set(eigene), set()
+    for art, wert in sorted(schluessel, key=lambda s: RANG[s[0]]):
+        g = vorhanden.get(wert)
+        if g is None or g in gut or g in gesperrt:
+            continue
+        m = _merkmale_der_gruppe(sitzung, g)
+        if gesamt.konflikt(m):
+            gesperrt.add(g)
+        else:
+            gesamt.vereinen(m)
+            gut.add(g)
+    return [(a, w) for a, w in schluessel if vorhanden.get(w) not in gesperrt]
 
 
 def _mehrdeutig(sitzung: Session, gruppe_id: int, zeile: BekanntmachungZeile, angaben: Angaben) -> bool:
@@ -127,7 +207,7 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
 
 # Gruppenschlüssel, die zwei Lose derselben Plattform nicht verbinden (``gruppen.los_konflikt``); ``titel_los`` enthält die
 # Losbezeichnung selbst
-LOS_ARTEN = frozenset({"referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag"})
+LOS_ARTEN = frozenset({"adresse", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag"})
 # Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
 FRISTTAG_ARTEN = frozenset({"titel_fristtag"})
 
@@ -180,6 +260,9 @@ def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: 
             mehrdeutig |= {w for a, w in schluessel if a in LOS_ARTEN and w in vorhanden and _los_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
             mehrdeutig |= {w for a, w in schluessel if a in FRISTTAG_ARTEN and w in vorhanden and _fristzeit_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
             schluessel = [(a, w) for a, w in schluessel if w not in mehrdeutig]
+            vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
+            schluessel = _ohne_vermischte_lose(sitzung, angaben, kandidaten, schluessel, vorhanden)
+            mehrdeutig |= set(vorhanden) - {w for _, w in schluessel}
             vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
         kandidaten |= set(vorhanden.values())
     if art is VERFAHREN and zeile.gruppe_id is not None:
@@ -299,34 +382,53 @@ def _aufbauen(
     schluessel_von: dict[int, list[tuple[str, str]]] = {}
     mit_gruppe: set[int] = set()
     geprueft = (PRUEF_ARTEN | LOS_ARTEN | FRISTTAG_ARTEN) if art is GRUPPE else frozenset()
+    inhalt: dict[int, _Merkmale] = {}  # Wurzel → Merkmale der Gruppe (Schutz gegen vermischte Lose)
+    schritte: list[tuple[int, object, str, str]] = []
     for z in zeilen:
-        schluessel = []
+        schluessel_von[z.id] = []
         uf.vereinen(je_bekanntmachung.setdefault((z.quelle, z.quell_id), z.id), z.id)  # Versionen bleiben zusammen
-        los = (z.quelle, z.quell_id, z.angaben.losbezeichnung)
-        for a, wert in art.regeln(z.angaben):
-            if wert in ohne:
-                continue
-            if a not in geprueft:
-                schluessel.append((a, wert))
-                uf.vereinen(erste.setdefault(wert, z.id), z.id)
-                continue
-            liste = haufen.setdefault(wert, [])
-            woerter = set(kennwoerter(z.angaben.auftraggeber_name)) if a in PRUEF_ARTEN else set()
-            kennzeichnend = a not in PRUEF_ARTEN or titel_kennzeichnend(z.angaben.titel)
-            zeit = fristzeit(z.angaben.angebotsfrist) if a in FRISTTAG_ARTEN else ""
-            treffer = next((i for i, h in enumerate(liste) if h.passt(los, woerter, kennzeichnend, a in PRUEF_ARTEN, zeit)), None)
-            if treffer is None:
-                liste.append(_Haufen(z.id))
-                treffer = len(liste) - 1
-            else:
-                uf.vereinen(liste[treffer].erste, z.id)
-            liste[treffer].aufnehmen(los, woerter, zeit)
-            if treffer == 0:
-                schluessel.append((a, wert))
+        if art is GRUPPE:
+            inhalt.setdefault(uf.finden(z.id), _Merkmale()).aufnehmen(z.angaben)
         if gruppe_von is not None and z.id in gruppe_von:
             uf.vereinen(erste_der_gruppe.setdefault(gruppe_von[z.id], z.id), z.id)
             mit_gruppe.add(z.id)
-        schluessel_von[z.id] = schluessel
+        schritte += [(RANG[a] if art is GRUPPE else 0, z, a, wert) for a, wert in art.regeln(z.angaben) if wert not in ohne]
+
+    def vertragen(x: int, y: int) -> bool:
+        rx, ry = uf.finden(x), uf.finden(y)
+        return art is not GRUPPE or rx == ry or not inhalt[rx].konflikt(inhalt[ry])
+
+    def verbinden(x: int, y: int) -> None:
+        rx, ry = uf.finden(x), uf.finden(y)
+        if rx == ry:
+            return
+        uf.vereinen(rx, ry)
+        if art is GRUPPE:
+            inhalt[min(rx, ry)].vereinen(inhalt.pop(max(rx, ry)))
+
+    schritte.sort(key=lambda s: s[0])  # stabil: je Schlüsselart in der Reihenfolge der Zeilen
+    for _, z, a, wert in schritte:
+        schluessel = schluessel_von[z.id]
+        los = (z.quelle, z.quell_id, z.angaben.losbezeichnung)
+        if a not in geprueft:
+            anker = erste.setdefault(wert, z.id)
+            if vertragen(anker, z.id):
+                schluessel.append((a, wert))
+                verbinden(anker, z.id)
+            continue
+        liste = haufen.setdefault(wert, [])
+        woerter = set(kennwoerter(z.angaben.auftraggeber_name)) if a in PRUEF_ARTEN else set()
+        kennzeichnend = a not in PRUEF_ARTEN or titel_kennzeichnend(z.angaben.titel)
+        zeit = fristzeit(z.angaben.angebotsfrist) if a in FRISTTAG_ARTEN else ""
+        treffer = next((i for i, h in enumerate(liste) if h.passt(los, woerter, kennzeichnend, a in PRUEF_ARTEN, zeit) and vertragen(h.erste, z.id)), None)
+        if treffer is None:
+            liste.append(_Haufen(z.id))
+            treffer = len(liste) - 1
+        else:
+            verbinden(liste[treffer].erste, z.id)
+        liste[treffer].aufnehmen(los, woerter, zeit)
+        if treffer == 0:
+            schluessel.append((a, wert))
     # Ohne jeden Schlüssel (auch in keiner anderen Version) gibt es keinen Verbund
     wurzeln = {i: uf.finden(i) for i in schluessel_von}
     mit_schluessel = {wurzeln[i] for i, s in schluessel_von.items() if s or i in mit_gruppe}
@@ -355,10 +457,12 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             auftraggeber_name=r.auftraggeber_name, referenznummer=r.referenznummer, angebotsfrist=r.angebotsfrist,
             auftraggeber_plz=r.auftraggeber_plz, verfahrenskennung=r.verfahrenskennung,
             vorgaenger=tuple(r.vorgaenger_bekanntmachungen or ()), losbezeichnung=losbezeichnung(r.titel, r.kurzbeschreibung),
+            vergabeunterlagen_url=r.vergabeunterlagen_url,
         ))
         for r in sitzung.execute(select(
             B.id, B.quelle, B.quell_id, B.bekanntmachungsart, B.titel, B.auftraggeber_name, B.referenznummer,
             B.angebotsfrist, B.auftraggeber_plz, B.verfahrenskennung, B.vorgaenger_bekanntmachungen, B.kurzbeschreibung,
+            B.vergabeunterlagen_url,
         ).order_by(B.id))
     ]
     ergebnis = Neuaufbau(zeilen=len(zeilen))

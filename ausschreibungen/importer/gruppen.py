@@ -39,6 +39,12 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   7.769 getrennte Dubletten (docs/messung-dubletten-ketten-2026-11-28.md). Verbindet nur Zeilen, von denen
   höchstens eine Uhrzeit hat oder deren Uhrzeit gleich ist (``fristzeit_konflikt``): 10:00 und 10:30 am selben Tag
   bleiben getrennt (Lose). Nur für Gruppen; Verfahren folgen den Gruppen.
+* ``adresse``: Kennung der Bekanntmachung auf ihrer Plattform (``kennungen``): bei Plattformen die Quell-ID, beim DÖE
+  aus der Adresse der Vergabeunterlagen. Braucht weder Vergabenummer noch Frist (Messung 28.11.2026, Abschnitt 9).
+
+Schutz gegen vermischte Lose (``verbund._Merkmale``): Zwei Zeilen kommen über keinen Schlüssel in dieselbe Gruppe, wenn
+eine Plattform sie unter verschiedenen Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel führt, auch
+nicht über eine dritte Zeile.
 
 Verfahrensschlüssel (ohne Stufe): dieselben drei, dazu
 
@@ -118,6 +124,7 @@ class Angaben:
     verfahrenskennung: str | None = None
     vorgaenger: tuple[str, ...] = ()
     losbezeichnung: str = ""
+    vergabeunterlagen_url: str | None = None
 
     @classmethod
     def aus(cls, obj, *, plz: str | None = None) -> "Angaben":
@@ -138,6 +145,7 @@ class Angaben:
             verfahrenskennung=getattr(obj, "verfahrenskennung", None),
             vorgaenger=tuple(getattr(obj, "vorgaenger_bekanntmachungen", None) or ()),
             losbezeichnung=losbezeichnung(obj.titel, getattr(obj, "kurzbeschreibung", None)),
+            vergabeunterlagen_url=getattr(obj, "vergabeunterlagen_url", None),
         )
 
 
@@ -213,6 +221,85 @@ def fristzeit_konflikt(a: str, b: str) -> bool:
     return bool(a and b and a != b)
 
 
+# --- Kennung der Plattform ---
+
+_KENNUNG = (
+    ("cx", re.compile(r"cx[a-z0-9]{6,}")),  # cosinex, Spiegel teilen die Kennung
+    ("uuid", re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")),
+    ("ns", re.compile(r"54321-[a-z]+-[0-9a-f]+-[0-9a-f]+")),  # NetServer
+)
+_AV = re.compile(r"av[0-9a-f]{6}(?:-[a-z]{1,3})?")  # aumass, auch „av2902fd-eu“
+# Plattformen mit eigener Nummer oder eigenem Kürzel: Quelle → (Art, Wirt in der DÖE-Adresse, Muster des Adress-Stücks)
+_KENNUNG_WIRT = {
+    "evergabe-online": ("eo", "evergabe-online.de", re.compile(r"\d{5,}")),
+    "evergabe": ("ev", "evergabe.de", re.compile(r"\d{5,}")),
+    "dab-kommunal": ("dab", "deutsches-ausschreibungsblatt.de", re.compile(r"(?=.*\d)[a-z0-9_.-]{5,}")),
+}
+_LOS_IN_ADRESSE = re.compile(r"/([0-9a-f-]{36})/[^?]*\?(?:.*&)?lot=(\d+)")  # bayvebe, deutsche-evergabe: „…/<uuid>/awardnotice?lot=2“
+_SUBREPORT = re.compile(r"subreport\.de/(e\d{6,})")  # nur Schutz, kein Schlüssel
+_STUECKE = re.compile(r"[/?&=#;]+")
+# Arten, deren verschiedene Kennungen verschiedene Bekanntmachungen sind, wenn auch Nummer oder Titel abweichen.
+# UUIDs nicht: deutsche-evergabe und DB vergeben bei jeder Neuveröffentlichung eine neue.
+KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "eo", "ev", "dab"})
+
+
+def _eindeutige_kennung(stueck: str) -> tuple[str, str] | None:
+    for art, muster in _KENNUNG:
+        if muster.fullmatch(stueck):
+            return art, stueck
+    return None
+
+
+def kennungen(a: Angaben) -> list[tuple[str, str]]:
+    """(Art, Kennung) der Bekanntmachung auf ihrer Plattform. service-bund und die kommunalen Websites führen keine."""
+    if a.quelle == "doe":
+        adresse = (a.vergabeunterlagen_url or "").strip().lower()
+        if "://" not in adresse:
+            return []
+        wirt, _, rest = adresse.split("://", 1)[1].partition("/")
+        wirt = wirt.split(":")[0]
+        ergebnis = []
+        for stueck in _STUECKE.split(rest):
+            k = _eindeutige_kennung(stueck)
+            if k is None and wirt.endswith("aumass.de") and _AV.fullmatch(stueck):
+                k = ("av", stueck)
+            if k is None:
+                k = next(((art, stueck) for art, w, m in _KENNUNG_WIRT.values() if (wirt == w or wirt.endswith("." + w)) and m.fullmatch(stueck)), None)
+            if k is not None and k not in ergebnis:
+                ergebnis.append(k)
+        return ergebnis
+    if a.quelle == "service-bund" or a.quelle.startswith("kommunal"):
+        return []
+    kennung = a.quell_id.strip().lower().removeprefix("vergeben-")
+    if a.quelle in _KENNUNG_WIRT:
+        art, _, muster = _KENNUNG_WIRT[a.quelle]
+        return [(art, kennung)] if muster.fullmatch(kennung) else []
+    if "aumass" in a.quelle:
+        return [("av", kennung)] if _AV.fullmatch(kennung) else []
+    k = _eindeutige_kennung(kennung)
+    return [k] if k else []
+
+
+def merkmale(a: Angaben) -> list[tuple[str, str, str, str]]:
+    """(Gebiet, Kennung, Vergabenummer, Titel) für den Schutz gegen vermischte Lose. Verglichen wird nur innerhalb eines
+    Gebiets: Plattformen schreiben Nummern und Titel anders als das DÖE. Liefert eine Quelle die Frist nur als Datum
+    (00:00), unterscheidet die Uhrzeit ihre Lose nicht: dann trennt schon die Nummer, der Titel nicht."""
+    ref = referenz(a.referenznummer)
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
+    seite = "doe" if a.quelle == "doe" else "plattform"
+    # aumass führt neben eigenen Bekanntmachungen Übernahmen fremder (Frist ohne Uhrzeit, keine Nummer) unter neuer
+    # Kennung mit dem dortigen Titel; sie sind dieselbe Bekanntmachung und trennen nicht.
+    uebernahme = seite == "plattform" and not ref and a.angebotsfrist is not None and not fristzeit(a.angebotsfrist)
+    ergebnis = [(f"{seite}:{art}", k, ref, titel) for art, k in kennungen(a) if art in KENNUNG_TRENNT and not (art == "av" and uebernahme)]
+    ergebnis += [("doe:sr", k, ref, titel) for k in _SUBREPORT.findall((a.vergabeunterlagen_url or "").lower()) if a.quelle == "doe"]
+    los = _LOS_IN_ADRESSE.search((a.vergabeunterlagen_url or "").lower()) if a.quelle == "doe" else None
+    if los:  # das DÖE führt jedes Los als eigene Bekanntmachung unter derselben Kennung
+        ergebnis.append((f"los:{los.group(1)}", los.group(2), f"los {los.group(2)}", ""))
+    if ref and a.angebotsfrist is not None and not fristzeit(a.angebotsfrist):
+        ergebnis.append((f"tag:{a.quelle}", a.quell_id, ref, ""))
+    return ergebnis
+
+
 def _plz(wert: str | None) -> str:
     plz = re.sub(r"\D", "", wert or "")
     return plz if len(plz) == 5 else ""
@@ -242,7 +329,7 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     auftraggeber = normalisieren(a.auftraggeber_name)
     ref = referenz(a.referenznummer)
     plz = _plz(a.auftraggeber_plz)
-    schluessel: list[tuple[str, str]] = []
+    schluessel: list[tuple[str, str]] = [("adresse", _kuerzen(f"adr:{praefix}{art}|{k}")) for art, k in kennungen(a)]
     if ref and auftraggeber:
         schluessel.append(("referenz", _kuerzen(f"ref:{praefix}{ref}|{auftraggeber}")))
     if len(ref) >= REFERENZ_PLZ_MINDESTLAENGE and plz:

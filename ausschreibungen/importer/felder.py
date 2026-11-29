@@ -110,14 +110,25 @@ _STOPP = re.compile(
     r"Auftragnehmer|beauftragte[sn]? Unternehme|Zuschlagsempfänger|Bieter|Ort der (?:Ausführung|Leistung)|Ausführungsort|Erfüllungsort|Leistungsort|"
     r"Leistungserbringung|Nachprüf|Vergabekammer|Rechtsbehelf|Gegenstand|Verfahrensart|Vergabeart|Vergabeverfahren\b|Art und Umfang|Baumaßnahme|Maßnahme\b", re.I)
 _PLZ_ORT = re.compile(r"(?<![\d.,/-])(?:D-)?(?P<plz>\d{5})\s+(?P<ort>[A-ZÄÖÜ][^\d\n|:;,]{1,60})")
-_ORT_ENDE = re.compile(r"\s+(?:Tel|Fax|E-?Mail|Deutschland|Germany|Land\b|www|Internet|Straße|Telefon|NUTS|Postfach|Kontakt|Ansprech|Öffnungs|Postanschrift|Beschreibung|Gemeinde\b|\(Stufen|Name des|Auftragnehmer|mit de[nr]\b|i\.\s?A\.|Sachgebiet|Ingolstädter|\S*@|- Hochwasser|b\)|2\.).*$", re.I)
+_ORT_ENDE = re.compile(r"\s+(?:Tel|Fax|E-?Mail|Deutschland|Germany|Land\b|www|Internet|Straße|Telefon|NUTS|Postfach|Kontakt|Ansprech|Öffnungs|Postanschrift|Beschreibung|Gemeinde\b|\(Stufen|Name des|Auftragnehmer|Beauftragt|einzureichen|FD\b|mit de[nr]\b|i\.\s?A\.|Sachgebiet|Ingolstädter|\S*@|- Hochwasser|b\)|2\.).*$", re.I)
 ADRESSE_ZEILEN = 9
+_NICHT_NAME = re.compile(
+    r"\bc/o\b[^\n]*|^\s*(?:Straße|Postanschrift|Anschrift)\b[^\n]*|\S+@\S+|(?:https?://|www\.)\S+|"
+    r"(?:\b[A-ZÄÖÜ][\w-]*er[ \t]+)?(?:\b[A-ZÄÖÜ][\w-]*)?(?:[Ss]tr\.|[Ss]tra(?:ß|ss)e|[Aa]llee|[Cc]haussee|[Gg]asse)[ \t]*\d*", re.M)
+# andere Art von Stelle als im Namen des Auftraggebers („Wasser- und Abwasserverband Osterholz“ / Landkreis Osterholz)
+_ANDERE_STELLE = re.compile(r"Samtgemeinde|Zweckverband|(?:Ab)?[Ww]asserverband|Stadtwerke|Flecken\b", re.I)
 
 
 def _kennwoerter_im(name: str, text: str) -> bool:
     woerter = kennwoerter(name)
-    im_text = {w[:6] for w in normalisieren(text).split()}
-    return bool(woerter & im_text)
+    if any(len(w) >= 6 for w in woerter):
+        woerter = {w for w in woerter if len(w) > 3}  # „Ems“ in „Ems-Nordsee“ kennzeichnet nichts
+    # nur der Name zählt: ohne Vertretung („Samtgemeinde Weser-Aue c/o Landkreis Nienburg/Weser“), Straße („Altöttinger
+    # Str. 1“) und E-Mail (Befund Sichtprüfung 28.11.2026)
+    namen = _NICHT_NAME.sub(" ", text)
+    if not re.search(r"\bZV\b", name) and any(m.group(0).lower()[:8] not in name.lower() for m in _ANDERE_STELLE.finditer(namen)):
+        return False
+    return bool(woerter & {w[:6] for w in normalisieren(namen).split()})
 
 
 def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[str, str] | None:
@@ -127,6 +138,9 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
     for i, zeile in enumerate(zeilen):
         anker = _ANKER.search(zeile)
         if anker is None:
+            continue
+        # „Bezeichnung“ steht auch im Block des Auftragnehmers und des Leistungsorts
+        if anker.group(0).strip().endswith("Bezeichnung") and any(_STOPP.search(z) for z in [z for z in zeilen[max(0, i - 4) : i] if z.strip()][-2:]):
             continue
         block = ""
         for j in range(i, min(len(zeilen), i + ADRESSE_ZEILEN)):
@@ -143,6 +157,7 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
             vor = block + "\n" + stueck[: treffer.start()]
             ort = re.split(r"(?<=[a-zäöüß]{3})\. ", treffer.group("ort"))[0]
             ort = _ORT_ENDE.sub("", " " + re.sub(r"\s{2,}", " ", ort)).strip(" .-–_(")
+            ort = re.sub(r"\s+T$", "", ort)  # „Haiterbach T 0 74 56“
             if len(vor) <= 600 and "@" not in ort and 2 <= len(ort) <= 60 and _kennwoerter_im(auftraggeber_name, vor) and (gueltig is None or gueltig(treffer.group("plz"))):
                 return treffer.group("plz"), ort
             break
