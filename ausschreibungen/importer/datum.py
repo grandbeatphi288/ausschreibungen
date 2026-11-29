@@ -14,6 +14,9 @@ Zeile entschieden, ohne etwas abzuleiten oder zu schätzen:
   Liste geliefert, ist es der Abruftag → ``abruftag``, Veröffentlichungsdatum leer. Liefert sie sonst Daten, kann der Tag
   echt sein (am selben Tag veröffentlicht und abgerufen) → ``offen``: Die Zeile bleibt unverändert und wird nur gezählt.
 
+Umgedeutete Daten (29.11.2026, ``umgedeutete_finden``): Herkunft ``umgedeutet``, Veröffentlichungsdatum leer; der Parser liefert
+für diese Einträge keins mehr, auch nicht über den Ordnertag.
+
 ``abruftag`` bleibt als Herkunft an der Zeile, damit ein späterer Reparse den alten Ordnertag nicht wieder einträgt.
 """
 
@@ -33,6 +36,7 @@ from ausschreibungen.importer.pipeline import ABRUFTAG, BERLIN, _veroeffentlicht
 from ausschreibungen.model.tabellen import BekanntmachungZeile
 
 OFFEN = "offen"
+UMGEDEUTET = "umgedeutet"
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,28 @@ def angaben_laden(sitzung: Session, kennung: str | None = None) -> list[Angabe]:
     return [Angabe(i, q, qid, roh, datetime.fromisoformat(d), abruf) for i, q, qid, roh, d, abruf in sitzung.execute(abfrage) if d]
 
 
+def umgedeutete_finden(sitzung: Session, kennungen: Iterable[str], lesen: Callable[[str], bytes], melden: Callable[[str], None] = lambda _: None) -> Bericht:
+    """29.11.2026: Zeilen mit Datum, deren Parser (mit Ordnertag, wie beim Reparse) keins mehr liefert, weil es nur ein umgedeutetes
+    war (Dateistand, Dateiname, Auftragsdatum …). Alle übrigen Zeilen bleiben außen vor."""
+    b = Bericht()
+    B = BekanntmachungZeile
+    for kennung in kennungen:
+        for zid, qid, roh, abruf in sitzung.execute(select(B.id, B.quell_id, B.rohdatei, B.abgerufen_am).where(
+                B.quelle == kennung, B.veroeffentlicht_am.is_not(None), B.rohdatei.is_not(None)).order_by(B.id)).all():
+            b.geprueft += 1
+            a = Angabe(zid, kennung, qid, roh, _utc(abruf), _utc(abruf))
+            try:
+                modell = quellen.parsen(kennung, lesen(roh), _utc(abruf), _veroeffentlicht_aus_pfad(Path(roh)), Path(roh).name)
+            except Exception as fehler:  # noqa: BLE001 - die Zeile bleibt, wie sie ist
+                b.fehler.append(f"{roh}: {type(fehler).__name__}: {str(fehler)[:150]}")
+                continue
+            if modell.veroeffentlicht_am is None:
+                b.herkunft[zid] = UMGEDEUTET
+                b.je_stelle.setdefault(a.stelle, Counter())[UMGEDEUTET] += 1
+        melden(f"  … {kennung}: {b.geprueft} Zeilen geprüft, {len(b.herkunft)} umgedeutet")
+    return b
+
+
 def eingang_setzen(sitzung: Session, stapel: int = 2000) -> int:
     """``eingang_am`` für Zeilen ohne Eintrag: der früheste Abruf aller Versionen der (quelle, quell_id)."""
     B, andere = BekanntmachungZeile, aliased(BekanntmachungZeile)
@@ -163,7 +189,7 @@ def schreiben(sitzung: Session, bericht: Bericht, stapel: int = 500) -> int:
         for zeile in sitzung.scalars(select(BekanntmachungZeile).where(BekanntmachungZeile.id.in_(ids[start:start + stapel]))):
             art = bericht.herkunft[zeile.id]
             zeile.veroeffentlicht_herkunft = art
-            if art == ABRUFTAG:
+            if art in (ABRUFTAG, UMGEDEUTET):
                 zeile.veroeffentlicht_am = None
                 zeile.felder = {**zeile.felder, "veroeffentlicht_am": None}
                 geleert += 1

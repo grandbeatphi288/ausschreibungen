@@ -34,6 +34,9 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   Gewerke), verbindet keiner der Schlüssel oben zwei Bekanntmachungen derselben Plattform mit verschiedener
   Losbezeichnung (``los_konflikt``); dieser Schlüssel hält dann dasselbe Los zusammen. Im Verfahren bleiben
   die Lose zusammen.
+* ``los_angabe``, ``los_angabe_tag``: Titel + Nummer oder Fristtag + Auftragnehmer/Losnummer, CPV-Codes oder Wörter eines kurzen
+  Leistungstextes (``losangaben``); nur bei verträglichen Auftraggebern wie ``titel_frist_lose``.
+* ``eigen``: Quelle und Quell-ID, wenn der Schutz gegen vermischte Lose alle anderen Schlüssel sperrt
 * ``titel_fristtag``: Titel + Kalendertag der Frist (deutsche Zeit) + Auftraggeber. service-bund, aumass und HAD
   liefern die Frist nur als Datum (00:00), ``titel_frist`` vergleicht minutengenau: Messung 28.11.2026 fand
   7.769 getrennte Dubletten (docs/messung-dubletten-ketten-2026-11-28.md). Verbindet nur Zeilen, von denen
@@ -125,6 +128,7 @@ class Angaben:
     vorgaenger: tuple[str, ...] = ()
     losbezeichnung: str = ""
     vergabeunterlagen_url: str | None = None
+    losangaben: tuple[tuple[str, str], ...] = ()  # (Art, Wert) aus CPV und Texten (``losangaben``)
 
     @classmethod
     def aus(cls, obj, *, plz: str | None = None) -> "Angaben":
@@ -146,6 +150,9 @@ class Angaben:
             vorgaenger=tuple(getattr(obj, "vorgaenger_bekanntmachungen", None) or ()),
             losbezeichnung=losbezeichnung(obj.titel, getattr(obj, "kurzbeschreibung", None)),
             vergabeunterlagen_url=getattr(obj, "vergabeunterlagen_url", None),
+            losangaben=losangaben(
+                obj.quelle, obj.quell_id, obj.bekanntmachungsart, obj.titel, getattr(obj, "cpv_codes", None), getattr(obj, "leistungstext", None), getattr(obj, "volltext", None)
+            ),
         )
 
 
@@ -226,7 +233,8 @@ def fristzeit_konflikt(a: str, b: str) -> bool:
 _KENNUNG = (
     ("cx", re.compile(r"cx[a-z0-9]{6,}")),  # cosinex, Spiegel teilen die Kennung
     ("uuid", re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")),
-    ("ns", re.compile(r"54321-[a-z]+-[0-9a-f]+-[0-9a-f]+")),  # NetServer
+    ("nt", re.compile(r"54321-tender-[0-9a-f]+-[0-9a-f]+")),  # NetServer: Vergabevorgang (TWOID, TenderOID)
+    ("ns", re.compile(r"54321-[a-z]+-[0-9a-f]+-[0-9a-f]+")),  # NetServer: Bekanntmachung
 )
 _AV = re.compile(r"av[0-9a-f]{6}(?:-[a-z]{1,3})?")  # aumass, auch „av2902fd-eu“
 # Plattformen mit eigener Nummer oder eigenem Kürzel: Quelle → (Art, Wirt in der DÖE-Adresse, Muster des Adress-Stücks)
@@ -237,10 +245,11 @@ _KENNUNG_WIRT = {
 }
 _LOS_IN_ADRESSE = re.compile(r"/([0-9a-f-]{36})/[^?]*\?(?:.*&)?lot=(\d+)")  # bayvebe, deutsche-evergabe: „…/<uuid>/awardnotice?lot=2“
 _SUBREPORT = re.compile(r"subreport\.de/(e\d{6,})")  # nur Schutz, kein Schlüssel
+_NETSERVER_VORGANG = re.compile(r"(?<![0-9a-z-])54321-tender-[0-9a-f]+-[0-9a-f]+(?![0-9a-f-])")
 _STUECKE = re.compile(r"[/?&=#;]+")
 # Arten, deren verschiedene Kennungen verschiedene Bekanntmachungen sind, wenn auch Nummer oder Titel abweichen.
 # UUIDs nicht: deutsche-evergabe und DB vergeben bei jeder Neuveröffentlichung eine neue.
-KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "eo", "ev", "dab"})
+KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "nt", "eo", "ev", "dab"})
 
 
 def _eindeutige_kennung(stueck: str) -> tuple[str, str] | None:
@@ -251,7 +260,17 @@ def _eindeutige_kennung(stueck: str) -> tuple[str, str] | None:
 
 
 def kennungen(a: Angaben) -> list[tuple[str, str]]:
-    """(Art, Kennung) der Bekanntmachung auf ihrer Plattform. service-bund und die kommunalen Websites führen keine."""
+    """(Art, Kennung) der Bekanntmachung: auf ihrer Plattform und, bei jeder Quelle, der NetServer-Vorgang aus der
+    Adresse der Vergabeunterlagen („…?TWOID=54321-Tender-…“, „/unterlagen/54321-Tender-…“)."""
+    ergebnis = _plattformkennungen(a)
+    for k in _NETSERVER_VORGANG.findall((a.vergabeunterlagen_url or "").lower()):
+        if ("nt", k) not in ergebnis:
+            ergebnis.append(("nt", k))
+    return ergebnis
+
+
+def _plattformkennungen(a: Angaben) -> list[tuple[str, str]]:
+    """service-bund und die kommunalen Websites führen keine eigene."""
     if a.quelle == "doe":
         adresse = (a.vergabeunterlagen_url or "").strip().lower()
         if "://" not in adresse:
@@ -297,7 +316,90 @@ def merkmale(a: Angaben) -> list[tuple[str, str, str, str]]:
         ergebnis.append((f"los:{los.group(1)}", los.group(2), f"los {los.group(2)}", ""))
     if ref and a.angebotsfrist is not None and not fristzeit(a.angebotsfrist):
         ergebnis.append((f"tag:{a.quelle}", a.quell_id, ref, ""))
+    if not (a.quelle == "plattform-aumass" and not uebernahme):  # eigene aumass-Bekanntmachung und ihre Übernahme weichen ab
+        vorgang = next((k for _, k in kennungen(a)), a.quell_id)
+        for art, wert in a.losangaben:
+            if art == "text":
+                if fristzeit(a.angebotsfrist):
+                    ergebnis.append((f"text:{a.quelle}:{fristtag(a.angebotsfrist)} {fristzeit(a.angebotsfrist)}", vorgang, "", wert))
+                continue
+            # Auftragnehmer und Losnummer unterscheiden auch Bekanntmachungen desselben Vorgangs
+            ergebnis.append((f"{art}:{a.quelle}", a.quell_id if art in ("an", "losnr") else vorgang, wert, ""))
+            if art == "an":  # die Formulare der Länderplattformen nennen dieselbe Firma: gilt über Plattformen hinweg
+                ergebnis.append(("an", f"{a.quelle}/{a.quell_id}", wert, ""))
+    adresse = (a.vergabeunterlagen_url or "").strip().lower()
+    if a.quelle == "doe" and adresse and UUID.match((a.verfahrenskennung or "").lower()):
+        # eForms: dieselbe Plattform führt sie unter verschiedenen Adressen mit verschiedener Uhrzeit am selben Tag oder
+        # verschiedener Nummer. Die Verfahrens-ID allein trennt nicht (dieselbe Ausschreibung wird auch zweimal gemeldet).
+        wirt = adresse.split("://", 1)[-1].split("/", 1)[0]
+        if fristzeit(a.angebotsfrist):
+            ergebnis.append((f"zeit:{wirt}:{fristtag(a.angebotsfrist)}", adresse, fristzeit(a.angebotsfrist), ""))
+        ergebnis.append((f"nr:{wirt}", adresse, ref, ""))
+        cpv = "+".join(w for art, w in a.losangaben if art == "cpv")
+        if a.angebotsfrist is not None and cpv:  # Lose teilen oft einen CPV-Code (Speyer): hier trennt schon eine andere Auswahl
+            ergebnis.append((f"cpvwahl:{wirt}", adresse, cpv, ""))
     return ergebnis
+
+
+# --- Was Lose unter gleichem Titel und gleicher Nummer unterscheidet (29.11.2026) ---
+
+LOS_TEXT_ZEICHEN = 6000  # so viel vom Volltext einer Vergabe wird gelesen
+LOS_KURZTEXT_WOERTER = 8
+_AUFTRAGNEHMER = re.compile(
+    r"(?i)(?:\b(?:name und anschrift des auftragnehmers|beauftragten unternehmens|beauftragtes unternehmen|beauftr\. unternehmen)\b)\s*:?\s*"
+    r"(?:1\.\s*auftragnehmer\s*:?\s*|bezeichnung\s+|name\s+)?([^\s].{2,60})"
+)
+_AUFTRAGNEHMER_ALLGEMEIN = frozenset("firma fa fachbetrieb bietergemeinschaft bieter arge arbeitsgemeinschaft ing dr dipl gmbh mbh die der das und keine".split())
+_LOS_IM_TEXT = re.compile(r"(?i)\blos[\s-]*(?:nr|nummer)?[.:\s]*(\d{1,3})\b(?!\.\d)")
+_KURZ_ALLGEMEIN = frozenset("einer eines einem inklu zzgl sowie versc div".split())
+_LEERRAUM = re.compile(r"\s+")
+
+
+def _auftragnehmer(volltext: str) -> str:
+    """Erstes kennzeichnendes Wort des beauftragten Unternehmens (gleiche Firma, andere Schreibweise trennt nicht)."""
+    m = _AUFTRAGNEHMER.search(_LEERRAUM.sub(" ", volltext))
+    if not m:
+        return ""
+    woerter = normalisieren(m.group(1)).split()
+    if woerter[:1] in (["strasse"], ["plz"], ["postanschrift"]):
+        return ""  # Feld leer
+    return next((w[:8] for w in woerter if len(w) >= 3 and w not in _AUFTRAGNEHMER_ALLGEMEIN and not w.isdigit()), "")
+
+
+def losangaben(
+    quelle: str, quell_id: str, art: str, titel: str | None, cpv: Iterable[str] | None, leistungstext: str | None, volltext: str | None
+) -> tuple[tuple[str, str], ...]:
+    """Angaben, in denen sich zwei Lose *derselben* Quelle unterscheiden: (Art, Wert), mehrere Werte je Art möglich.
+
+    * ``an``: beauftragtes Unternehmen einer Vergabe (Formulare der Länderplattformen)
+    * ``losnr``: die einzige Losnummer im Leistungstext bzw. im Text der Vergabe
+    * ``cpv``: CPV-Codes ohne die groben (``…000000``), die das DÖE nationalen Meldungen pauschal gibt
+    * ``text``: kurzer Leistungstext einer cosinex-Ausschreibung („… im Nordwesten“/„… im Osten des Landes Brandenburg“);
+      trennt nur bei gleicher Frist, sonst ist es eine Neuveröffentlichung
+    * ``kurz``: Wörter eines kurzen Leistungstextes, die nicht im Titel stehen („Malerarbeiten“/„Fliesenarbeiten“)
+    """
+    expost = STUFE[art] == "expost"
+    ergebnis: list[tuple[str, str]] = []
+    vt = (volltext or "")[:LOS_TEXT_ZEICHEN]
+    formular = expost and bool(vt) and quelle not in ("doe", "service-bund", "dab-kommunal", "plattform-aumass") and not quelle.startswith("kommunal")
+    if formular and (name := _auftragnehmer(vt)):
+        ergebnis.append(("an", name))
+    if quelle == "plattform-aumass":
+        text = ""  # aumass: Beschreibung je Übernahme verschieden aufgebaut
+    else:
+        text = (leistungstext or "")[:LOS_TEXT_ZEICHEN]
+    nummern = {int(n) for n in _LOS_IM_TEXT.findall(vt if formular else text)}
+    if len(nummern) == 1:
+        ergebnis.append(("losnr", f"los {nummern.pop()}"))
+    codes = {re.sub(r"\D", "", c)[:8] for c in cpv or ()}
+    ergebnis += [("cpv", c) for c in sorted(codes) if len(c) == 8 and not c.endswith("000000")]
+    if not expost and _KENNUNG[0][1].fullmatch(quell_id.lower()) and 0 < len(text) <= 600:
+        ergebnis.append(("text", normalisieren(text)))
+    woerter = normalisieren(text).split() if len(text) <= 160 else []
+    if 0 < len(woerter) <= LOS_KURZTEXT_WOERTER:
+        im_titel = {w[:5] for w in normalisieren(titel).split()}
+        ergebnis += [("kurz", w[:5]) for w in woerter if len(w) >= 4 and not w.isdigit() and w[:5] not in im_titel and w[:5] not in _KURZ_ALLGEMEIN]
+    return tuple(dict.fromkeys(ergebnis))
 
 
 def _plz(wert: str | None) -> str:
@@ -349,6 +451,17 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         # Quellen mit Frist nur als Datum (service-bund, aumass, HAD: 00:00); verbindet nur, wenn höchstens eine Seite
         # eine Uhrzeit hat (verbund.FRISTTAG_ARTEN, ``fristzeit_konflikt``)
         schluessel.append(("titel_fristtag", _kuerzen(f"td:{praefix}{titel}|{fristtag(a.angebotsfrist)}|{auftraggeber}")))
+    if titel and praefix and (ref or a.angebotsfrist):
+        # dasselbe Los auf mehreren Plattformen; verbindet vor den Schlüsseln, unter denen auch andere Lose liegen (verbund.RANG)
+        tag = fristtag(a.angebotsfrist) if a.angebotsfrist else ""  # beide Bezüge: Übernahmen fehlt oft die Nummer
+        je: dict[str, list[str]] = {}
+        for art, wert in a.losangaben:
+            if art == "text":
+                continue
+            je.setdefault("los" if art in ("an", "losnr") else art, []).append(wert)
+        for art, werte in je.items():
+            if art != "kurz" or a.angebotsfrist:
+                schluessel += [(x, _kuerzen(f"la:{praefix}{titel}|{b}|{art}|{','.join(werte)}")) for x, b in (("los_angabe", ref), ("los_angabe_tag", tag)) if b]
     if a.losbezeichnung and titel and praefix and (a.angebotsfrist or ref):
         # verbindet dasselbe Los, wenn die Titel-Schlüssel wegen anderer Lose der Plattform nicht verbinden (verbund.LOS_ARTEN)
         frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M") if a.angebotsfrist else ""

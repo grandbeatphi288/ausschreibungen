@@ -31,6 +31,7 @@ from datetime import date, datetime
 
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
+from ausschreibungen.model.eu_status import aus_verfahrensart
 from ausschreibungen.model.schema import Bekanntmachung
 
 KENNUNG = "evergabe"
@@ -288,6 +289,8 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_url: 
         ordnung = "VOB/A-EU"
     eu_richtlinie = bool(RICHTLINIE.search(text[:6000]))
     verfahren = (verfahren_voll or "").split(",")[0].strip() or None
+    if aus_verfahrensart(verfahren) is False:
+        eu_richtlinie = False  # Richtlinie nur als Förder- oder Datenschutzhinweis im Text (JobStart, 29.11.2026)
     leistung = "\n".join(x for x in (w("Art der Leistung"), w("Umfang der Leistung", "Menge und Umfang")) if x) or w(
         "Art und Umfang der Leistung, ggf. aufgeteilt nach Losen", "Art und Umfang der Leistung") or erster("Beschreibung")
     unterlagen = next((z for zs in f.values() for z in zs if z.startswith("https://www.evergabe.de/unterlagen/")), None)

@@ -448,7 +448,6 @@ def be_bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_id
         raise ValueError(f"vergabeplattform-berlin {quell_id}: keine Detailansicht")
     f = _be_felder(doc)
     ort = h.text(f.get("Ort der Maßnahme"))
-    zeitraum = BE_ZEITRAUM.search(h.text(f.get("Zeitraum der Vorinformation")) or "")
     frist = BE_ZEITRAUM.search(h.text(f.get("Voraussichtliche Ausführungsfrist")) or "")
     ueberschrift = h.text(h.erstes(bereich, ".//h1")) or ""
     return h.bekanntmachung(
@@ -463,8 +462,8 @@ def be_bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_id
         ausfuehrungsorte=[ort] if ort else [],
         ausfuehrungsbeginn=h.datum_de(frist.group(1)) if frist else None,
         ausfuehrungsende=h.datum_de(frist.group(2)) if frist else None,
-        # Die Liste nennt kein Datum; die Vorinformation gilt ab dem Beginn ihres Zeitraums
-        veroeffentlicht_am=h.zeitpunkt_de(zeitraum.group(1)) if zeitraum else veroeffentlicht_am,
+        # Die Liste nennt kein Datum; der Beginn des Zeitraums der Vorinformation ist keine Veröffentlichung (29.11.2026)
+        veroeffentlicht_am=None,
         volltext=h.volltext(bereich, entfernen=(".//section",)),
         volltext_quelle="seite",
         land="DE",

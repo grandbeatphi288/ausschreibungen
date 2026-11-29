@@ -182,6 +182,11 @@ def zerlegen(qid: str) -> tuple[Stelle, str]:
     return NACH_HOST[host], "/" + pfad
 
 
+# 29.11.2026 (Freigabe des Nutzers, docs/datum-belege-2026-11-29.md): Bernburgs Dateiliste nennt nur das Datum der Datei neben ihrer
+# Größe, keine Veröffentlichung; auch der Ordnertag trug bisher dieses Datum
+OHNE_DATUM = frozenset({"bernburg.de"})
+
+
 def datum(wert: str | None) -> date | None:
     """„09. Nov 2026“ (Harz), „5. November 2026“ oder „13.11.2026“; „31.08.“ ohne Jahr ist kein Datum."""
     if not wert:
@@ -450,7 +455,8 @@ class KommunalGeocmsAdapter(h.ListenAdapter):
                      "element": fragment.decode("utf-8", "surrogateescape")}
             if rubrik is not None:
                 daten["rubrik"] = rubrik.decode("utf-8", "surrogateescape")
-            eintraege.setdefault(qid, h.Eintrag(schluessel=qid, veroeffentlicht_am=kd._berlin(e.datum), daten=daten))
+            tag = None if host_kurz(url) in OHNE_DATUM else kd._berlin(e.datum)
+            eintraege.setdefault(qid, h.Eintrag(schluessel=qid, veroeffentlicht_am=tag, daten=daten))
         return list(eintraege.values())
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
@@ -670,7 +676,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         ted_nummer=ted,
         eu=True if ted else None,
         vergabeunterlagen_url=unterlagen,
-        veroeffentlicht_am=kd._berlin(tag) or veroeffentlicht_am,
+        veroeffentlicht_am=None if stelle.host in OHNE_DATUM else kd._berlin(tag) or veroeffentlicht_am,
         volltext=text or None,
         volltext_quelle="seite",
     )

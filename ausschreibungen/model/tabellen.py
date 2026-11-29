@@ -262,9 +262,17 @@ class FundstelleZeile(Basis):
     zuletzt_am: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+def _belegte_verfahrensart(zeile) -> str | None:
+    """Verfahrensart ohne die Vorbelegung von plattform-aumass: fremde Ausschreibungen ohne Vergaberegime heißen dort
+    immer „Öffentliche Ausschreibung (NÖ)“, auch EU-weite (der Parser lässt ``eu`` dann offen)."""
+    if zeile.quelle == "plattform-aumass" and zeile.eu is None and zeile.vergabeordnung is None:
+        return None
+    return zeile.verfahrensart
+
+
 def eu_status_setzen(zeile: BekanntmachungZeile) -> bool:
     """Leitet ``eu_status`` und seine Herkunft neu ab (auch nach nachgetragenem Volltext); True bei Änderung."""
-    neu = ableiten(zeile.eu, zeile.ted_nummer, zeile.vergabeordnung, zeile.verfahrensart,
+    neu = ableiten(zeile.eu, zeile.ted_nummer, zeile.vergabeordnung, _belegte_verfahrensart(zeile),
                    (zeile.titel, zeile.kurzbeschreibung, zeile.langbeschreibung, zeile.volltext))
     if neu == (zeile.eu_status, zeile.eu_status_herkunft):
         return False
@@ -277,14 +285,14 @@ def eu_status_bestand(sitzung, alle: bool = False, stapel: int = 500, melden=lam
     from sqlalchemy import select
 
     B = BekanntmachungZeile
-    spalten = (B.id, B.eu, B.ted_nummer, B.vergabeordnung, B.verfahrensart, B.titel, B.kurzbeschreibung, B.langbeschreibung, B.volltext,
+    spalten = (B.id, B.quelle, B.eu, B.ted_nummer, B.vergabeordnung, B.verfahrensart, B.titel, B.kurzbeschreibung, B.langbeschreibung, B.volltext,
                B.eu_status, B.eu_status_herkunft)
     abfrage = select(B.id).order_by(B.id)
     ids = list(sitzung.scalars(abfrage if alle else abfrage.where(B.eu_status.is_(None))))
     geaendert = 0
     for start in range(0, len(ids), stapel):
         for z in sitzung.execute(select(*spalten).where(B.id.in_(ids[start : start + stapel]))).all():
-            neu = ableiten(z.eu, z.ted_nummer, z.vergabeordnung, z.verfahrensart, (z.titel, z.kurzbeschreibung, z.langbeschreibung, z.volltext))
+            neu = ableiten(z.eu, z.ted_nummer, z.vergabeordnung, _belegte_verfahrensart(z), (z.titel, z.kurzbeschreibung, z.langbeschreibung, z.volltext))
             if neu != (z.eu_status, z.eu_status_herkunft):
                 sitzung.execute(B.__table__.update().where(B.__table__.c.id == z.id).values(eu_status=neu[0], eu_status_herkunft=neu[1]))
                 geaendert += 1

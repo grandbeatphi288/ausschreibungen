@@ -168,7 +168,7 @@ class EvergabeSachsenAnhaltAdapter(h.ListenAdapter):
             yield from self._zuschlag_seiten()
             return
         if abschnitt == sa.ABSCHNITT:
-            yield [h.Eintrag(schluessel=e.quell_id, veroeffentlicht_am=kd._berlin(e.datum),
+            yield [h.Eintrag(schluessel=e.quell_id,  # ohne Datum: es steht nur im Dateinamen (29.11.2026)
                              daten={"ankuendigung": e.html, "basis": sa.SEITE, "titel": e.gegenstand})
                    for e in self._ankuendigungen()]
             return

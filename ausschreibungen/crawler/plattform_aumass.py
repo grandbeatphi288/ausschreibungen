@@ -176,6 +176,9 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, veroeffentl
     email = re.search(r"E-Mail\s*:\s*(\S+@\S+)", auftraggeber_voll)
     typ = wert("Ausschreibungstyp") or ""
     eu = True if "(EU)" in typ else False if re.search(r"\(N[ÖB]?\)|\(NÖ\)|national", typ, re.I) else None
+    if wert("Vergaberegime") is None and typ == "Öffentliche Ausschreibung (NÖ)":
+        # Vorbelegung bei Ausschreibungen fremder Plattformen: 1.240 von 2.989 sind anderswo EU-weit (29.11.2026)
+        eu = None
     cpv = h.cpv_codes(wert("CPV Codes"))
     frist = h.zeitpunkt_de(wert("Ende der Angebotsfrist"))
     if frist is not None and frist.year >= 2040:  # Platzhalter 31.12.2040 / 31.12.2099 (Qualifizierungssystem, Dauerverfahren)

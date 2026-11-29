@@ -24,6 +24,7 @@ header { background: var(--flaeche); border-bottom: 1px solid var(--linie); padd
 header a.marke { font-weight: 650; text-decoration: none; color: var(--text); font-size: 17px; }
 header span { color: var(--leise); font-size: 13px; margin-left: auto; }
 header a:not(.marke) { font-size: 14px; text-decoration: none; }
+@media (max-width: 480px) { header { flex-wrap: wrap; gap: 2px 12px; } }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
 .karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
 .leise { color: var(--leise); }

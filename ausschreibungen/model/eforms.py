@@ -425,6 +425,28 @@ def kennung_und_version(rohdaten: bytes) -> tuple[str, int]:
     return notice_id or "", int(version)
 
 
+def _eu_weit(wurzel, vergabeordnung: str | None, domaene: str) -> bool | None:
+    """EU-weit oder national (Befund 29.11.2026).
+
+    * Formulartyp (OPP-070): E1 bis E5 sind national, Zahlen, T und X EU-weit. Er geht vor, weil „vob-a“ als
+      Rechtsgrundlage auch in EU-Formularen steht (Abschnitt 2 ist mitgemeint).
+    * Unterschwellen-Übernahmen (eforms-sdk-0.1) sind national, auch mit RegulatoryDomain 32014L0024: dort steht die
+      Richtlinie als Vorbelegung, das Verfahren ist „de-open“ und die Ursprungsplattform nennt UVgO oder VOB/A.
+    """
+    if vergabeordnung in EU_VERGABEORDNUNGEN:
+        return True
+    untertyp = (_t(wurzel, ".//efac:NoticeSubType/cbc:SubTypeCode") or "").upper()
+    if untertyp.startswith("E"):
+        return False
+    if (_t(wurzel, "cbc:CustomizationID") or "").startswith("eforms-sdk-0.1"):
+        return False
+    if domaene.startswith("3") and (untertyp or vergabeordnung in (None, "sonstige")):  # EU-Richtlinie (CELEX)
+        return True
+    if vergabeordnung and vergabeordnung != "sonstige":
+        return False
+    return False if domaene.startswith("de-") else None
+
+
 def bekanntmachung_aus_eforms(
     rohdaten: bytes,
     abgerufen_am: datetime,
@@ -479,13 +501,7 @@ def bekanntmachung_aus_eforms(
     vergabeordnung = VERGABEORDNUNG.get(rechtsgrundlage) or ("sonstige" if rechtsgrundlage and rechtsgrundlage != "unused-id" else None)
     if vergabeordnung is None and domaene.startswith("de-"):
         vergabeordnung = VERGABEORDNUNG.get(domaene[3:])
-    eu: bool | None = None
-    if vergabeordnung and vergabeordnung != "sonstige":
-        eu = vergabeordnung in EU_VERGABEORDNUNGEN
-    elif domaene.startswith("3"):  # EU-Richtlinienkennung (CELEX)
-        eu = True
-    elif domaene.startswith("de-"):
-        eu = False
+    eu = _eu_weit(wurzel, vergabeordnung, domaene)
 
     # Verfahren (BT-105)
     verfahren_code = _t(wurzel, "cac:TenderingProcess/cbc:ProcedureCode")

@@ -500,8 +500,8 @@ def vergabe_aus_html(doc, rohdaten: bytes, abgerufen_am: datetime, quell_id: str
         kurzbeschreibung=umfang if umfang not in (None, titel, referenz) else None,
         ausfuehrungsbeginn=h.datum_de(zeitraum[0]) if len(zeitraum) == 2 and zeitraum[0] else None,
         ausfuehrungsende=h.datum_de(zeitraum[1]) if len(zeitraum) == 2 else None,
-        # Datum der ursprünglichen Bekanntmachung; die Seite nennt kein Vergabedatum
-        veroeffentlicht_am=h.zeitpunkt_de(kopf.get("Veröffentlichungsdatum")),
+        # 29.11.2026: „Veröffentlichungsdatum“ der Seite ist das der ursprünglichen Ausschreibung; für die Vergabe nennt sie keins
+        veroeffentlicht_am=None,
         auftragsart=h.auftragsart(verfahren_t.get("Vertragsart")),
         volltext=(voll := h.volltext(doc, hauptbereich=True, ohne_zeilen=OHNE_ZEILEN)),
         volltext_quelle="seite" if voll else None,

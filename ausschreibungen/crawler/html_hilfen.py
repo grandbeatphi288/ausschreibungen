@@ -17,11 +17,13 @@
 
 from __future__ import annotations
 
+import html as html_modul
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import lxml.html
@@ -474,6 +476,23 @@ class ListenAdapter:
         tag = veroeffentlicht.astimezone(BERLIN).date() if veroeffentlicht else heute_berlin()
         haupt = Rohdatei(quell_id=quell_id, version=1, inhalt=inhalt, dateiname=self.dateiname(quell_id), quell_url=url, tag=tag, veroeffentlicht_am=veroeffentlicht)
         return [haupt, *self._begleit_rohdateien(inhalt, quell_id, tag, veroeffentlicht, url)]
+
+
+HINWEIS_LINK = re.compile(rb'<a\b[^>]*href="([^"]+[?&]vs=1)"[^>]*>\s*(?:<[^>]+>\s*)*Zur aufgerufenen Seite', re.I)
+
+
+def hinweisseite_ziel(antwort: Any) -> str | None:
+    """Adresse hinter einer zeitweisen Hinweisseite der NOLIS-Websites („Kreishaus geschlossen“, Adventsmarkt): Die Seite leitet
+    auf ``/?ruri=<Pfad>`` und bietet dort den Link „Zur aufgerufenen Seite »“ (dieselbe Adresse mit ``?vs=1``). Freigabe des
+    Nutzers 29.11.2026; nur für Stellen mit ``hinweisseite=True``, nur dieser Link, nur auf demselben Host. Kein CAPTCHA, keine
+    Bot-Prüfung, kein Login. None, wenn es keine Hinweisseite ist."""
+    if "ruri=" not in urlsplit(str(antwort.url)).query:
+        return None
+    m = HINWEIS_LINK.search(antwort.content)
+    if not m:
+        return None
+    ziel = html_modul.unescape(m.group(1).decode("utf-8", "replace"))
+    return ziel if urlsplit(ziel).netloc == urlsplit(str(antwort.url)).netloc else None
 
 
 def antwort_pruefen(antwort: Any, was: str) -> None:

@@ -89,6 +89,20 @@ FORMULAR = re.compile(r"Eigenerkl[äa]rung|Bieterdatei|Bieterkartei|Tariftreue|M
 DAB = re.compile(r"deutsches-ausschreibungsblatt\.de/VN/([A-Za-z0-9][\w.-]+)")
 
 
+# 29.11.2026 (Freigabe des Nutzers, Belege in docs/datum-belege-2026-11-29.md): Bei diesen Stellen ist das einzige Datum der
+# Liste der Stand der Datei (neben Dateigröße und Dateityp) oder der Anfang des Dateinamens, keine Veröffentlichung. Es fällt
+# weiter aus dem Titel heraus, kommt aber nicht ins Veröffentlichungsdatum; auch der Ordnertag nicht (er trug bisher dieses Datum)
+OHNE_DATUM = frozenset({
+    # Dateistand
+    "wiernsheim.de", "lenningen.de", "vaihingen.de", "bad-saeckingen.de", "tiefenbronn.de", "trossingen.de", "rauenberg.de", "nuertingen.de",
+    "eppingen.de", "gemeindegrafenau.de", "kraichtal.de", "oberreichenbach.de", "vellberg.de", "waghaeusel.de", "neuhausen-enzkreis.de",
+    "vgog.de", "hausach.de", "wittnau.de", "boebingen.de", "egesheim.de", "graben-neudorf.de", "stadt-loewenstein.de", "tauberbischofsheim.de",
+    # Dateiname
+    "haslach.de", "mosbach.de", "amt-wittenburg.de", "ludwigslust.de", "kreis-lup.de", "amt-stralendorf.de", "lemfoerde.de",
+    "hoerselberg-hainich.de", "tengen.de", "hamburg.de", "haiterbach.de",
+})
+
+
 @dataclass(frozen=True)
 class Liste:
     pfad: str
@@ -186,6 +200,13 @@ class Liste:
     # der Wurzel der Website, nicht ab der Listenseite (auch beim erneuten Lesen des Fragments aus der Rohdatei, das den
     # ``<base>``-Tag nicht enthält)
     wurzel_relativ: bool = False
+    # 29.11.2026 (Bad Bramstedt): der Link ist ein PDF, dessen Tabelle selbst Auftraggeber (Stadt, Schulverband oder
+    # Stadtentwässerung), Verfahren, Leistung und Unternehmen nennt, dazu „Bekanntmachung TT.MM.JJJJ“. Das PDF kommt als
+    # Dokument in die Rohdatei (wie DOCX); Regex auf seinen Text, Gruppe 1 ist der Auftraggeber
+    pdf_auftraggeber: str | None = None
+    # 29.11.2026 (Landkreis Oldenburg): vor der Vergabeseite steht zeitweise eine Hinweisseite; ``h.hinweisseite_ziel`` folgt
+    # ihrem Link
+    hinweisseite: bool = False
 
 
 def _basis(seiten_url: str, liste: Liste) -> str:
@@ -650,10 +671,8 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         modul = _titel_im_modul(roh, m.start(), liste.titel_modul) if liste.titel_modul else None
         if modul:
             linktext = modul[0]
-        datei_datum = None
         datum_kontext: bytes | None = None
-        if p := PDF_DOKUMENT.search(linktext):
-            datei_datum = h.datum_de(p.group(1)) if p.group(1) else None
+        if PDF_DOKUMENT.search(linktext):  # das Datum der Datei ist keine Veröffentlichung (29.11.2026)
             linktext = PDF_DOKUMENT.sub(" ", linktext).strip(" ;,")  # Wiernsheim: „…(PDF-Dokument, …);“
         if liste.linktext_ohne_endung and linktext.lower().endswith(".pdf"):  # NOLIS: Dateiname als Linktext
             linktext = linktext[:-4].strip()
@@ -682,8 +701,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
                     # damit es auch beim Parsen der einzelnen Datei gilt
                     datum_kontext = d.group(1).encode()
         text = re.sub(r"\s*\[\s*hier\s*\]\s*$", "", text)  # Recknitz-Trebeltal: „… Bad-Sülze [hier]“
-        if bereich and (p := PDF_DOKUMENT.search(text)):
-            datei_datum = datei_datum or (h.datum_de(p.group(1)) if p.group(1) else None)
+        if bereich and PDF_DOKUMENT.search(text):
             text = PDF_DOKUMENT.sub(" ", text).strip(" ;,")
         text = h.norm(text) or linktext
         if liste.gesperrt and (doppelt := re.fullmatch(r"(.{8,}?)\s+\1(?:\s.*)?", text, re.S)):
@@ -718,7 +736,6 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
                     text = h.norm(text[:d.start()]) or text
                 else:
                     text = h.norm(f"{text[:d.start()]} {text[d.end():]}") or text
-        datum = datum or datei_datum
         # „ueberschrift_art“ (Welle 12, iKISS Harrislee): die Überschrift bestimmt nur die Art („Informationen über erfolgte
         # Vergaben …“), der Titel bleibt der Linktext
         kontext = (_ueberschrift_davor(roh, m.start(), skripte, liste.akkordeon, liste.ueberschrift_bis)
@@ -761,7 +778,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         qid = quell_id(url, seiten_url)
         # NOLIS: erst ein Symbol-Link ohne Text („herunterladen/öffnen“), dann derselbe Link mit Titel; der mit Text gilt
         if qid not in ergebnis or (not ergebnis[qid].linktext and linktext):
-            ergebnis[qid] = Listeneintrag(url, titel, linktext, fragment, datum, pdf, kontext, qid)
+            ergebnis[qid] = Listeneintrag(url, titel, linktext, fragment, None if host_kurz(seiten_url) in OHNE_DATUM else datum, pdf, kontext, qid)
     return list(ergebnis.values())
 
 
@@ -782,6 +799,8 @@ class KommunalLinksAdapter(h.ListenAdapter):
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(self.familie, abschnitt)
         antwort = self.abrufer.get(abschnitt)
+        if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
+            antwort = self.abrufer.get(ziel)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
         yield [h.Eintrag(schluessel=e.qid, veroeffentlicht_am=kd._berlin(e.datum),
                          daten={"titel": e.titel, "seite": abschnitt, "url": e.url, "pdf": e.pdf, "ohne_detail": liste.zeilen or _gesperrt(liste, e.url),
@@ -818,7 +837,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
             if antwort.status_code in (404, 410):
                 raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
             h.antwort_pruefen(antwort, f"Detailseite {eintrag.schluessel}")
-            if begleit.ist_pdf(antwort.content):
+            if begleit.ist_pdf(antwort.content) and not stelle_und_liste(self.familie, d["seite"])[1].pdf_auftraggeber:
                 datei = str(antwort.url)  # IONAS: das Dokument ist die Datei selbst
             else:
                 seite = antwort.content
@@ -1010,9 +1029,22 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     intro = None
     tag = None
     ted = None
+    pdf_name = pdf_html = None  # ``Liste.pdf_auftraggeber``
     if seite is not None and not ist_html(seite):
         # Der Link zeigt direkt auf ein Dokument (NOLIS Neuenkirchen: DOCX): Titel aus der Liste, Text aus dem Dokument
-        zeilen += word_zeilen(seite) or []
+        if liste.pdf_auftraggeber and begleit.ist_pdf(seite):
+            from ausschreibungen.importer.text import pdf_inhalt
+
+            pdf_text, pdf_html = pdf_inhalt(seite)
+            pdf_zeilen = [z for z in (h.norm(z) for z in pdf_text.split("\n")) if z]
+            if not (m := re.search(liste.pdf_auftraggeber, pdf_text)):
+                raise ValueError(f"{familie.kennung}: kein Auftraggeber im PDF ({e.url})")
+            pdf_name = h.norm(m.group(1))
+            if pdf_zeilen and (d := re.match(r"Bekanntmachung\s+(\d{1,2}\.\d{1,2}\.\d{4})$", pdf_zeilen[0])):
+                e.datum = h.datum_de(d.group(1))
+            zeilen = [titel, *pdf_zeilen]
+        else:
+            zeilen += word_zeilen(seite) or []
         seite = None
     if seite is not None:
         doc = h.dokument(seite)
@@ -1047,6 +1079,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     name, adresse = wb._auftraggeber(zeilen)
     if liste.auftraggeber_titel and (m := re.search(liste.auftraggeber_titel, titel)):
         name = m.group(1).strip()  # die Gemeinde im Titel geht der Anschrift des Amts auf der Seite vor
+    name = pdf_name or name
     if not name and familie.auftraggeber_aus_text:
         m = AUSSCHREIBENDE.search(text)
         name = m.group(1).strip() if m else None
@@ -1082,9 +1115,10 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
         angebotsfrist=frist,
         ted_nummer=ted,
         eu=True if ted or re.search(r"europaweit|VOB/A-EU|\bEU\b", f"{unquote(e.url)} {intro or ''}", re.I) else None,
-        veroeffentlicht_am=(tag.astimezone(h.BERLIN) if tag else None) or kd._berlin(e.datum) or veroeffentlicht_am,
+        veroeffentlicht_am=None if stelle.host in OHNE_DATUM else (tag.astimezone(h.BERLIN) if tag else None) or kd._berlin(e.datum) or veroeffentlicht_am,
         volltext=text or None,
-        volltext_quelle="seite",
+        volltext_quelle="pdf" if pdf_name else "seite",
+        volltext_html=pdf_html,
         bundesland=stelle.land,
         land="DE",
     )
@@ -2666,6 +2700,12 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
     # Landkreis Hildburghausen „Vergebene Aufträge“: Dateien unter /media/custom frei; die unter /media/custom/safe antworten
     # unserem User-Agent mit HTTP 404 (Abruf 27.11.2026) – Sperre, keine Umgehung, nur Listenangaben (docs/sperren.md)
+    # Welle 37 (29.11.2026) Bad Bramstedt: Abschnitt „Vergebene Aufträge“, nur die eigenen PDFs; die Weiterleitungen
+    # (``redirect.phtml``) führen auf DTVP-Projekte, die über ``dtvp`` kommen
+    Stelle("bad-bramstedt.de", "Stadt Bad Bramstedt", "SH", (_ik(
+        "/Stadtportal/Ausschreibungen/", r"^/output/download\.php\?fid=[\d.]+$", art=_V,
+        bereich=(r'<h2 class="toggler-title">\s*Vergebene Auftr', r'<h2 class="toggler-title"|</main>|<footer'),
+        pdf_auftraggeber=r"Auftraggebers:\s*(.+?)\s+Bleeck\b"),)),
     Stelle("landkreis-hildburghausen.de", "Landkreis Hildburghausen", "TH", (_ik(
         "/Aktuelles/Vergabe-%C3%B6ffentlicher-Auftr%C3%A4ge/Vergebene-Auftr%C3%A4ge/", r"^/media/custom/(?:safe/)?[\d_]+\.pdf$", art=_V,
         gesperrt=r"^/media/custom/safe/"),)),
@@ -2789,6 +2829,12 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         bereich=(r"Auftragsvergaben nach VOB/A", r'id="cc-m-[^"]*"[^>]*><h\d[^>]*>\s*Kontakt|</body>')),)),
 ))
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    # Welle 38 (29.11.2026) Landkreis Oldenburg „Dokumentation gem. § 20 VOB/A“: je Schule ein Akkordeon (h5; darin teils h6 mit dem
+    # Jahr), darin VHB-Formblätter 341 als Dateien; zeitweise Hinweisseite davor. Ex-post-Seite daneben: nur Verweise auf
+    # vergabe-niedersachsen
+    Stelle("oldenburg-kreis.de", "Landkreis Oldenburg", "NI", (_no(
+        "/landkreis-und-verwaltung/vergabeportal-landkreis-oldenburg/dokumentation-gem-20-vob-a/", _V, kontext="ueberschrift",
+        ueberschrift_bis=5, hinweisseite=True),)),
     # Gnarrenburg „Zuschlagserteilungen“ (die Seite „Ausschreibungen“ verweist nur auf die Vergabeplattform)
     Stelle("gnarrenburg.de", "Gemeinde Gnarrenburg", "NI", (_no(
         "/rathaus-buergerservice/bekanntmachungen/zuschlagserteilungen/", _V, bereich=(r"<main\b", r"</main>"),

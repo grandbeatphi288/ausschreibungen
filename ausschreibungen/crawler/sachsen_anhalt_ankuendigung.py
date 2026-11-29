@@ -312,7 +312,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, kennung: str
         langbeschreibung=beschreibung,
         ausfuehrungsbeginn=beginn,
         ausfuehrungsende=ende,
-        veroeffentlicht_am=kd._berlin(eintrag.datum) or veroeffentlicht_am,
+        # 29.11.2026: das Datum am Anfang des Dateinamens ist keine Veröffentlichung (bleibt in der Quell-ID)
+        veroeffentlicht_am=None,
         volltext=volltext or None,
         volltext_quelle="pdf" if (felder or text) else "seite",
         bundesland="ST",

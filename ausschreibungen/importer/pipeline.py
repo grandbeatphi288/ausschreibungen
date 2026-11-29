@@ -263,7 +263,7 @@ def _datum_herkunft(modell: Bekanntmachung, ordnertag: datetime | None, bisher: 
     """Herkunft des Veröffentlichungsdatums (Revision 0013): ``liste`` = Ordnertag (Liste bzw. Export der Quelle), ``seite`` =
     Angabe der Rohdatei; ``abruftag`` bleibt an der Zeile, solange die Rohdatei selbst kein Datum nennt."""
     if modell.veroeffentlicht_am is None:
-        return bisher if bisher == ABRUFTAG else None
+        return bisher if bisher in (ABRUFTAG, "umgedeutet") else None
     return "liste" if ordnertag is not None and modell.veroeffentlicht_am == ordnertag else "seite"
 
 

@@ -31,6 +31,7 @@ from urllib.parse import unquote
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
+from ausschreibungen.model.eu_status import aus_verfahrensart
 from ausschreibungen.model.schema import Bekanntmachung
 
 KENNUNG = "meinauftrag-rib"
@@ -252,6 +253,8 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_url: 
     ordnung = h.vergabeordnung(ordnung_text)
     eu = True if ordnung in ("VgV", "SektVO", "KonzVgV", "VSVgV", "VOB/A-EU") or "EU" in (ordnung_text or "") else False if ordnung in ("UVgO", "VOB/A", "VOL/A") else None
     verfahren = termine.get("Vergabeverfahren")
+    if eu is False and ordnung != "UVgO" and aus_verfahrensart(verfahren):
+        eu = True  # „VOB/A“ bzw. „VOL/A“ ohne Zusatz, Verfahren aber EU-weit („Offenes Verfahren“; 29.11.2026)
     ausfuehrung = termine.get("Ausführungszeitraum") or ""
     daten = [h.datum_de(t) for t in ausfuehrung.split(" bis ")] if " bis " in ausfuehrung else [h.datum_de(ausfuehrung), None]
     teilnahme = next((v for k, v in termine.items() if "Teilnahme" in k or "Bewerbungsfrist" in k), None)

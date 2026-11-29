@@ -29,6 +29,7 @@ der Liste und in der Quell-ID.
 
 from __future__ import annotations
 
+import hashlib
 import html as html_modul
 import io
 import re
@@ -101,6 +102,13 @@ class Liste:
     # 28.11.2026 (Föhr-Amrum): Pfad für die Quell-ID statt des Pfads der Seite; Hauptseite und Archiv tragen denselben, damit
     # ein Eintrag beim Umzug ins Archiv seine Quell-ID behält
     quell_pfad: str | None = None
+    # 29.11.2026 (Haselünne „Maßnahme: Sanierung des Dachstuhls …“): Regex am Anfang der Rubrik, der wegfällt, wenn sie mit
+    # ``titel_rubrik`` vor dem Titel steht
+    rubrik_vorspann: str | None = None
+    # 29.11.2026 (Haselünne): lange Maßnahmen, deren Gewerke sich erst nach den 80 Zeichen des Kennworts unterscheiden; die
+    # Quell-ID endet dann auf die Prüfsumme des ganzen Titels statt auf eine Zählung nach der Reihenfolge der Seite
+    schluessel_pruefsumme: bool = False
+    hinweisseite: bool = False  # 29.11.2026 (Vechelde): zeitweise Hinweisseite davor, siehe ``h.hinweisseite_ziel``
 
 
 @dataclass(frozen=True)
@@ -217,7 +225,27 @@ DATUM_ORT = re.compile(r"^(?!(?:Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Sams
 DATUM_ALLEIN = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4})$")
 
 
+# 29.11.2026 (Freigabe des Nutzers, docs/datum-belege-2026-11-29.md): das Datum dieser Stellen ist der Tag des Auftrags („Auftragsdatum“,
+# „Datum der Auftragsvergabe“) bzw. der Erstellung („Erstellt am“). Es bleibt in der Quell-ID und im Text
+OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de"})
+
+
+def veroeffentlichung(zeilen_: list[str], muster: str | None, host: str, ordnertag: datetime | None = None) -> datetime | None:
+    """Veröffentlichung eines Blocks: das Datum des Blocks, wenn es eine ist. Tag der Erteilung (Kirchlinteln „(erteilt am …“),
+    Unterschrift („Schiltach, den …“) und die Stellen in ``OHNE_DATUM`` sind keine; dann gilt auch der Ordnertag nicht, denn
+    er trug bisher dieses Datum. Ohne Datum im Block der Ordnertag (Liste der Quelle)."""
+    datum, echt = datum_mit_art(zeilen_, muster)
+    if datum is None:
+        return None if host in OHNE_DATUM else ordnertag
+    return kd._berlin(datum) if echt and host not in OHNE_DATUM else None
+
+
 def datum_des_blocks(zeilen_: list[str], muster: str | None = None) -> date | None:
+    """Datum des Blocks gleich welcher Art, für die Quell-ID (``datum_mit_art``)."""
+    return datum_mit_art(zeilen_, muster)[0]
+
+
+def datum_mit_art(zeilen_: list[str], muster: str | None = None) -> tuple[date | None, bool]:
     """Veröffentlichung: beschriftet („Veröffentlicht am“, „Tag der Veröffentlichung“, „Datum“, auch in Klammern wie bei
     Kirchlinteln „(veröffentlicht am 02.11.2026 / 02.05.2027)“), sonst ein Datum allein in den ersten Zeilen (Immendingen,
     Spaichingen) oder Ort und Datum am Ende („Schiltach, den 30.10.2026“, „Winnweiler, 06.11.2026gez. …“). Mit ``muster``
@@ -225,21 +253,21 @@ def datum_des_blocks(zeilen_: list[str], muster: str | None = None) -> date | No
     if muster:
         for z in zeilen_:
             if (m := re.search(muster, z, re.I)) and (d := re.search(r"\d{1,2}\.\d{1,2}\.\d{4}", m.group(0))):
-                return h.datum_de(d.group(0))
+                return h.datum_de(d.group(0)), True
     text = "\n".join(zeilen_)
     # Kirchlinteln ältere Einträge „(erteilt am 25.06.2026 / 25.12.2026)“: Tag der Erteilung, ab dem veröffentlicht wird
     # Welle 18 (Sömmerda): auch „Datum der Veröffentlichung:“ (kam in den Seiten der Welle 17 nicht vor, Quell-IDs unverändert)
     m = re.search(r"(?:Ver[öo]ffentlicht\s+(?:am|ab)|Tag der Ver[öo]ffentlichung|Datum der Ver[öo]ffentlichung|^Datum|\(erteilt am)\s*:?\s*(\d{1,2}\.\d{1,2}\.\d{4})",
                   text, re.I | re.M)
     if m:
-        return h.datum_de(m.group(1))
+        return h.datum_de(m.group(1)), not m.group(0).lower().startswith("(erteilt")
     for z in zeilen_[:3]:
         if d := DATUM_ALLEIN.match(z):
-            return h.datum_de(d.group(1))
+            return h.datum_de(d.group(1)), True
     for z in reversed(zeilen_):
         if d := DATUM_ORT.match(z):
-            return h.datum_de(re.sub(r"\s", "", d.group(1)))
-    return None
+            return h.datum_de(re.sub(r"\s", "", d.group(1))), False  # Datum der Unterschrift
+    return None, False
 
 
 def kennwort(text: str) -> str:
@@ -262,6 +290,8 @@ def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None) -> str:
         if not (liste.zusatz_ohne_wiederholung and h.norm(zusatz).lower() in h.norm(titel).lower()):
             titel = f"{titel} – {zusatz}"
     if liste.titel_rubrik and rubrik is not None and (gruppe := " ".join(zeilen(rubrik))):
+        if liste.rubrik_vorspann and (v := re.match(liste.rubrik_vorspann, gruppe, re.I)) and gruppe[v.end():].strip():
+            gruppe = gruppe[v.end():].strip()
         titel = f"{gruppe} – {titel}"
     return h.norm(titel.strip(" -–:→›»")) or titel  # Kernen: Pfeil des Akkordeon-Knopfs
 
@@ -322,6 +352,8 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
             continue
         datum = datum_des_blocks(z, liste.datum_muster)
         basis = f"{datum.isoformat()}-{kennwort(titel)}" if datum else kennwort(titel)
+        if liste.schluessel_pruefsumme:
+            basis = f"{basis[:60].strip('-')}-{hashlib.sha1(titel.encode()).hexdigest()[:8]}"
         gesehen[basis] = gesehen.get(basis, 0) + 1
         schluessel = f"{praefix}#{basis}" + (f"-{gesehen[basis]}" if gesehen[basis] > 1 else "")
         aus.append(Block(schluessel, titel, z[0], datum, fragment, rubrik, z, kopf))
@@ -1010,6 +1042,21 @@ STELLEN: tuple[Stelle, ...] = (
         "/seite/771528/auftragsvergaben-ex-post-transparenz.html", r"<hr\b",
         bereich=(r"Information über Zuschlagserteilungen", r'<div class="ds-|</main>|<footer'),
         titel=(r"Auftragsgegenstand bzw\. Art und Umfang der Leistung",), pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # --- Welle 37 (29.11.2026) ---
+    # Stadt Haselünne „Ex-Post-Transparenz“ (IONAS): nach der Tabelle mit dem Auftraggeber je Maßnahme ein Absatz „Maßnahme: …“
+    # und eine Tabelle (Verfahren, Gegenstand, Ort, beauftragtes Unternehmen); kein Datum je Zeile, das Feld bleibt leer. Ab
+    # „Sofortprogramm“ folgen alte Förderblöcke (2021–2024) und ein Sportverein: nicht Teil der Liste
+    Stelle("haseluenne.de", "Stadt Haselünne", "NI", (Liste(
+        "/wirtschaft-bauen/ex-post-foerderungen/", r"Vergabeverfah", tabelle=True, bereich=(r"Anschrift, Telefon-", r"Sofortprogramm"),
+        rubrik=r'<p class="paragraph">(?:\s|&nbsp;| )*<strong>\s*Maßnahme:(?:(?!</p>).)*</p>', titel=(r"Auftragsgegenstand",), titel_rubrik=True,
+        rubrik_vorspann=r"Maßnahme:\s*", schluessel_pruefsumme=True, art=_V, auftraggeber=()),)),
+    # --- Welle 38 (29.11.2026) ---
+    # Gemeinde Vechelde (NOLIS) „Vergabebekanntmachungen nach Durchführung“: je Auftrag ein Block zwischen <hr> mit „Vergabe: …“
+    # fett und Auftraggeber, Auftragnehmer, Vergabeart, Art und Umfang, Zeitraum als Absätze; kein Datum der Veröffentlichung
+    Stelle("vechelde.de", "Gemeinde Vechelde", "NI", (Liste(
+        "/rathaus/ausschreibungen-und-auftragsbekanntmachung/vergabebekanntmachungen-nach-durchfuehrung/", r"<p[^>]*>\s*<strong>\s*Vergabe:",
+        bereich=(r'id="nolis_content_site"', r'<div class="tabelle_katalog"|<div id="content_navigation"'), titel_vorspann=r"Vergabe:\s*",
+        pflicht=r"^Auftragnehmer", art=_V, hinweisseite=True),)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -1058,8 +1105,10 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(abschnitt)
         antwort = self.abrufer.get(abschnitt)
+        if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
+            antwort = self.abrufer.get(ziel)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
-        yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=kd._berlin(b.datum),
+        yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=veroeffentlichung(b.zeilen, liste.datum_muster, host_kurz(abschnitt)),
                          daten={"seite": abschnitt, "block": b.fragment.decode("utf-8", "surrogateescape"),
                                 "rubrik": b.rubrik.decode("utf-8", "surrogateescape") if b.rubrik is not None else None,
                                 "kopf": b.kopf.decode("utf-8", "surrogateescape") if b.kopf is not None else None})
@@ -1146,7 +1195,6 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
             if m := re.match(muster, kopftext):
                 name = m.expand(vorlage)
                 break
-    datum = datum_des_blocks(z, liste.datum_muster)
     nummer = None
     for muster in NUMMER:
         if w := wert(z, muster):
@@ -1173,7 +1221,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         vergabeordnung=ordnung,
         auftragsart=wb._auftragsart(ordnung, titel, text[:800]),
         angebotsfrist=frist,
-        veroeffentlicht_am=kd._berlin(datum) or veroeffentlicht_am,
+        veroeffentlicht_am=veroeffentlichung(z, liste.datum_muster, stelle.host, veroeffentlicht_am),
         volltext=text,
         volltext_quelle="seite",
         bundesland=stelle.land,

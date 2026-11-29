@@ -383,6 +383,17 @@ def _cmd_datum(args: argparse.Namespace) -> int:
             if args.eingang:
                 print(f"Eingang: {datum.eingang_setzen(sitzung)} Zeilen gesetzt", flush=True)
                 return 0
+            if args.umgedeutet:
+                bericht = datum.umgedeutete_finden(sitzung, args.umgedeutet, lambda rel: (archiv / rel).read_bytes(), melden=lambda z: print(z, flush=True))
+                sitzung.rollback()
+                for (quelle, host), zahlen in sorted(bericht.je_stelle.items()):
+                    print(f"{quelle}\t{host or '-'}\tumgedeutet {zahlen['umgedeutet']}")
+                for text in bericht.fehler[:20]:
+                    print(f"  nicht lesbar: {text}")
+                print(f"Datum: {bericht.geprueft} Zeilen geprüft, {len(bericht.herkunft)} umgedeutet, {len(bericht.fehler)} nicht lesbar")
+                print(f"geschrieben, {datum.schreiben(sitzung, bericht)} Veröffentlichungsdaten geleert" if args.schreiben
+                      else "Probelauf, nichts geändert (--schreiben zum Eintragen)")
+                return 0
             angaben = datum.angaben_laden(sitzung, args.kennung)
             sitzung.rollback()
             nachweis = {}
@@ -639,6 +650,7 @@ def _parser() -> argparse.ArgumentParser:
     p_datum = sub.add_parser("datum", help="Eingang bei uns und Veröffentlichung laut Quelle im Bestand trennen (Server); ohne --schreiben nur Probelauf")
     p_datum.add_argument("--eingang", action="store_true", help="nur eingang_am füllen (frühester Abruf)")
     p_datum.add_argument("--kennung", help="nur diese Plattform")
+    p_datum.add_argument("--umgedeutet", nargs="+", metavar="KENNUNG", help="Zeilen dieser Plattformen prüfen, deren Parser kein Datum mehr liefert")
     p_datum.add_argument("--nachweis", help="Tage der Liste aus den Crawl-Protokollen: kette<TAB>schlüssel<TAB>tag oder -")
     p_datum.add_argument("--schreiben", action="store_true", help="Herkunft eintragen und Abruftage aus dem Veröffentlichungsdatum nehmen")
     p_datum.add_argument("--daten", help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN")
