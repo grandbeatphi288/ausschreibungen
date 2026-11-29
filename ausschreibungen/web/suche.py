@@ -69,6 +69,7 @@ class Suchanfrage:
     umkreis: int | None = None  # km um ``ort``; None: ``ort`` ist Anfang von Ort oder PLZ des Auftraggebers
     sortierung: str | None = None
     eu: str | None = None  # "ohne": EU-weite ausblenden, "nur": nur EU-weite
+    aufhebung: str | None = None  # "ohne": aufgehobene Verfahren ausblenden (teilweise aufgehobene bleiben), "nur": nur aufgehobene
     unscharf: bool = False
     seite: int = 1
     locker: bool = False  # ein Wort genügt (Rückfall, wenn mit allen Wörtern nichts gefunden wird)
@@ -131,6 +132,7 @@ class Treffer:
     entfernung_km: float | None = None  # nur in der Umkreissuche
     ort_herkunft: str | None = None
     eu: bool = False  # EU-weite Ausschreibung (Zeile oder Gruppe)
+    aufhebung: str | None = None  # ohne Zuschlag beendet: „ganz“ oder „teilweise“ (model/aufhebung.py)
 
 
 @dataclass
@@ -283,6 +285,10 @@ def abfrage(anfrage: Suchanfrage, dialekt: str, katalog: Katalog, mitte: geo.Ort
         bedingungen.append(not_(_eu_bedingung()))
     elif anfrage.eu == "nur":
         bedingungen.append(_eu_bedingung())
+    if anfrage.aufhebung == "ohne":
+        bedingungen.append(func.coalesce(B.aufhebung, "") != "ganz")
+    elif anfrage.aufhebung == "nur":
+        bedingungen.append(B.aufhebung.is_not(None))
     if anfrage.kategorie:
         bedingungen.append(_kategorie_bedingung(dialekt, unterkategorien(katalog, anfrage.kategorie)))
     if anfrage.frist_ab:
@@ -328,7 +334,7 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
     seite = max(1, anfrage.seite)
     spalten = [B.id, B.quelle, B.quell_id, B.version, B.titel, B.auftraggeber_name, B.auftraggeber_ort, B.bekanntmachungsart, B.auftragsart,
                B.kategorien, B.angebotsfrist, B.teilnahmefrist, B.veroeffentlicht_am, B.eingang_am, B.bundesland, B.gruppe_id, B.ort_herkunft,
-               B.breite, B.laenge]
+               B.breite, B.laenge, B.aufhebung]
     text = func.coalesce(B.leistungstext, B.kurzbeschreibung, B.langbeschreibung, "")
     if tsq is not None:
         auszug = func.ts_headline(

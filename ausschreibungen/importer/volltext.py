@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session, load_only
 
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.instanzen import COSINEX as COSINEX_INSTANZEN
-from ausschreibungen.model.tabellen import BekanntmachungZeile, eu_status_setzen
+from ausschreibungen.model.tabellen import BekanntmachungZeile, aufhebung_setzen, eu_status_setzen
 
 DATENSERVICE = "doe"
 DTVP_KENNUNG = re.compile(r"Satellite/(?:public/company/project|notice)/(CX[A-Z0-9]{6,})")  # /Satellite/, /VMPSatellite/
@@ -133,6 +133,7 @@ def begleitdatei_anwenden(sitzung: Session, quelle: str, quell_id: str, text: st
     for zeile in zeilen:
         zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = text, "pdf", html
         eu_status_setzen(zeile)
+        aufhebung_setzen(zeile)
         if leistung:
             zeile.leistungstext, zeile.leistungstext_quelle = leistung, "pdf"
         _neu_kategorisieren(zeile)
@@ -178,6 +179,7 @@ def _uebernehmen(sitzung: Session, zeile: BekanntmachungZeile, texte: Texte) -> 
     """Volltext (und, wenn die Zeile keinen hat, Leistungstext) der Datenservice-Bekanntmachung übernehmen."""
     zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = texte[0], "eforms", texte[3]
     eu_status_setzen(zeile)
+    aufhebung_setzen(zeile)
     if texte[1] and not zeile.leistungstext:
         zeile.leistungstext, zeile.leistungstext_quelle = texte[1], texte[2]
     _neu_kategorisieren(zeile)

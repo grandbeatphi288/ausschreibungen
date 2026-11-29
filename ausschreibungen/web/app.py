@@ -129,6 +129,7 @@ def _anfrage(request: Request) -> Suchanfrage:
         umkreis=umkreis if umkreis in UMKREISE else None,
         sortierung=feld("sortierung"),
         eu=feld("eu") if feld("eu") in EU_FILTER else None,
+        aufhebung=feld("aufhebung") if feld("aufhebung") in EU_FILTER else None,  # „ohne“ und „nur“ wie beim EU-Filter
         unscharf=p.get("unscharf") in ("1", "on", "ja"),
         seite=seite,
     )
@@ -432,6 +433,7 @@ def api_suche(request: Request) -> JSONResponse:
                     "auftragsart": t.auftragsart, "kategorien": t.kategorien, "bundesland": t.bundesland,
                     "angebotsfrist": _iso(t.angebotsfrist), "teilnahmefrist": _iso(t.teilnahmefrist),
                     "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "eingang_am": _iso(t.eingang_am), "auch_bei": t.auch_bei, "eu": t.eu,
+                    "aufhebung": t.aufhebung,
                 }
                 for t in ergebnis.treffer
             ],

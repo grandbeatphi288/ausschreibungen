@@ -364,6 +364,55 @@ def _cmd_eu_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_aufhebung(args: argparse.Namespace) -> int:
+    """Merkmal „aufhebung“ im Bestand; ohne --schreiben nur Zahlen und Beispiele. Bei eForms-Quellen mit XML-Rohdatei (doe) kommt die
+    Angabe der Quelle aus dem Archiv, ohne die Zeile neu zu lesen."""
+    import collections
+    import re
+
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.crawler.ablage import datenverzeichnis
+    from ausschreibungen.model import db
+    from ausschreibungen.model.aufhebung import aus_ergebniscodes
+    from ausschreibungen.model.tabellen import aufhebung_bestand
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    archiv = (args.daten or datenverzeichnis()) / "raw" / "archive"
+    code = re.compile(rb"<(?:\w+:)?TenderResultCode[^>]*>\s*([\w-]+)\s*<")
+    fehlt = 0
+
+    def angabe(z) -> str | None:
+        nonlocal fehlt
+        if z.bekanntmachungsart != "vergabebekanntmachung" or not (z.rohdatei or "").endswith(".xml"):
+            return None
+        try:
+            return aus_ergebniscodes([c.decode() for c in code.findall((archiv / z.rohdatei).read_bytes())])
+        except OSError:
+            fehlt += 1
+            return None
+
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            geprueft, aenderungen = aufhebung_bestand(sitzung, schreiben=args.schreiben, angabe=angabe, melden=lambda z: print(z, flush=True))
+    finally:
+        engine.dispose()
+    for (quelle, art, neu, herkunft), n in sorted(collections.Counter((a[1], a[2], a[4], a[5]) for a in aenderungen).items()):
+        print(f"{quelle}\t{art}\t{neu or 'leer'}\t{herkunft or '-'}\t{n}")
+    if args.liste:
+        for a in aenderungen:
+            print("\t".join(str(x) for x in ("ZEILE", *a)))
+    print(f"Aufhebung: {geprueft} Zeilen geprüft, {len(aenderungen)} {'eingetragen' if args.schreiben else 'einzutragen'}, {fehlt} Rohdateien nicht lesbar")
+    if not args.schreiben:
+        print("Probelauf, nichts geändert (--schreiben zum Eintragen)")
+    return 0
+
+
 def _cmd_datum(args: argparse.Namespace) -> int:
     from sqlalchemy.orm import Session
 
@@ -646,6 +695,13 @@ def _parser() -> argparse.ArgumentParser:
     p_eu.add_argument("--alle", action="store_true", help="alle Zeilen (nach geänderten Regeln); sonst nur solche ohne Status")
     p_eu.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_eu.set_defaults(func=_cmd_eu_status)
+
+    p_auf = sub.add_parser("aufhebung", help="Merkmal „aufhebung“ (ohne Zuschlag beendet) im Bestand ableiten, ohne Neu-Import (Server)")
+    p_auf.add_argument("--schreiben", action="store_true", help="eintragen; sonst Probelauf")
+    p_auf.add_argument("--liste", action="store_true", help="jede betroffene Zeile ausgeben")
+    p_auf.add_argument("--daten", type=Path, help="Datenverzeichnis mit raw/; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
+    p_auf.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_auf.set_defaults(func=_cmd_aufhebung)
 
     p_datum = sub.add_parser("datum", help="Eingang bei uns und Veröffentlichung laut Quelle im Bestand trennen (Server); ohne --schreiben nur Probelauf")
     p_datum.add_argument("--eingang", action="store_true", help="nur eingang_am füllen (frühester Abruf)")

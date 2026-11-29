@@ -42,6 +42,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from ausschreibungen.geo import bundesland_aus_plz, verorten
+from ausschreibungen.model.aufhebung import ableiten as aufhebung_ableiten
 from ausschreibungen.model.eu_status import ableiten
 from ausschreibungen.model.schema import Bekanntmachung
 
@@ -128,6 +129,10 @@ class BekanntmachungZeile(Basis):
     # EU-weit ja/nein, abgeleitet (Revision 0012, model/eu_status.py); ``eu`` bleibt die Angabe der Quelle
     eu_status: Mapped[bool | None] = mapped_column(Boolean)
     eu_status_herkunft: Mapped[str | None] = mapped_column(String(16))
+    # Ohne Zuschlag beendet: ``ganz``, ``teilweise`` oder NULL, abgeleitet (Revision 0014, model/aufhebung.py); ``felder`` enthält
+    # nur die Angabe der Quelle
+    aufhebung: Mapped[str | None] = mapped_column(String(10))
+    aufhebung_herkunft: Mapped[str | None] = mapped_column(String(16))
     original_nr: Mapped[str | None] = mapped_column(String(255))
     referenznummer: Mapped[str | None] = mapped_column(String(255))
     eforms_notice_type: Mapped[str | None] = mapped_column(String(32))
@@ -287,6 +292,43 @@ def eu_status_setzen(zeile: BekanntmachungZeile) -> bool:
     return True
 
 
+def aufhebung_setzen(zeile: BekanntmachungZeile) -> bool:
+    """Leitet ``aufhebung`` und ihre Herkunft neu ab (auch nach nachgetragenem Volltext); True bei Änderung."""
+    neu = aufhebung_ableiten((zeile.felder or {}).get("aufhebung"), zeile.titel, zeile.volltext)
+    if neu == (zeile.aufhebung, zeile.aufhebung_herkunft):
+        return False
+    zeile.aufhebung, zeile.aufhebung_herkunft = neu
+    return True
+
+
+def aufhebung_bestand(sitzung, schreiben: bool = False, angabe=None, stapel: int = 500, melden=lambda _: None):
+    """Aufhebungen im Bestand ableiten; liefert (geprüft, [(id, quelle, art, alt, neu, herkunft, titel)] der Änderungen). ``angabe(zeile)``
+    ergänzt die Angabe der Quelle für Zeilen, deren Dump sie noch nicht enthält (eForms-XML des Archivs); sie wird mitgeschrieben."""
+    from sqlalchemy import select
+
+    B = BekanntmachungZeile
+    ids = list(sitzung.scalars(select(B.id).order_by(B.id)))
+    spalten = (B.id, B.quelle, B.bekanntmachungsart, B.titel, B.volltext, B.felder, B.rohdatei, B.aufhebung, B.aufhebung_herkunft)
+    aenderungen = []
+    for start in range(0, len(ids), stapel):
+        for z in sitzung.execute(select(*spalten).where(B.id.in_(ids[start : start + stapel]))).all():
+            quelle = (z.felder or {}).get("aufhebung") or (angabe(z) if angabe else None)
+            neu = aufhebung_ableiten(quelle, z.titel, z.volltext)
+            if neu == (z.aufhebung, z.aufhebung_herkunft):
+                continue
+            aenderungen.append((z.id, z.quelle, z.bekanntmachungsart, z.aufhebung, neu[0], neu[1], z.titel))
+            if schreiben:
+                werte = {"aufhebung": neu[0], "aufhebung_herkunft": neu[1]}
+                if quelle:
+                    werte["felder"] = (z.felder or {}) | {"aufhebung": quelle}
+                sitzung.execute(B.__table__.update().where(B.__table__.c.id == z.id).values(**werte))
+        if schreiben:
+            sitzung.commit()
+        if start // stapel % 20 == 19:
+            melden(f"  … {min(start + stapel, len(ids))} von {len(ids)}, {len(aenderungen)} Aufhebungen")
+    return len(ids), aenderungen
+
+
 def eu_status_bestand(sitzung, alle: bool = False, stapel: int = 500, melden=lambda _: None) -> tuple[int, int]:
     """EU-Status im Bestand ableiten, ohne ``alle`` nur für Zeilen ohne Status; liefert (geprüft, geändert)."""
     from sqlalchemy import select
@@ -376,6 +418,7 @@ def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> Bekannt
         importiert_am=importiert_am,
     )
     eu_status_setzen(zeile)
+    aufhebung_setzen(zeile)
     return zeile
 
 

@@ -18,6 +18,7 @@ BEKANNTMACHUNGSARTEN = {
     "berichtigung": "Berichtigung",
     "vergabebekanntmachung": "Vergabebekanntmachung",
 }
+AUFHEBUNG = {"ganz": "aufgehoben", "teilweise": "teilweise aufgehoben"}
 AUFTRAGSARTEN = {"lieferung": "Lieferung", "dienstleistung": "Dienstleistung", "bauleistung": "Bauleistung", "unbekannt": "unbekannt"}
 BUNDESLAENDER = {
     "BW": "Baden-Württemberg", "BY": "Bayern", "BE": "Berlin", "BB": "Brandenburg", "HB": "Bremen", "HH": "Hamburg",
@@ -67,7 +68,7 @@ FELDER = {
     "sprache": "Originalsprache",
     "eforms_notice_type": "eForms-Bekanntmachungstyp",
 }
-NICHT_IN_TABELLE = frozenset({"titel", "kurzbeschreibung", "langbeschreibung", "lose", "kategorien", "volltext", "volltext_quelle", "volltext_html",
+NICHT_IN_TABELLE = frozenset({"aufhebung", "titel", "kurzbeschreibung", "langbeschreibung", "lose", "kategorien", "volltext", "volltext_quelle", "volltext_html",
                               "leistungstext", "leistungstext_quelle", "quelle", "quell_id", "quell_url", "abgerufen_am", "inhalts_hash", "version"})
 
 

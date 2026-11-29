@@ -42,6 +42,7 @@ from zoneinfo import ZoneInfo
 
 from lxml import etree
 
+from ausschreibungen.model.aufhebung import aus_ergebniscodes
 from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
 from ausschreibungen.model.schema import Adresse, Bekanntmachung, Kontakt, Los, VerfahrensartEforms
 
@@ -698,6 +699,7 @@ def bekanntmachung_aus_eforms(
         original_nr=original_nr_aus_verweis(geaenderte_bekanntmachung, notice_id) if art == "berichtigung" else None,
         referenznummer=referenznummer,
         eforms_notice_type=notice_code,
+        aufhebung=aus_ergebniscodes(wurzel.xpath(".//efac:NoticeResult/efac:LotResult/cbc:TenderResultCode/text()", namespaces=NS)),
         verfahrenskennung=verfahrenskennung,
         vorgaenger_bekanntmachungen=vorgaenger,
         auftraggeber=_adresse(buyer_adresse_el),

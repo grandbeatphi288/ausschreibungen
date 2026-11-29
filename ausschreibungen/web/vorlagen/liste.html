@@ -74,6 +74,12 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
       <option value="ohne" {% if anfrage.eu == "ohne" %}selected{% endif %}>ausblenden</option>
       <option value="nur" {% if anfrage.eu == "nur" %}selected{% endif %}>nur EU</option>
     </select></label>
+  <label>Aufhebungen
+    <select name="aufhebung" title="Verfahren, die ohne Zuschlag endeten. Beim Ausblenden bleiben Verfahren sichtbar, bei denen nur einzelne Lose aufgehoben wurden">
+      <option value="">alle</option>
+      <option value="ohne" {% if anfrage.aufhebung == "ohne" %}selected{% endif %}>ausblenden</option>
+      <option value="nur" {% if anfrage.aufhebung == "nur" %}selected{% endif %}>nur aufgehobene</option>
+    </select></label>
   <label>Sortierung
     <select name="sortierung">
       {% for k, n in anzeige.SORTIERUNGEN.items() %}<option value="{{ k }}" {% if anfrage.wirksame_sortierung == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
@@ -105,7 +111,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 
 {% for t in ergebnis.treffer %}
 <article class="karte treffer">
-  <h2>{% if t.eu %}<span class="eu" title="EU-weite Ausschreibung (oberhalb der Schwelle)">EU</span>{% endif %}<a href="/bekanntmachung/{{ t.id }}"{% if t.titel|length > 300 %} title="{{ t.titel }}"{% endif %}>{{ t.titel | truncate(300, False, " …", 0) }}</a></h2>
+  <h2>{% if t.eu %}<span class="eu" title="EU-weite Ausschreibung (oberhalb der Schwelle)">EU</span>{% endif %}{% if t.aufhebung %}<span class="eu" title="Das Verfahren endete {{ 'ohne Zuschlag' if t.aufhebung == 'ganz' else 'für einzelne Lose ohne Zuschlag' }}">{{ anzeige.AUFHEBUNG[t.aufhebung] }}</span>{% endif %}<a href="/bekanntmachung/{{ t.id }}"{% if t.titel|length > 300 %} title="{{ t.titel }}"{% endif %}>{{ t.titel | truncate(300, False, " …", 0) }}</a></h2>
   <div class="zeile">
     <span>{{ t.auftraggeber_name }}{% if t.auftraggeber_ort %}, {{ t.auftraggeber_ort }}{% endif %}</span>
     {% if t.entfernung_km is not none %}<span title="Lage aus: {{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }}">≈ {{ "%.0f"|format(t.entfernung_km) }} km ({{ anzeige.ORT_HERKUNFT.get(t.ort_herkunft, t.ort_herkunft) }})</span>{% endif %}

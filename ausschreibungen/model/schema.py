@@ -317,6 +317,8 @@ class Bekanntmachung(BaseModel):
     original_nr: str | None = Field(default=None, description="Quell-ID der berichtigten Bekanntmachung (nur Berichtigung)")
     referenznummer: str | None = Field(default=None, description="Referenz-/Vergabenummer des Auftraggebers")
     eforms_notice_type: str | None = Field(default=None, description="eForms-Code notice-type, falls die Quelle ihn liefert")
+    # Aufhebung (29.11.2026, model/aufhebung.py); nicht Teil der 27 Zielfelder
+    aufhebung: Literal["ganz", "teilweise"] | None = Field(default=None, description="Lose ohne Zuschlag laut Quelle (eForms BT-142)")
     # Verfahrensketten (27.11.2026, importer/gruppen.py); nicht Teil der 27 Zielfelder
     verfahrenskennung: str | None = Field(default=None, description="Verfahrens-ID der Quelle (eForms BT-04, ContractFolderID)")
     vorgaenger_bekanntmachungen: list[str] = Field(default_factory=list, description="IDs früherer Bekanntmachungen desselben Verfahrens (eForms BT-125)")

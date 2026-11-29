@@ -57,6 +57,7 @@ ul.knapp { margin: 0; padding-left: 18px; }
   <table>
     {% for bez, w in felder %}<tr><th>{{ bez }}</th><td>{{ w }}</td></tr>{% endfor %}
     {% if weitere %}{% for name, w in weitere %}<tr><th>{{ name }}</th><td>{{ w }}</td></tr>{% endfor %}{% endif %}
+    {% if zeile.aufhebung %}<tr><th>Ergebnis</th><td>{{ anzeige.AUFHEBUNG[zeile.aufhebung] }}: {{ "ohne Zuschlag beendet" if zeile.aufhebung == "ganz" else "für einzelne Lose ohne Zuschlag" }}</td></tr>{% endif %}
     {% if not modell.veroeffentlicht_am %}<tr><th>Veröffentlicht</th><td class="leise">keine Angabe der Quelle</td></tr>{% endif %}
     {% if zeile.eingang_am %}<tr><th>Eingang bei uns</th><td>{{ zeile.eingang_am | zeitpunkt }}</td></tr>{% endif %}
     <tr><th>Quelle</th><td>{{ modell.quelle }} · {{ modell.quell_id }} · Version {{ modell.version }} · abgerufen {{ modell.abgerufen_am | zeitpunkt }}</td></tr>
