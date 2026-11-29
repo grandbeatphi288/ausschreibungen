@@ -87,6 +87,7 @@ class Stelle:
     spalten: tuple[tuple[str, int], ...] = ()  # feste Spaltenzuordnung (Feld, Index), wenn die Zellen verschoben sind
     stand_fuer_alle: str | None = None  # Regex auf den Linktext: Zeilen dieser Datei ohne Datum gehören zum Stand
     ausschluss: str | None = None  # Regex auf die Gegenstands-/Maßnahmenzelle: keine Auftragszeile
+    weitere: tuple[str, ...] = ()  # Welle 39 (29.11.2026, VG Speicher): weitere Vergabeseiten derselben Stelle mit eigenem Sammel-PDF
 
     @property
     def basis(self) -> str:
@@ -103,7 +104,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("ruwer.de", "Verbandsgemeinde Ruwer", "RP", "/bauen-wirtschaft/ausschreibungen-vergaben/", r"vergebene-auftraege-gemaess-(?:20|30)-abs"),
     # „Übersicht der vergebenen Aufträge“: Vergabeart, Auftraggeber (VG/OG), Projekt/Gewerk/Leistung, Unternehmen, Monat
     Stelle("vg-speicher.de", "Verbandsgemeinde Speicher", "RP", "/aktuelles/ausschreibungen/vergebene-auftraege-bauleistungen/",
-           r"vergebene-auftraege-gem\.-20"),
+           r"vergebene-auftraege-gem\.-(?:20|30)", weitere=("/aktuelles/ausschreibungen/vergebene-auftraege-liefer-und-dienstleistungen/",)),
     # VOB/A-Liste ohne Datum je Zeile (Stand im Linktext), UVgO-Liste mit „online seit“ und Kopf über vier Zeilen
     Stelle("hermeskeil.de", "Verbandsgemeinde Hermeskeil", "RP", "/buerger-verwaltung/amtliche-veroeffentlichungen/ausschreibungen/",
            r"vergebene-auftraege-gemaess|vergebene Aufträge gemäß", stand_fuer_alle=r"20\s*Abs\.?\s*3\s*VOB"),
@@ -420,8 +421,9 @@ _VERFAHREN = (
     (r"freihändige[nr]?\s+vergabe", "Freihändige Vergabe"),
     (r"verhandlungsvergabe", "Verhandlungsvergabe"),
     (r"direkt(?:vergabe|auftrag)", "Direktauftrag"),
+    (r"nicht\s*offene[nrs]?\s+verfahren", "Nicht offenes Verfahren"),  # 29.11.2026: vor dem offenen, dessen Muster darin steckt
+    (r"wettbewerbs[\s-]*offene[nrs]?\s*verfahren", "Wettbewerbsoffenes Verfahren (§ 50 UVgO)"),  # VG Speicher, kein offenes Verfahren (EU)
     (r"offene[nrs]?\s+verfahren", "Offenes Verfahren"),
-    (r"nicht\s*offene[nrs]?\s+verfahren", "Nicht offenes Verfahren"),
     (r"verhandlungsverfahren", "Verhandlungsverfahren"),
 )
 
@@ -454,7 +456,7 @@ class KommunalSammelpdfAdapter(h.ListenAdapter):
         self._pdfs: dict[str, bytes] = {}
 
     def abschnitte(self) -> Iterable[str | None]:
-        return [f"{s.basis}{s.pfad}" for s in STELLEN]
+        return [f"{s.basis}{p}" for s in STELLEN for p in (s.pfad, *s.weitere)]
 
     def _pdf(self, url: str) -> bytes:
         if url not in self._pdfs:
@@ -494,11 +496,14 @@ class KommunalSammelpdfAdapter(h.ListenAdapter):
         return f"{s.basis}{s.pfad}"
 
     def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
-        for seite in self.seiten(self.einzel_url(qid), "full", None):
-            for e in seite:
-                if e.schluessel == qid:
-                    inhalt, url, _ = self.detail(e)
-                    return inhalt, url
+        erste = self.einzel_url(qid)
+        stelle = stelle_von(erste)
+        for url_ in (erste, *(f"{stelle.basis}{p}" for p in stelle.weitere)):
+            for seite in self.seiten(url_, "full", None):
+                for e in seite:
+                    if e.schluessel == qid:
+                        inhalt, url, _ = self.detail(e)
+                        return inhalt, url
         raise LookupError(f"{qid}: in keinem Sammel-PDF der Stelle (mehr)")
 
     def gesamtzahl(self) -> tuple[int, str, int]:

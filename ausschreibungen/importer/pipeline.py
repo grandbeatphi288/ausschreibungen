@@ -73,7 +73,8 @@ from ausschreibungen.importer.leistung import leistungstext_ermitteln
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.ablage import datenverzeichnis, ordner_tag
 from ausschreibungen.config import region_bundesland
-from ausschreibungen.crawler.kommunal_ceasy import ex_post_beleg
+from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
+from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
 from ausschreibungen.importer import felder, quellen, verbund, volltext
 from . import titel as titel_modul
@@ -363,10 +364,12 @@ def datei_verarbeiten(
             modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"bundesland": region})
     # Kommunal-Bausteine (24.11.2026): Bei Listen mit Bekanntmachungs-PDFs stuft der Parser ohne den PDF-Text ein. Weist
     # sich das PDF selbst als Vergabe aus (VHB „Information über eine Beauftragung“, „§ 20 Abs. 3 VOB/A … Erteilung eines
-    # Auftrages“, beauftragtes Unternehmen genannt), gilt das vor der Art der Liste
-    if (pdf_text and kennung.startswith("kommunal-") and modell.bekanntmachungsart in ("auftragsbekanntmachung", "vorinformation")
-            and ex_post_beleg(modell.titel, pdf_text)):
-        modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"bekanntmachungsart": "vergabebekanntmachung"})
+    # Auftrages“, beauftragtes Unternehmen genannt), gilt das vor der Art der Liste. 29.11.2026: ebenso als Ankündigung bzw.
+    # Ausschreibung (``art_nach_dokument``), auch bei den Linklisten mit eigener Kennung (Barth, Grabow, Eggenstein)
+    if pdf_text and (kennung.startswith("kommunal-") or kennung in KOMMUNAL_FAMILIEN):
+        art_neu = art_nach_dokument(modell.bekanntmachungsart, modell.titel, pdf_text)
+        if art_neu != modell.bekanntmachungsart:
+            modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"bekanntmachungsart": art_neu})
     if modell.inhalts_hash != hash_wert:
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"inhalts_hash": hash_wert})
     # Erst nach den Begleitdateien kürzen: deren Dateinamen leiten sich aus der vollen Quell-ID ab (begleit.sicher)

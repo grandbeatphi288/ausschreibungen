@@ -255,6 +255,8 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_url: 
     verfahren = termine.get("Vergabeverfahren")
     if eu is False and ordnung != "UVgO" and aus_verfahrensart(verfahren):
         eu = True  # „VOB/A“ bzw. „VOL/A“ ohne Zusatz, Verfahren aber EU-weit („Offenes Verfahren“; 29.11.2026)
+    elif ordnung == "VOB/A-EU" and aus_verfahrensart(verfahren) is False:
+        eu = False  # „VOB-EU“ mit „Öffentliche Ausschreibung“: RIB meldet sie an bayvebe, Datenservice und service.bund.de als national
     ausfuehrung = termine.get("Ausführungszeitraum") or ""
     daten = [h.datum_de(t) for t in ausfuehrung.split(" bis ")] if " bis " in ausfuehrung else [h.datum_de(ausfuehrung), None]
     teilnahme = next((v for k, v in termine.items() if "Teilnahme" in k or "Bewerbungsfrist" in k), None)

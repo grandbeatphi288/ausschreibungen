@@ -245,6 +245,8 @@ def verfahrensart_eforms(wert: str | None) -> str | None:
     if not wert:
         return None
     t = wert.lower()
+    if "wettbewerbsoffen" in t:  # § 50 UVgO (29.11.2026): unter der Schwelle, kein eForms-Code
+        return None
     if "innovationspartnerschaft" in t:
         return "innovation"
     if "wettbewerblicher dialog" in t:
@@ -399,10 +401,17 @@ class ListenAdapter:
             for nr, pdf in enumerate(pdfs, start=1)
         ]
 
+    # 29.11.2026: Adressen, in denen ein Teil wechselt, obwohl die Datei dieselbe ist (dvv-Mastertemplates ``params_E<Zahl>``:
+    # Bötzingen 27.11., Göppingen 28.11., jeder Wechsel legte alle Einträge neu an). Adapter liefern hier den festen Teil; ein
+    # Eintrag, dessen fester Teil schon bekannt ist, wird nicht neu geladen. Die Quell-IDs bleiben, wie sie zuerst gesehen wurden.
+    def fester_schluessel(self, schluessel: str) -> str:
+        return schluessel
+
     # Gemeinsam
     def list(self, status: Status, modus: Modus, seit: date | None = None) -> Iterator[Auftrag]:
         angeboten: set[str] = set()
         fertig = status.fertige_schluessel(self.kennung)
+        bekannt_fest = {f for s in {*fertig, *status.quell_ids((self.kennung,))} if (f := self.fester_schluessel(s)) != s}
         anderswo = status.quell_ids(self.spiegel_gruppe) if self.spiegel_gruppe else {}  # Quell-ID → Plattform der Spiegelgruppe
         vermerkt = status.fundstellen_ids(self.kennung) if self.spiegel_gruppe else set()
         self.abschnitt_fehler = []
@@ -439,6 +448,11 @@ class ListenAdapter:
                         continue
                     if eintrag.schluessel in angeboten or eintrag.schluessel in fertig:
                         continue
+                    fest = self.fester_schluessel(eintrag.schluessel)
+                    if fest != eintrag.schluessel:
+                        if fest in bekannt_fest:
+                            continue
+                        bekannt_fest.add(fest)
                     if eintrag.quell_id and status.gesehen(self.kennung, eintrag.quell_id, 1) is not None:
                         continue
                     angeboten.add(eintrag.schluessel)

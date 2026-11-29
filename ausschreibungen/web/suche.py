@@ -216,9 +216,10 @@ def _frist():
 
 def eu_zeile(t=B):
     """Die Zeile selbst ist EU-weit: ``eu_status`` (model/eu_status.py), ``eu``, TED-Nummer oder Vergabeordnung.
+    Die Vergabeordnung zählt nicht gegen einen nationalen ``eu_status`` (Formblatt 121 mit „VOB/A EU“ in der Liste).
     Nie NULL (``coalesce``): sonst fielen Zeilen ohne Vergabeordnung auch bei ``not_`` heraus."""
     ordnung = func.coalesce(t.vergabeordnung, "").in_(EU_ORDNUNGEN)
-    return or_(t.eu_status.is_(True), t.eu.is_(True), and_(t.eu.is_(None), or_(t.ted_nummer.is_not(None), ordnung)))
+    return or_(t.eu_status.is_(True), t.eu.is_(True), and_(t.eu.is_(None), t.eu_status.is_not(False), or_(t.ted_nummer.is_not(None), ordnung)))
 
 
 def _eu_bedingung():

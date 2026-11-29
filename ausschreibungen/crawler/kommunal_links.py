@@ -207,6 +207,34 @@ class Liste:
     # 29.11.2026 (Landkreis Oldenburg): vor der Vergabeseite steht zeitweise eine Hinweisseite; ``h.hinweisseite_ziel`` folgt
     # ihrem Link
     hinweisseite: bool = False
+    # 29.11.2026 (Itzehoe-Land, Amt Schenefeld, Geest und Marsch, Ohrdruf): Die Liste hat Folgeseiten; der Adapter folgt dem Link
+    # mit dem Titel „Nächste Seite“ bis zur letzten (TYPO3 ``/seite-2``, NOLIS ``?p0=2&…``)
+    folgeseiten: bool = False
+    # Welle 39 (29.11.2026, Amt Demmin-Land, Verwaltungsportal-Rechtsgrundlagen): die Detailseite verweist auf die Bekanntmachung auf dem
+    # Dateiserver (fremder Host, Begleitdatei) und nennt ihr Datum der Veröffentlichung („Bereitgestellt am“; Regex auf den Text
+    # der Detailseite, Gruppe 1 ist das Datum)
+    detail_datei_host: str | None = None
+    datum_detail: str | None = None
+
+
+# dvv-Mastertemplates: ``/site/<Site>/get/params_E<Zahl>[_Dattachment]/<Nummer>/<Datei>``; die Zahl wechselt, Nummer und Datei nicht
+PARAMS_E = re.compile(r"/get/params_E-?\d+(?:_Dattachment)?/(?=\d+/)")
+FOLGESEITEN_HOECHSTENS = 40
+_A_TAG = re.compile(rb"<a\b[^>]*>", re.I)
+
+
+def naechste_seite(roh: bytes, seiten_url: str) -> str | None:
+    """Adresse der nächsten Listenseite: der Link mit ``title="Nächste Seite"``, nur auf demselben Host."""
+    for m in _A_TAG.finditer(roh):
+        tag = _dekodiert(m.group(0))
+        if re.search(r"""title=["']N[äa]chste Seite["']""", tag, re.I) and (a := re.search(r"""href=["']([^"']+)["']""", tag)):
+            url = urljoin(seiten_url, html_modul.unescape(a.group(1)))
+            return url if host_kurz(url) == host_kurz(seiten_url) else None
+    return None
+
+
+# Blätter-Links sind keine Einträge (29.11.2026: „2“, „3“, „5“ standen als Vergaben des Amts Schenefeld in der Datenbank)
+BLAETTERN = re.compile(r"^(?:\d{1,3}|[‹›«»<>]+|(?:nächste|vorherige|erste|letzte)\s+Seite|weiter|zurück)$", re.I)
 
 
 def _basis(seiten_url: str, liste: Liste) -> str:
@@ -770,6 +798,8 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
                 titel = titel[1:-1].strip()
         if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, titel, re.I)) and titel[:v.start()].strip():
             titel = titel[:v.start()].strip()
+        if BLAETTERN.match(titel or "") or re.search(r"/seite-\d+/?$", teile.path):  # auch das Symbol „vorherige Seite“ ohne Text
+            continue
         if not titel or FORMULAR.search(titel) or (liste.nur_vergaben and not wb.VERGABE_EINTRAG.search(titel)):
             continue
         kopf = _klartext(kontext) if kontext is not None and liste.kontext == "ueberschrift_art" else ""
@@ -802,11 +832,22 @@ class KommunalLinksAdapter(h.ListenAdapter):
         if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
             antwort = self.abrufer.get(ziel)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
-        yield [h.Eintrag(schluessel=e.qid, veroeffentlicht_am=kd._berlin(e.datum),
-                         daten={"titel": e.titel, "seite": abschnitt, "url": e.url, "pdf": e.pdf, "ohne_detail": liste.zeilen or _gesperrt(liste, e.url),
-                                "li": e.fragment.decode("utf-8", "surrogateescape"),
-                                "kontext": e.kontext.decode("utf-8", "surrogateescape") if e.kontext is not None else None})
-               for e in eintraege_der_seite(antwort.content, abschnitt, liste)]
+        gelesen = {abschnitt}
+        while True:
+            yield [h.Eintrag(schluessel=e.qid, veroeffentlicht_am=kd._berlin(e.datum),
+                             daten={"titel": e.titel, "seite": abschnitt, "url": e.url, "pdf": e.pdf, "ohne_detail": liste.zeilen or _gesperrt(liste, e.url),
+                                    "li": e.fragment.decode("utf-8", "surrogateescape"),
+                                    "kontext": e.kontext.decode("utf-8", "surrogateescape") if e.kontext is not None else None})
+                   for e in eintraege_der_seite(antwort.content, abschnitt, liste)]
+            weiter = naechste_seite(antwort.content, str(antwort.url)) if liste.folgeseiten else None
+            if weiter is None or weiter in gelesen or len(gelesen) >= FOLGESEITEN_HOECHSTENS:
+                return
+            gelesen.add(weiter)
+            antwort = self.abrufer.get(weiter)
+            h.antwort_pruefen(antwort, f"Vergabeseite {weiter}")
+
+    def fester_schluessel(self, schluessel: str) -> str:
+        return PARAMS_E.sub("/get/params_E*/", schluessel)
 
     def einzel_url(self, qid: str, version: int | None = None) -> str:
         stelle, pfad = zerlegen(self.familie, qid)
@@ -849,7 +890,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         for liste in stelle.listen:
             for seite in self.seiten(f"{stelle.basis}{liste.pfad}", "full", None):
                 for e in seite:
-                    if e.schluessel == qid:
+                    if e.schluessel == qid or (PARAMS_E.search(qid) and self.fester_schluessel(e.schluessel) == self.fester_schluessel(qid)):
                         inhalt, url, _ = self.detail(e)
                         return inhalt, url
         raise LookupError(f"{qid}: auf den Vergabeseiten von {stelle.name} nicht (mehr) gelistet")
@@ -912,7 +953,8 @@ def _inhalt(familie: Familie, doc):
         bereich = h.erstes(doc, xpath)
         if bereich is not None:
             kopie = deepcopy(bereich)
-            for weg in kopie.xpath(".//script | .//style | .//noscript | .//nav | .//*[contains(@class,'SP-Path')]"):
+            for weg in kopie.xpath(".//script | .//style | .//noscript | .//nav | .//*[contains(@class,'SP-Path')]"
+                                  " | .//article[contains(@class,'newsticker-position')]"):
                 if weg.getparent() is not None:
                     weg.drop_tree()
             return kopie
@@ -939,7 +981,7 @@ def pdf_links(familie: Familie, rohdaten: bytes) -> list[str]:
             links.append(urljoin(eintraege[0].url, "/" + quote(wert.lstrip("/"), safe="/")))
         elif re.search(r"\.pdf(?:$|\?)", a, re.I) or (familie.datei_links and re.search(familie.datei_links, a)):
             links.append(urljoin(eintraege[0].url, a))
-    return list(dict.fromkeys(l for l in links if host_kurz(l) == host_kurz(eintraege[0].url)))
+    return list(dict.fromkeys(l for l in links if host_kurz(l) in (host_kurz(eintraege[0].url), liste.detail_datei_host)))
 
 
 def _art(liste: Liste, e: Listeneintrag, text: str) -> str:
@@ -1056,6 +1098,11 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
             quelle = liste.titel_quelle or familie.titel
             teile = [h.text(h.erstes(doc, x)) for x in (quelle if isinstance(quelle, tuple) else (quelle,))]
             titel = " – ".join(t for t in teile if t) or titel
+            # 29.11.2026 (NOLIS Wedemark, Wangerooge, Ohrdruf): <h1> ist der Name der Website bzw. der Kommune, der Titel der
+            # Meldung steht in der Liste
+            # Welle 39 (Demmin-Land): der Link zur Datei heißt teils nur „Bekanntmachung“
+            if (h.norm(titel) or "").lower() in (stelle.name.lower(), "bekanntmachung"):
+                titel = e.titel
         intro = h.text(h.erstes(bereich, ".//*[contains(@class,'SP-Intro')]"))
         zeit = h.erstes(bereich, ".//footer//time/@datetime") or h.erstes(doc, "//*[@id='SP-Content__footer']//time/@datetime")
         tag = h.iso_zeitpunkt(zeit)
@@ -1064,6 +1111,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
             v = VEROEFFENTLICHT.search(" ".join(zeilen[:12])) or PRESSEMITTEILUNG.search(" ".join(zeilen))
             e.datum = h.datum_de(v.group(1)) if v else None
     text = "\n".join(zeilen)
+    if liste.datum_detail and (d := re.search(liste.datum_detail, re.sub(r"[\u200b\u2060]", "", text), re.S)):
+        e.datum = h.datum_de(d.group(1))
     # Braunschweig: Linktext = Verfahrensart („Offenes Verfahren“), Gegenstand im Rest des Eintrags
     if seite is None and linktext and titel.startswith(linktext) and wb._verfahren(linktext):
         titel = titel[len(linktext):].strip(" -–:,") or titel
@@ -1161,11 +1210,13 @@ IONAS = Familie(
         Stelle("bad-kreuznach.de", "Stadt Bad Kreuznach", "RP", (Liste("/buergerservice/wirtschaft-bauen-wohnen/ausschreibungen-und-auftragsvergabe/",
                                                                       r"^/buergerservice/wirtschaft-bauen-wohnen/ausschreibungen-und-auftragsvergabe/[^{]+$"),)),
         Stelle("parchim.de", "Stadt Parchim", "MV", (Liste("/de/politik-verwaltung/ausschreibungen-und-vergaben/",
-                                                          r"^/de/bekanntmachungen/\d{4}/[^/]+\.pdf$"),)),
+                                                          r"^/de/bekanntmachungen/\d{4}/[^/]+\.pdf$",
+                                                          ausschluss=r"^Nationale Klimaschutzinitiative"),)),
         Stelle("trier-land.de", "Verbandsgemeinde Trier-Land", "RP", (Liste("/bauen-wirtschaft/ausschreibungen-vergaben/",
                                                                            r"^/bauen-wirtschaft/ausschreibungen-vergaben/[^/{]+\.pdf$"),)),
         Stelle("bad-marienberg.de", "Verbandsgemeinde Bad Marienberg (Westerwald)", "RP", (Liste("/verbandsgemeinde-gemeinden/veroeffentlichungen/ausschreibungen/",
-                                                                                                 r"^/verbandsgemeinde-gemeinden/veroeffentlichungen/ausschreibungen/[^/{]+$"),)),
+                                                                                                 r"^/verbandsgemeinde-gemeinden/veroeffentlichungen/ausschreibungen/[^/{]+$",
+                                                                                                 ausschluss=r"^Hinweise\b|^Wertgrenzen\b"),)),
         Stelle("ingelheim.de", "Stadt Ingelheim am Rhein", "RP", (Liste("/rathaus-politik/stadtverwaltung/ausschreibungen/",
                                                                        r"^/rathaus-politik/stadtverwaltung/ausschreibungen/[^/]+/$"),)),
     ),
@@ -1210,7 +1261,8 @@ WORDPRESS = Familie(
             (r"§\s?20-4|vor-Submission|beabsichtigt", "vorinformation"))),)),
         Stelle("amt-goldberg-mildenitz.de", "Amt Goldberg-Mildenitz", "MV", (Liste(
             "/wirtschaft-bauen/ausschreibungen-vergaben/", _WP_PDF, kontext="ueberschrift",
-            art_muster=((r"Vorab|Ex.?ante|beabsichtigt", "vorinformation"), (r"Vergabebekanntmachung|Ex.?post|vergeben|Zuschlag", "vergabebekanntmachung"))),), www=False),
+            art_muster=((r"Vorab|Ex.?ante|beabsichtigt", "vorinformation"), (r"Vergabebekanntmachung|Ex.?post|vergeben|Zuschlag|Erteilung-eines-Auftr|Auftragserteilung",
+                                                                                           "vergabebekanntmachung")), ausschluss=r"Heimatbote"),), www=False),
         Stelle("lahn-dill-kreis.de", "Lahn-Dill-Kreis", "HE", (Liste(
             "/verwaltung/auftragsvergaben/", _WP_PDF, "auftragsbekanntmachung", kontext="ueberschrift",
             ausschluss=r"Standards|Selbstauskunft|Hinweis|Pr[äa]qualifi"),)),
@@ -1264,7 +1316,7 @@ TYPO3 = Familie(
                                                                       art_muster=((r"Beabsichtigte", "vorinformation"), (r"/Auftragsvergaben/", "vergabebekanntmachung"))),)),
         Stelle("amt-geest-und-marsch-suedholstein.de", "Amt Geest und Marsch Südholstein", "SH", (Liste(
             "/buergerservice-politik/aktuelles-wissenswertes/auftragsvergaben", r"^/buergerservice-politik/aktuelles-wissenswertes/auftragsvergaben/[^/]+$",
-            "vergabebekanntmachung"),)),
+            "vergabebekanntmachung", folgeseiten=True),)),
     ),
     inhalt=("//main", "//*[@id='content']", "//body"),
     titel_aus_liste=True,
@@ -1356,7 +1408,7 @@ def _ik(pfad: str, links: str = _IK_DATEI, **k) -> Liste:
 def _ik_detail(pfad: str, dateien: bool = True, **k) -> Liste:
     """Detailseiten unter der Vergabeseite (sprechender Pfad oder ``index.php?…object=tx,…``) und Dateien."""
     p = re.escape(unquote(pfad))
-    return _ik(pfad, rf"^{p}(?!index\.php)[^/?]+/?(?:\?.*)?$|^{p}index\.php\?(?:.*&)?object=tx" + (f"|{_IK_DATEI}" if dateien else ""), **k)
+    return _ik(pfad, rf"^{p}(?!index\.php)[^/?]+/?(?:\?.*)?$|^{p}index\.php\?(?!(?:.*&)?ModID=9(?:&|$))(?:.*&)?object=tx" + (f"|{_IK_DATEI}" if dateien else ""), **k)
 
 
 IKISS = Familie(
@@ -1373,6 +1425,8 @@ IKISS = Familie(
                                                                                      (r"aktuelle Vergabe", "auftragsbekanntmachung"))),)),
         Stelle("lk-mecklenburgische-seenplatte.de", "Landkreis Mecklenburgische Seenplatte", "MV", (_ik_detail("/Aktuelles/Bekanntmachungen/Ausschreibungen-Vergaben/",
                                                                                                                 bereich=(r'id="inhalt"|class="(?:[^"]* )?main', r"<footer"),
+                                                                                                                # Übersichtsseiten der Navigation
+                                                                                                                ausschluss=r"^(?:Laufende|Geplante) Ausschreibungen\b|^Vergebene Aufträge\b|^Vergabe - Bekanntmachungen|^mehr\b",
                                                                                                                 art_text=((r"informiert über die (?:Auftragsvergabe|Vergabe)", "vergabebekanntmachung"),)),)),
         Stelle("ahrensburg.de", "Stadt Ahrensburg", "SH", (_ik("/B%C3%BCrger-Stadt/Aktuelles/%C3%96ffentliche-Ausschreibungen/", kontext="ueberschrift_art",
                                                               art_muster=((r"§ 20 Abs\. 4|geplante", "vorinformation"), (r"Ausschreibungen nach", "auftragsbekanntmachung"))),)),
@@ -1404,6 +1458,9 @@ IKISS = Familie(
 _NO = r"^/downloads/datei/[A-Za-z0-9=]+$|^/medien/dokumente/[^/]+\.pdf$|^/portal/(?:bekanntmachungen|meldungen)/(?!uebersicht|ueberblick)[^/]+\.html$"
 
 
+_OHNE_KAESTEN = (r"<body\b", r'id="infobox_')  # NOLIS: Kästen der Seitenleiste (Sitzungen, Nachrichten) gehören nicht zur Liste
+
+
 def _no(pfad: str, art: str | None = None, **k) -> Liste:
     return Liste(pfad, _NO, art, linktext_ohne_endung=True, **k)
 
@@ -1413,15 +1470,19 @@ NOLIS = Familie(
     stellen=(
         # Artland: Rubriken als Überschriften; „Bauleistungen nach § 20 Abs. 3 VOB/A“ sind vergebene Aufträge, alle anderen
         # (§ 20 Abs. 4, Freiberufliche Leistungen, Liefer- und Dienstleistungen, Sonstige) laut PDF „Ex-Ante-Veröffentlichung“
-        Stelle("artland.de", "Samtgemeinde Artland", "NI", (_no("/leben-bei-uns/aktuelle-meldungen/vergabe-von-auftraegen/", kontext="ueberschrift",
-                                                               art_muster=((r"§ 20 Abs\. 3\b", "vergabebekanntmachung"), (r".", "vorinformation"))),)),
+        Stelle("artland.de", "Samtgemeinde Artland", "NI", (Liste(
+            # 29.11.2026: nur die Dateien; die Meldungen auf der Seite sind Nachrichten der Seitenleiste (Weihnachtsmarkt, Sperrungen)
+            "/leben-bei-uns/aktuelle-meldungen/vergabe-von-auftraegen/", r"^/downloads/datei/[A-Za-z0-9=]+$|^/medien/dokumente/[^/]+\.pdf$",
+            linktext_ohne_endung=True, kontext="ueberschrift",
+            art_muster=((r"§ 20 Abs\. 3\b", "vergabebekanntmachung"), (r".", "vorinformation"))),)),
         Stelle("herdecke.de", "Stadt Herdecke", "NW", (_no("/rathaus/aktuelles/ausschreibungen/"),)),
-        Stelle("amtboizenburgland.de", "Amt Boizenburg-Land", "MV", (_no("/bekanntmachungen/auftragsvergaben/"),)),
+        Stelle("amtboizenburgland.de", "Amt Boizenburg-Land", "MV", (_no("/bekanntmachungen/auftragsvergaben/",
+            bereich=_OHNE_KAESTEN),)),  # 29.11.2026: Sitzungen und Satzungen stehen in den Kästen der Seitenleiste
         Stelle("varel.de", "Stadt Varel", "NI", (_no("/verwaltung-politik/bekanntmachungen/vergaben/", "vergabebekanntmachung"),)),
         Stelle("auetal.de", "Gemeinde Auetal", "NI", (_no("/aktuelles/ausschreibungen-und-vergaben/"),)),
         Stelle("bassum.de", "Stadt Bassum", "NI", (_no("/rathaus-politik/aktuelles/auftragsvergaben/", "vergabebekanntmachung", ausschluss=r"Flyer|fyler"),)),
         Stelle("harsefeld.de", "Samtgemeinde Harsefeld", "NI", (_no("/rathaus-politik/aktuelles/ausschreibungen-auftragsvergabe/"),)),
-        Stelle("wedemark.de", "Gemeinde Wedemark", "NI", (_no("/gemeinde/rathaus-und-verwaltung/ausschreibungen/"),)),
+        Stelle("wedemark.de", "Gemeinde Wedemark", "NI", (_no("/gemeinde/rathaus-und-verwaltung/ausschreibungen/", folgeseiten=True),)),
         Stelle("badlauterberg.de", "Stadt Bad Lauterberg im Harz", "NI", (_no("/rathaus-politik/aktuelles/oeffentliche-ausschreibungen/", "auftragsbekanntmachung"),)),
         Stelle("rethem.de", "Samtgemeinde Rethem (Aller)", "NI", (_no("/rathaus-politik/amtliches/ausschreibungen-ex-post-transparenz/",
                                                                       ausschluss=r"^Bekanntmachungen\b|Ex-Post-Transparenz \d{4}"),)),
@@ -1446,9 +1507,10 @@ VERWALTUNGSPORTAL = Familie(
     stellen=(
         # Datenprüfung 26.11.2026: dieselbe Liste führt Pachtexposés der BVVG (expose_ms73-…, kurzexposee_…, „Acker/Grünland“), keine Vergaben
         Stelle("recknitz-trebeltal.de", "Amt Recknitz-Trebeltal", "MV", (_vp("/texte/seite.php?id=256573", kontext="tr",
-                                                                              ausschluss=r"exposee?_|Exposé|Acker|Grünland|Pacht|BVVG"),)),
+                                                                              ausschluss=r"exposee?_|Exposé|Acker|Grünland|Pacht|BVVG|Bieterverfahren|Grundstück.*zu verkaufen"),)),
         Stelle("amt-altenpleen.de", "Amt Altenpleen", "MV", (_vp("/seite/563394/vergebene-auftr%C3%A4ge.html", art="vergabebekanntmachung"),)),
-        Stelle("amt-miltzow.de", "Amt Miltzow", "MV", (_vp("/seite/349768/vergebene-auftr%C3%A4ge.html", art="vergabebekanntmachung"),)),
+        Stelle("amt-miltzow.de", "Amt Miltzow", "MV", (_vp("/seite/349768/vergebene-auftr%C3%A4ge.html", art="vergabebekanntmachung",
+                                                                         ausschluss=r"Ruhestörung"),)),
         Stelle("kaulsdorf-saale.de", "Gemeinde Kaulsdorf", "TH", (_vp("/seite/821899/auftragsvergaben.html", art="vergabebekanntmachung", kontext="p"),)),
         # Dolmar-Salzbrücke: Seite „Erfolgte Vergabe von Leistungen gemäß VOB/VOL“, Linktexte „Information beschränkte
         # Ausschreibung - …“ sind Informationen über vergebene Aufträge
@@ -1530,6 +1592,9 @@ UEBERLINGEN = Familie(
 _W13_WEG = r"Verkauf|Verpachtung|Pacht\b|Grundst[üu]ck|Fischereirecht|Gemeindearbeiter|Urlaub|Wärmeplanung|Findbuch|Exposé|Expose|Wohnung"
 
 
+_UCHTE = (r'class="katalog_top"', r'id="infobox_|<footer')
+
+
 def _ik13(pfad: str, **k) -> Liste:
     return _ik_detail(pfad, kontext="ueberschrift_art", art_muster=_IK_ART, **k)
 
@@ -1560,8 +1625,8 @@ def _t313(pfad: str, **k) -> Liste:
 # Navigation zwischen den Unterseiten (Links ``index.php?La=1&object=tx,…&kat=`` mit dem Namen der Unterseite)
 _ALTENKIRCHEN_NAVI = r"^(?:Aktuelle Ausschreibungen|Vergebene Aufträge|Beabsichtigte Beschränkte Ausschreibungen|Aufgehobene Verfahren) (?:Aktuelle|Vergebene|Beabsichtigte|Aufgehobene)"
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
-    Stelle("amt-suedtondern.de", "Amt Südtondern", "SH", (_ik13("/Das-Amt/Verwaltung/Ausschreibungen-Vergaben/"),)),
-    Stelle("giessen.de", "Universitätsstadt Gießen", "HE", (_ik13("/Rathaus/Newsroom/Ausschreibungen/"),)),
+    Stelle("amt-suedtondern.de", "Amt Südtondern", "SH", (_ik13("/Das-Amt/Verwaltung/Ausschreibungen-Vergaben/", ausschluss=r"^Test\b"),)),
+    Stelle("giessen.de", "Universitätsstadt Gießen", "HE", (_ik13("/Rathaus/Newsroom/Ausschreibungen/", ausschluss=r"/media/custom/684_"),)),  # 684_: Anleitungen der Vergabeplattform
     Stelle("hameln-pyrmont.de", "Landkreis Hameln-Pyrmont", "NI", (_ik13("/Wir-f%C3%BCr-Sie/Aktuelles/Abgeschlossene-Vergabeverfahren/", art="vergabebekanntmachung",
                                                                      ausschluss=r"Hameln-Pyrmont »"),)),
     Stelle("kreis-altenkirchen.de", "Landkreis Altenkirchen", "RP", (
@@ -1569,7 +1634,7 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         _ik13("/INTERNET/B%C3%BCrgerservice/Ausschreibungen/Vergebene-Auftr%C3%A4ge/", art="vergabebekanntmachung", ausschluss=_ALTENKIRCHEN_NAVI))),
     Stelle("drolshagen.de", "Stadt Drolshagen", "NW", (_ik13("/B%C3%BCrgerservice/Aktuelle-Informationen/%C3%96ffentl-Ausschreibungen/"),)),
     Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4}$"),)),
-    Stelle("kreis-lup.de", "Landkreis Ludwigslust-Parchim", "MV", (_ik13("/Verwaltung/Aktuelles/Ausschreibungen/"),)),
+    Stelle("kreis-lup.de", "Landkreis Ludwigslust-Parchim", "MV", (_ik13("/Verwaltung/Aktuelles/Ausschreibungen/", ausschluss=r"^Grundstücksverkauf"),)),
 ))
 
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
@@ -1578,14 +1643,22 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     Stelle("suederholz.de", "Gemeinde Süderholz", "MV", (_no13("/bauen-wohnen/vergabebekanntmachungen/", art="vergabebekanntmachung"),)),
     Stelle("lemfoerde.de", "Samtgemeinde Altes Amt Lemförde", "NI", (_no13("/bauen/ausschreibungen/ex-post-transparenz/", art="vergabebekanntmachung",
                                                                        ausschluss=r"Straßenlaternen|Online melden"),)),
-    Stelle("ohrdruf.de", "Stadt Ohrdruf", "TH", (_no13("/unsere-stadt/aktuelles/ausschreibungen-vergaben/", ausschluss=r"^Aktuelles Aktuelles"),)),
+    Stelle("ohrdruf.de", "Stadt Ohrdruf", "TH", (_no13("/unsere-stadt/aktuelles/ausschreibungen-vergaben/", ausschluss=r"^Aktuelles Aktuelles", folgeseiten=True),)),
     # über Unterseiten der Übersichtsseiten (Dokumentlisten ``/portal/dokumenteplus-…`` mit fester Abfrage)
     Stelle("gemeinde.wangerooge.de", "Gemeinde Wangerooge", "NI", (_no13("/bauen-wirtschaft/aktuelle-meldungen/ausschreibungen/"),), www=False),
-    Stelle("achim.de", "Stadt Achim", "NI", (_no13("/portal/seiten/aktuelle-oeffentliche-ausschreibungen-902000498-20601.html", art="auftragsbekanntmachung"),)),
+    Stelle("achim.de", "Stadt Achim", "NI", (_no13("/portal/seiten/aktuelle-oeffentliche-ausschreibungen-902000498-20601.html", art="auftragsbekanntmachung"),
+                                              # Welle 39 (29.11.2026): „Vergaben Ex-Post-Transparenz“
+                                              _no13("/portal/seiten/vergaben-ex-post-transparenz-902000502-20601.html", art="vergabebekanntmachung",
+                                                    titel_vorspann=r"Vergabebekanntmachung\s+"))),
     Stelle("neubukow-salzhaff.de", "Amt Neubukow-Salzhaff", "MV", (_no13(
-        "/portal/dokumenteplus-900000329-25940.html?ordner=1&containerSort=0&schwelle_zuklappen=10&naviID=900000028&brotID=900000028"),)),
+        "/portal/dokumenteplus-900000329-25940.html?ordner=1&containerSort=0&schwelle_zuklappen=10&naviID=900000028&brotID=900000028",
+        ausschluss=r"Fahrbibliothek"),)),
     Stelle("uchte-online.de", "Samtgemeinde Uchte", "NI", (_no13(
-        "/portal/dokumenteplus-911000069-21590.html?ordner=1&containerSort=0&schwelle_zuklappen=10&naviID=911000184&brotID=911000184"),)),
+        "/portal/dokumenteplus-911000069-21590.html?ordner=1&containerSort=0&schwelle_zuklappen=10&naviID=911000184&brotID=911000184",
+        bereich=_UCHTE),  # 29.11.2026: ohne die Kästen der Seitenleiste (Infobroschüre, Unterkunftsverzeichnis)
+        # Welle 39 (29.11.2026): Nachbarordner „Ex-Post Transparenz“ (erteilte Aufträge)
+        _no13("/portal/dokumenteplus-911000071-21590.html?ordner=1&containerSort=0&schwelle_zuklappen=10&naviID=911000184&brotID=911000184",
+              art="vergabebekanntmachung", bereich=_UCHTE))),
 ))
 
 VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
@@ -1611,17 +1684,20 @@ IONAS = replace(IONAS, stellen=IONAS.stellen + (
 
 WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
     Stelle("foeritztal.de", "Gemeinde Föritztal", "TH", (_wp13("/vergabeverfahren/"),), www=False),
-    Stelle("schwaan.de", "Amt Schwaan", "MV", (_wp13("/ausschreibungen/"),)),
+    Stelle("schwaan.de", "Amt Schwaan", "MV", (_wp13("/ausschreibungen/", ausschluss=r"Terminvergabe"),)),
     Stelle("vgdormitz.de", "Verwaltungsgemeinschaft Dormitz", "BY", (_wp13("/vergabebekanntmachungen/", art="vergabebekanntmachung"),)),
 ))
 
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     Stelle("amteggebek.de", "Amt Eggebek", "SH", (_t313("/verwaltung/ausschreibungen-und-bekanntmachungen/erfolgte-vergaben", art="vergabebekanntmachung"),)),
     Stelle("schoeningen.de", "Stadt Schöningen", "NI", (_t313("/wirtschaft/vergaben"),)),
-    Stelle("stuetzengruen.de", "Gemeinde Stützengrün", "SN", (_t313("/deutsch/buergerservice/aktuelles/ausschreibungen"),)),
+    Stelle("stuetzengruen.de", "Gemeinde Stützengrün", "SN", (_t313("/deutsch/buergerservice/aktuelles/ausschreibungen",
+        # 29.11.2026: Amtsblätter und Formulare der Seitenleiste
+        ausschluss=r"Gemeindeanzeiger|/GA_|Antrag_Umtausch|Hilfsangebot|OEffentlicher_Hinweis|Stuetzengruen_Flst"),)),
     Stelle("iserlohn.de", "Stadt Iserlohn", "NW", (_t313("/veroeffentlichungen/oeffentliche-ausschreibungen", ausschluss=r"^Beabsichtigte Auftragsvergaben Beabsichtigte"),)),
     Stelle("soest.de", "Stadt Soest", "NW", (_t313("/politik-verwaltung/ausschreibungen"),)),
-    Stelle("agethorst.de", "Amt Schenefeld", "SH", (_t313("/nachrichten/kategorie-62"), _t313("/nachrichten/kategorie-27", art="vergabebekanntmachung"))),
+    Stelle("agethorst.de", "Amt Schenefeld", "SH", (_t313("/nachrichten/kategorie-62", folgeseiten=True),
+                                                         _t313("/nachrichten/kategorie-27", art="vergabebekanntmachung", folgeseiten=True))),
 ))
 
 # --- Welle 14 (17.11.2026): eigene Vergabeseiten aus den Beschafferprofilen des Datenservice und Vergabeseiten des
@@ -1814,7 +1890,10 @@ BOTHEL = Familie(
     kennung="bothel-vergaben",
     stellen=(Stelle("bothel.de", "Samtgemeinde Bothel", "NI", (Liste(
         "/stichwortverzeichnis-116/information-gemaess-20-voba.html", r"information-gemaess-20-voba\.html\?file=files/.+\.pdf", _V,
-        id_parameter="file", datei_pfad="/{id}"),)),),
+        id_parameter="file", datei_pfad="/{id}"),
+        # Welle 39 (29.11.2026): dasselbe für Liefer- und Dienstleistungen
+        Liste("/stichwortverzeichnis-116/information-gemaess-30-uvgo.html", r"information-gemaess-30-uvgo\.html\?file=files/.+\.pdf", _V,
+              id_parameter="file", datei_pfad="/{id}"))),),
     inhalt=("//main", "//body"),
 )
 
@@ -1905,8 +1984,10 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     # PDFs „<Gemeinde> - Information über eine Beauftragung …“
     Stelle("amt-itzehoe-land.de", "Amt Itzehoe-Land", "SH", (Liste(
         "/verwaltung-und-politik/bekanntmachungen-und-ausschreibungen/erfolgte-vergaben",
-        r"^/verwaltung-und-politik/karriere/stellenausschreibungen/[^/]+$|^/fileadmin/Amt/Meldungen/Ausschreibung_erfolgte_Vergaben/.+\.pdf$",
-        _V, bereich=(r"<main\b", r"</main>")),)),
+        # 29.11.2026: die Folgeseiten 4 und 5 verweisen auch auf „Ausschreibung_Erteilung_eines_Auftrages“
+        r"^/verwaltung-und-politik/karriere/stellenausschreibungen/[^/]+$"
+        r"|^/fileadmin/Amt/Meldungen/Ausschreibung_(?:erfolgte_Vergaben|Erteilung_eines_Auftrages)/.+\.pdf$",
+        _V, bereich=(r"<main\b", r"</main>"), folgeseiten=True),)),
 ))
 
 IONAS = replace(IONAS, stellen=IONAS.stellen + (
@@ -2031,7 +2112,11 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     Stelle("rathaus.bad-sassendorf.de", "Gemeinde Bad Sassendorf", "NW", (_t318("/rathaus-politik/aktuelles/ausschreibungen-auftragsvergaben/vergebene-auftraege", art=_V),), www=False),
     Stelle("reute.de", "Gemeinde Reute", "BW", (_t318("/rathaus-service/ausschreibungen-und-vergabe-nach-vob-und-vol"),)),
     # Triberg: Tabellenzeile „Download | Datum | Titel“ (Linktext nur „Download“)
-    Stelle("triberg.de", "Stadt Triberg", "BW", (_t318("/stadt-triberg/rathaus-gemeinderat/ausschreibungen/beschraenkte-ausschreibungen", kontext="tr"),)),
+    Stelle("triberg.de", "Stadt Triberg", "BW", (
+        _t318("/stadt-triberg/rathaus-gemeinderat/ausschreibungen/beschraenkte-ausschreibungen", kontext="tr"),
+        # Welle 39 (29.11.2026): Nachbarseite mit den Zuschlägen (Altbestand 2020–2023), letzte Spalte die Dateigröße
+        _t318("/stadt-triberg/rathaus-gemeinderat/ausschreibungen/zuschlagserteilung-nach-beschraenkter-ausschreibung", kontext="tr", art=_V,
+              titel_nachspann=r"\s*\|?\s*[\d.,]+\s*[kM]B\s*$"))),
     Stelle("blankenheim.de", "Gemeinde Blankenheim", "NW", (_t318("/de/ausschreibung"),)),
     Stelle("frittlingen.de", "Gemeinde Frittlingen", "BW", (_t318("/de/rathaus/verwaltung/ausschreibungen-hoch-und-tiefbau"),)),
     Stelle("illmensee.de", "Gemeinde Illmensee", "BW", (_t318("/rathaus-service/oeffentliche-ausschreibung"),)),
@@ -2174,7 +2259,9 @@ KOMMUNAL_SONSTIGE = Familie(
         # Aufträge) ist nicht im Cache und bleibt unberücksichtigt
         Stelle("durmersheim.de", "Gemeinde Durmersheim", "BW", (_so18(
             "/web/gewerbe_beschr%C3%A4nkte_ausschreibung.html", r"^/web/[^/]+\.pdf$", art=_P,
-            bereich=(r'<div class="article-list"', r"</ul>")),)),
+            bereich=(r'<div class="article-list"', r"</ul>")),
+            # Welle 39 (29.11.2026): vergebene Aufträge
+            _so18("/web/gewerbe_vergebene_ausschreibung.html", r"^/web/[^/]+\.pdf$", art=_V, bereich=(r'<div class="article-list"', r"</ul>")))),
         # 126 Kenzingen: Downloads ``/tools/downloads/?archiv=<ID>&cb=<Zeitstempel>`` unter den Überschriften „Öffentliche
         # Ausschreibungen“, „Beschränkte Ausschreibungen“, „Vergebene Aufträge“; ``cb`` gehört nicht zur Adresse
         Stelle("kenzingen.de", "Stadt Kenzingen", "BW", (_so18(
@@ -2369,14 +2456,21 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         r"^/dateien/seitengenerator/[0-9a-f]+/.+\.pdf$", datei_host="daten2.verwaltungsportal.de", art=_A, bereich=(r"<h1", r"<footer")),)),
     Stelle("amt-demmin-land.de", "Amt Demmin-Land", "MV", (_so18(
         "/rechtsgrundlagen/richtlinien/59927/vorab-bekanntmachung-gem.--20-abs.-4-vob-a-vergabe-von-bauleistungen",
-        r"^/dateien/legalframework/[\d/]+/[^/]+\.pdf$", datei_host="daten.verwaltungsportal.de", art=_P),)),
+        r"^/dateien/legalframework/[\d/]+/[^/]+\.pdf$", datei_host="daten.verwaltungsportal.de", art=_P),
+        # Welle 39 (29.11.2026): die ganze Rubrik „Ausschreibung & Vergabe“ (je Gemeinde aufklappbar), Einträge mit Detailseite, deren
+        # Link zur Datei den Gegenstand nennt; die Vorab-Bekanntmachung 59927 steht schon als eigene Liste darüber
+        _so18("/rechtsgrundlagen/3/richtlinien.html", r"^/rechtsgrundlagen/richtlinien/\d+/.+$", ausschluss=r"richtlinien/59927/",
+              art_muster=((r"Zuschlag", _V), (r"Vorab-Bekanntmachung", _P)), titel_quelle='//tr[@class="data"]/td/a',
+              detail_datei_host="daten.verwaltungsportal.de", datum_detail=r"Bereitgestellt am.*?(\d{1,2}\.\d{1,2}\.\d{4})"))),
     # Bekanntmachungslisten (Verwaltungsportal), nur Einträge mit Vergabebezug
     Stelle("amt-huerup.de", "Amt Hürup", "SH", (_so18(
         "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", nur_vergaben=True, ausschluss=r"Informationen zur Vergabe /"),)),
     Stelle("neuhaus-am-rennweg.de", "Stadt Neuhaus am Rennweg", "TH", (_so18(
         "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", nur_vergaben=True),)),
     Stelle("claussnitz.de", "Gemeinde Claußnitz", "SN", (_so18(
-        "/news/1290", r"^/news/1290/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True),)),
+        "/news/1290", r"^/news/1290/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True),
+        # Welle 39 (29.11.2026): zweite News-Rubrik „Ausschreibungen“ mit den Vergaben und Absichten bis 2025
+        _so18("/news/1449", r"^/news/1449/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True))),
     # Beitrags- und Detailseiten-Listen
     Stelle("ahorntal.de", "Gemeinde Ahorntal", "BY", (_so18("/kategorie/ausschreibung/", r"^/ausschreibung-[^/]+/$", bereich=(r"<main\b", r"</main>")),), www=False),
     Stelle("gemeinde-petting.de", "Gemeinde Petting", "BY", (_so18("/gemeinde/ausschreibungen/", r"^/[a-z0-9-]+/$", bereich=(r"<main\b", r"<footer"), nur_vergaben=True),)),
@@ -2788,7 +2882,7 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
         art_muster=((r"341|Beauftragung|Zuschlag", _V), (r"beabsichtigt", _P), (r"Bekanntmachung", _A))),)),
     # Kalbe (Milde) „Ausschreibungen“: Bekanntmachungen öffentlicher Ausschreibungen und Vergaben gemischt
     Stelle("stadt-kalbe-milde.de", "Stadt Kalbe (Milde)", "ST", (_vp("/seite/618539/ausschreibungen.html",
-        art_muster=((r"341|Beauftragung|Zuschlag|vergeben", _V), (r"beabsichtigt", _P), (r"Ausschreibung|Bekanntm", _A))),)),
+        art_muster=((r"341|Beauftragung|Zuschlag|vergeben", _V), (r"beabsichtigt", _P), (r"Ausschreibung|Bekanntm", _A)), ausschluss=r"^Lageplan"),)),
 ))
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     # VG Kastellaun: Ordner „Erfolge_Ausschreibungen“ = Bekanntmachungen der Zuschlagserteilung. Die Dateien antworten

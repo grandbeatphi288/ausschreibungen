@@ -39,6 +39,7 @@ from ausschreibungen.crawler import (
     kommunal_rss,
     kommunal_sammelpdf,
     kommunal_textbloecke,
+    kommunal_zusatz,
     kommunal_weblication,
     lingen_vergaben,
     lmbv_einkauf,
@@ -108,11 +109,11 @@ registrieren(staatsanzeiger_eservices.KENNUNG, staatsanzeiger_eservices.bekanntm
 registrieren(lmbv_einkauf.KENNUNG, lmbv_einkauf.bekanntmachung_aus_datei)
 registrieren(lingen_vergaben.KENNUNG, lingen_vergaben.bekanntmachung_aus_datei)  # Welle 12
 for _kennung, _familie in kommunal_links.FAMILIEN.items():  # Kommunal-Linklisten (Wellen 10 bis 12)
-    registrieren(_kennung, kommunal_links.dateiparser(_familie))
+    registrieren(_kennung, kommunal_zusatz.parser_erweitern(_kennung, kommunal_links.dateiparser(_familie)))
 registrieren(had.KENNUNG, had.bekanntmachung_aus_datei)
-registrieren(kommunal_ceasy.KENNUNG, kommunal_ceasy.bekanntmachung_aus_datei)
+registrieren(kommunal_ceasy.KENNUNG, kommunal_zusatz.parser_erweitern(kommunal_ceasy.KENNUNG, kommunal_ceasy.bekanntmachung_aus_datei))
 registrieren(kommunal_dvv.KENNUNG, kommunal_dvv.bekanntmachung_aus_datei)
-registrieren(kommunal_weblication.KENNUNG, kommunal_weblication.bekanntmachung_aus_datei)
+registrieren(kommunal_weblication.KENNUNG, kommunal_zusatz.parser_erweitern(kommunal_weblication.KENNUNG, kommunal_weblication.bekanntmachung_aus_datei))
 registrieren(kommunal_geocms.KENNUNG, kommunal_geocms.bekanntmachung_aus_datei)
 registrieren(kommunal_textbloecke.KENNUNG, kommunal_textbloecke.bekanntmachung_aus_datei)  # Welle 17
 registrieren(evergabe_de.KENNUNG, evergabe_de.bekanntmachung_aus_datei)  # Welle 19

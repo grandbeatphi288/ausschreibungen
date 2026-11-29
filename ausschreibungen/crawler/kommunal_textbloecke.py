@@ -109,6 +109,16 @@ class Liste:
     # Quell-ID endet dann auf die Prüfsumme des ganzen Titels statt auf eine Zählung nach der Reihenfolge der Seite
     schluessel_pruefsumme: bool = False
     hinweisseite: bool = False  # 29.11.2026 (Vechelde): zeitweise Hinweisseite davor, siehe ``h.hinweisseite_ziel``
+    # Welle 39 (29.11.2026, VG Montabaur): die erste Zeile der Tabelle ist die Maßnahme (eine Zelle über alle Spalten), die Spaltenköpfe
+    # stehen in der zweiten; die Maßnahme gilt für alle Zeilen als Rubrik
+    titelzeile: bool = False
+    ende: str | None = None  # Regex auf das HTML des Eintrags: ab dem Treffer gehört der Rest nicht mehr dazu (Oberreichenbach, Langenbrettach)
+    # Regex mit Gruppe 1 auf den Text der Rubrik, die erste passende gilt; sonst der ganze Rubriktext (Oberreichenbach: Maßnahme
+    # im Vorspann des Kastens, ohne Maßnahme der Ort)
+    rubrik_gruppe: tuple[str, ...] = ()
+    rubrik_im_text: bool = False  # Angaben der Rubrik (Verfahren, Ort) gehören zum Text des Eintrags
+    titel_html: str | None = None  # Regex auf das HTML des Eintrags, Gruppe 1 ist der Titel (Reutlingen ``<em>…</em>`` mit dem Gewerk)
+    auftraggeber_text: tuple[tuple[str, str], ...] = ()  # (Regex auf den Text, Auftraggeber): Eigenbetriebe der Stelle
 
 
 @dataclass(frozen=True)
@@ -277,8 +287,10 @@ def kennwort(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:80].strip("-") or "eintrag"
 
 
-def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None) -> str:
+def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None, fragment: bytes = b"") -> str:
     titel = next((w for muster in liste.titel if (w := wert(z, muster))), None) or (z[0] if z else "")
+    if liste.titel_html and (m := re.search(liste.titel_html.encode(), fragment, re.I | re.S)) and (w := _zelltext(m.group(1))):
+        titel = w
     if liste.titel_vorspann and (v := re.match(liste.titel_vorspann, titel, re.I)) and titel[v.end():].strip():
         titel = titel[v.end():].strip()
     if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, titel, re.I)) and titel[:v.start()].strip():
@@ -290,6 +302,7 @@ def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None) -> str:
         if not (liste.zusatz_ohne_wiederholung and h.norm(zusatz).lower() in h.norm(titel).lower()):
             titel = f"{titel} – {zusatz}"
     if liste.titel_rubrik and rubrik is not None and (gruppe := " ".join(zeilen(rubrik))):
+        gruppe = next((m.group(1).strip() for muster in liste.rubrik_gruppe if (m := re.search(muster, gruppe, re.I))), gruppe)
         if liste.rubrik_vorspann and (v := re.match(liste.rubrik_vorspann, gruppe, re.I)) and gruppe[v.end():].strip():
             gruppe = gruppe[v.end():].strip()
         titel = f"{gruppe} – {titel}"
@@ -314,17 +327,24 @@ def _tabellenzeilen(roh: bytes, von: int, bis: int, liste: Liste) -> Iterator[tu
     Zeile auf ``liste.kopf`` passt."""
     for t in re.finditer(rb"<table\b.*?</table\s*>", roh[von:bis], re.I | re.S):
         zeilen_ = list(_ZEILE.finditer(t.group(0)))
-        if not zeilen_ or not re.search(liste.kopf.encode(), zeilen_[0].group(0), re.I | re.S):
+        if not zeilen_ or not re.search(liste.kopf.encode(), zeilen_[1 if liste.titelzeile and len(zeilen_) > 1 else 0].group(0), re.I | re.S):
             continue
-        kopf = zeilen_[0].group(0)
+        gruppe = zeilen_[0].group(0) if liste.titelzeile else None
+        if liste.titelzeile and len(zeilen_) < 2:
+            continue
+        kopf = zeilen_[1 if liste.titelzeile else 0].group(0)
         breite = len(zellen(kopf))
-        gruppe = None
-        for z in zeilen_[1:]:
+        for z in zeilen_[2 if liste.titelzeile else 1:]:
             werte = zellen(z.group(0))
             if breite > 2 and werte and werte[0] and not any(werte[1:]) and len(werte) > 1:
                 gruppe = z.group(0)  # VG Rüdesheim: Maßnahme, darunter die Gewerke
                 continue
             yield von + t.start() + z.start(), z.group(0), kopf, gruppe
+
+
+def _bis_ende(fragment: bytes, liste: Liste) -> bytes:
+    m = re.search(liste.ende.encode(), fragment, re.I | re.S) if liste.ende else None
+    return fragment[: m.start()] if m else fragment
 
 
 def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
@@ -337,7 +357,7 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
                       for a, fragment, kopf, gruppe in _tabellenzeilen(roh, von, bis, liste)]
     else:
         starts = [m.start() for m in re.finditer(liste.kopf.encode(), roh[von:bis], re.I | re.S)]
-        kandidaten = [(von + s, roh[von + s:(von + starts[i + 1] if i + 1 < len(starts) else bis)], None,
+        kandidaten = [(von + s, _bis_ende(roh[von + s:(von + starts[i + 1] if i + 1 < len(starts) else bis)], liste), None,
                        next((r for pos, r in reversed(rubriken) if pos < von + s), None)) for i, s in enumerate(starts)]
     aus: list[Block] = []
     gesehen: dict[str, int] = {}
@@ -345,7 +365,7 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
         z = tabellen_zeilen(kopf, fragment, liste.spalten) if kopf is not None else zeilen(fragment)
         if not z:
             continue
-        titel = _titel(liste, z, rubrik)
+        titel = _titel(liste, z, rubrik, fragment)
         if not titel or (liste.ausschluss and re.search(liste.ausschluss, f"{titel} {z[0]}", re.I)):
             continue
         if liste.pflicht and not re.search(liste.pflicht, "\n".join(z), re.I | re.M):
@@ -461,7 +481,10 @@ STELLEN: tuple[Stelle, ...] = (
     # Spaichingen und Murrhardt (cEasy, Aufklapplisten ``cCore_swapList`` mit Datum ``cNews_articleDate``)
     Stelle("spaichingen.de", "Stadt Spaichingen", "BW", (Liste(
         "/de/Aktuelles/Ausschreibungen/Bauausschreibungen", r'<div\b[^>]*class="cCore_swapList ', rubrik=r'<h2 class="cCore_subHeadline">.*?</h2\s*>',
-        titel_vorspann=r"Bekanntmachung einer (?:Auftragsvergabe|Ausschreibung)\s*-\s*"),)),
+        titel_vorspann=r"Bekanntmachung einer (?:Auftragsvergabe|Ausschreibung)\s*-\s*"),
+        # Welle 39 (29.11.2026): eine Auftragsvergabe, die nur unter „Aktuelle Meldungen“ steht
+        Liste("/de/Aktuelles/Bekanntmachungen-und-Presse/Aktuelle-Meldungen/Meldung?view=publish&item=article&id=3972",
+              r"<h2[^>]*>\s*Bekanntmachung einer Auftragsvergabe", bereich=(r"<main\b|mainContentArea", r"</article>|</main>"), titel=(r"Auftragsgegenstand",), art=_V))),
     Stelle("murrhardt.de", "Stadt Murrhardt", "BW", (Liste(
         "/de/Aktuelles/Ausschreibungen-und-Vergaben", r'<div\b[^>]*class="cCore_swapList ', rubrik=r'<h2 class="cCore_subHeadline">.*?</h2\s*>',
         auftraggeber=(), art_muster=((r"^Vergebene|^Zuschlag|^Auftragsvergabe", _V), (r"^Beschränkte Ausschreibung", _A))),)),
@@ -481,7 +504,13 @@ STELLEN: tuple[Stelle, ...] = (
     # 001 Lengede: NOLIS-Akkordeon je Maßnahme (Auftraggeber/Auftragsgegenstand/Ort/Umfang/Zeitraum), ex ante, kein Datum
     Stelle("lengede.de", "Gemeinde Lengede", "NI", (Liste(
         "/bauen-wirtschaft/bauen/ausschreibungen-und-auftragsvergaben/ausschreibungen/", r'<h5 class="zugeklappt"',
-        bereich=(r"<main\b|nolis_content_site", r"<p><div id=.service_links|<div id=.service_links|</main>|<footer"), art=_P),)),
+        bereich=(r"<main\b|nolis_content_site", r"<p><div id=.service_links|<div id=.service_links|</main>|<footer"), art=_P),
+        # Welle 39 (29.11.2026): „Auftragsvergaben“, Kasten je Maßnahme, ein oder mehrere Gewerke; kein Datum
+        Liste(
+            "/bauen-wirtschaft/bauen/ausschreibungen-und-auftragsvergaben/auftragsvergaben/", r"<p><strong>Auftraggeber:",
+            bereich=(r"<main\b|nolis_content_site", r"<p><div id=.service_links|<div id=.service_links|</main>|<footer"),
+            rubrik=r'<span id="manager_titel_[^"]*"[^>]*>.*?</h5>', titel=(r"Auftragsgegenstand",), titel_rubrik=True, rubrik_im_text=True,
+            pflicht=r"^Beauftragtes Unternehmen", ende=r"</div>", art=_V, auftraggeber=()))),
     # 022 Alfdorf: je Eintrag eine Überschrift-Folge: Rubrik-h2 (leer, nur Überschrift) + Eintrags-h2 mit Titel, dann
     # Datum allein (teils zweistellig „08.07.26“: vom Baustein nicht erkannt), Auftraggeber (Adresse, Ansprechperson), Felder
     Stelle("alfdorf.de", "Gemeinde Alfdorf", "BW", (Liste(
@@ -666,7 +695,11 @@ STELLEN: tuple[Stelle, ...] = (
     # Rubrik "Beabsichtigte beschränkte Ausschreibungen" (ex ante); keine Veröffentlichungsdaten
     Stelle("loeffingen.de", "Stadt Löffingen", "BW", (Liste(
         "/rathaus-service/ausschreibungen/beabsichtigte-beschraenkte-ausschreibung", r'<h2 class="frame-title">\s*Ausschreibung\s',
-        titel_vorspann=r"Ausschreibung\s+", art=_P),)),
+        titel_vorspann=r"Ausschreibung\s+", art=_P),
+        # Welle 39 (29.11.2026): „Vergebene Aufträge“, Überschrift = Maßnahme, je Gewerk ein Absatz mit der Firma; kein Datum
+        Liste(
+            "/rathaus-service/ausschreibungen/vergebene-auftraege", r"<p><strong>", bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+            rubrik=r'<h2 class="frame-title">.*?</h2\s*>', titel_rubrik=True, rubrik_im_text=True, ende=r"</p>", art=_V, auftraggeber=()))),
     # 214 Sehmatal: Unterseite "Vergebene Aufträge VOB/VOL", Akkordeon (h4.accordion-title) je Auftrag mit Feldern a) bis e)
     Stelle("sehmatal.de", "Gemeinde Sehmatal", "SN", (Liste(
         "/rathaus/ausschreibungen/vergebene-auftraege-nach-vob/vol", r'<h4 class="accordion-title\s*"',
@@ -853,7 +886,12 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("vg-montabaur.de", "Verbandsgemeinde Montabaur", "RP", (Liste(
         "/leben-erleben/wirtschaft/zentrale-vergabestelle/aktuelle-ausschreibungen/", r"ELViS", tabelle=True,
         titel=(r"Öffentliche Ausschreibung[^:]*", r"Ausschreibung nach UVgO", r"Beschränkte Ausschreibungen[^:]*", r"Ausschreibungen nach VgV[^:]*"),
-        ausschluss=r"Liegen momentan nicht vor", art=_A, auftraggeber=()),)),
+        ausschluss=r"Liegen momentan nicht vor", art=_A, auftraggeber=()),
+        # Welle 39 (29.11.2026): „Aktuelle Auftragsvergaben“, je Maßnahme eine Tabelle (Titelzeile mit Zeitraum der Ausführung, dann
+        # Vergabeverfahren, Los, Auftragnehmer), gruppiert nach Orten; kein Datum der Veröffentlichung
+        Liste(
+            "/leben-erleben/wirtschaft/zentrale-vergabestelle/aktuelle-auftragsvergaben/", r"Auftr+agnehmer", tabelle=True, titelzeile=True,
+            titel=(r"Los",), titel_rubrik=True, rubrik_im_text=True, schluessel_pruefsumme=True, art=_V, auftraggeber=()))),
     # VG Rüdesheim: Maßnahme als Gruppenzeile über den Gewerken
     Stelle("vg-ruedesheim.de", "Verbandsgemeinde Rüdesheim", "RP", (Liste(
         "/ihre-verbandsgemeinde/service/zentrale-vergabestelle/aktuelle-ausschreibungen/", r"Öffentliche Ausschreibungen|Auftragsgegenstand", tabelle=True,
@@ -910,7 +948,13 @@ STELLEN: tuple[Stelle, ...] = (
     # HTTP 404 (siehe kommunal_links), der Eintrag steht im Text
     Stelle("langelsheim.de", "Stadt Langelsheim", "NI", (Liste(
         "/Verwaltung-Politik/Ausschreibung-Vergabe/Ausschreibungen/", r"<h5\b", bereich=(r"<h1", r"Weitere Informationen"),
-        rubrik=r"<h2\b[^>]*>.*?</h2\s*>", art_muster=((r"Absicht", _P), (r"Öffentliche Ausschreibung", _A)), auftraggeber=()),)),
+        rubrik=r"<h2\b[^>]*>.*?</h2\s*>", art_muster=((r"Absicht", _P), (r"Öffentliche Ausschreibung", _A)), auftraggeber=()),
+        # Welle 39 (29.11.2026): „Vergabeentscheidungen“, je Maßnahme eine Tabellenzeile, je Auftrag eine Datei. Die Dateien
+        # (loadDocument.phtml) antworten unserem User-Agent mit HTTP 404 – Sperre, nur Listenangaben (docs/sperren.md)
+        Liste(
+            "/Verwaltung-Politik/Ausschreibung-Vergabe/Vergabeentscheidungen/", r'<li class="link-list_item', bereich=(r"Folgende Beauftragungen", r"</main>|<footer"),
+            rubrik=r"<td\b[^>]*>(?:(?!</td>|<ul\b).)*", titel_rubrik=True, rubrik_gruppe=(r"^(.+?)\s*Die Vergabeentscheidung",),
+            titel_nachspann=r"\s*\(\s*PDF,.*$", rubrik_im_text=True, schluessel_pruefsumme=True, ende=r"</li>", art=_V, auftraggeber=()))),
     # Nachtrag 23.11.2026 (Hinweis der Kommunal-Scan-Sitzung): Pleidelsheim (Hirsch & Wölfl), je Eintrag ein Akkordeon-Rahmen
     # mit h2-Titel; die Ausschreibung verweist auf ihr PDF (Begleitdatei), die Vergaben stehen nur im Text (Art der Vergabe,
     # Leistung, Unternehmen). Beide Seiten hier, damit der Host in einer Kennung bleibt; kein Datum auf den Seiten.
@@ -1058,11 +1102,80 @@ STELLEN: tuple[Stelle, ...] = (
         bereich=(r'id="nolis_content_site"', r'<div class="tabelle_katalog"|<div id="content_navigation"'), titel_vorspann=r"Vergabe:\s*",
         pflicht=r"^Auftragnehmer", art=_V, hinweisseite=True),)),
 )
+
+# --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
+# Keine Stelle steht in zwei Kennungen. Veröffentlicht eine Stelle neben ihrer Liste (Links, Meldungen) auf einer Nachbarseite als
+# Text oder Tabelle, liest ihre eigene Kennung auch diese Seite (``kommunal_zusatz``): Rohdatei und Parser wie hier, Quelle ist die
+# Kennung der Stelle
+ZUSATZ: dict[str, tuple[Stelle, ...]] = {
+    "kommunal-hirsch-woelfl": (
+        # Oberreichenbach: je Maßnahme ein Kasten (Maßnahme, Auftraggeber, Verfahren, Ort), darin je Gewerk „Auftragsgegenstand: …“ und
+        # „Auftragnehmer: …“; kein Datum
+        Stelle("oberreichenbach.de", "Gemeinde Oberreichenbach", "BW", (Liste(
+            "/bauen-gewerbe/bauvergaben/auftragsvergaben", r"<p><strong>Auftragsgegenstand:", bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+            titel=(r"Auftragsgegenstand",), titel_rubrik=True, rubrik=r'<h2 class="frame-title">(?:(?!<h2|Auftragsgegenstand:|</main>).)*',
+            rubrik_gruppe=(r"von Bauaufträgen\s+(?!Auftraggeber)(.+?)\s+Auftraggeber:", r"Ort der Ausführung:\s*(.+)$"), rubrik_im_text=True,
+            ende=r"</div>", art=_V, auftraggeber=()),)),
+        # Langenbrettach: je Maßnahme eine Überschrift, je Gewerk ein Listenpunkt „… an die Firma … zum Angebotspreis von …“
+        Stelle("langenbrettach.de", "Gemeinde Langenbrettach", "BW", (Liste(
+            "/leben-wohnen/bauen/erteilte-auftraege", r"<li><i class=.hw_list__icon", bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+            titel_rubrik=True, rubrik_im_text=True, schluessel_pruefsumme=True, rubrik=r'<h2 class="[^"]*hw_content__first_title">.*?</h2\s*>', ende=r"</li>",
+            titel_nachspann=r"\s+(?:an die Firma\b|–\s*beschränkte Vergabe\b).*$", pflicht=r"\b(?:Firma|Fa\.)\s", art=_V, auftraggeber=()),)),
+    ),
+    "kommunal-ionas": (
+        # Stadt Schenefeld, Archive der Zuschläge (Bau, Liefer/Dienst): Textblöcke ab „Auftraggeber:“ mit beauftragtem Unternehmen
+        Stelle("stadt-schenefeld.de", "Stadt Schenefeld", "SH", tuple(Liste(
+            f"/rathaus/verwaltung/vergabemitteilungen/{p}/", r'<p class="paragraph">\s*(?:<strong>)?\s*Auftraggeber\b',
+            bereich=(r'id="vergabemitteilungen[^"]*"', r"</main>|<footer|<aside"), titel=(r"Art und Umfang der Leistung",), titel_nachspann=r"\s*:$",
+            pflicht=r"^Beauftragtes Unternehmen", ende=r'<h\d\b|<div class="xhtmlcomponent component-sectionDivider', art=_V, auftraggeber=())
+            for p in ("zuschlag-bauleistungen/archiv-zuschlag-bauleistungen", "zuschlag-vergaben/archiv-zuschlag-vergaben"))),
+    ),
+    "kommunal-typo3": (
+        # Iserlohn „Vergebene Aufträge“: je eine Tabelle VOB/A und UVgO; der Stadtbetrieb (Anstalt) vergibt selbst
+        Stelle("iserlohn.de", "Stadt Iserlohn", "NW", tuple(Liste(
+            f"/veroeffentlichungen/oeffentliche-ausschreibungen/vergebene-auftraege-{p}/a", r"Auftragnehmer", tabelle=True,
+            titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"), art=_V, auftraggeber=(),
+            auftraggeber_text=((r"^Ausschreibender Bereich:\s*Märkischer Stadtbetrieb Iserlohn/Hemer", "Märkischer Stadtbetrieb Iserlohn/Hemer"),))
+            for p in ("vob", "vol"))),
+    ),
+    "kommunal-wordpress": (
+        # Wittichenau „Auftragsvergaben“: Textblöcke „Information … nach § 20 Abs. 3 VOB/A“ bzw. „Bekanntmachung …“ mit nummerierten Angaben
+        Stelle("wittichenau.de", "Stadt Wittichenau", "SN", (Liste(
+            "/vergaben/", r"<p>\s*<(?:b|strong)>\s*(?:Information|Bekanntmachung)\b", bereich=(r'<main id="main"', r"</main>|<footer"),
+            titel=(r"3\. Auftragsgegenstand",), titel_zusatz=r"4\. Ort der Ausführung", art=_V, auftraggeber=()),), www=False),
+    ),
+    "kommunal-nolis": (
+        # Wedemark: je eine Tabelle UVgO und VOB/A; „Auftrag vom“ ist der Auftrag, „Ablauf Bekanntgabe“ das Ende des Aushangs
+        Stelle("wedemark.de", "Gemeinde Wedemark", "NI", (Liste(
+            "/portal/seiten/vergabebekanntmachung-ex-post-transparenz--918000164-20051.html", r"Name des beauftragten Unternehmens", tabelle=True,
+            titel=(r"Art und Umfang der Leistung", r"Auftragsgegenstand"), pflicht=r"^Name des beauftragten", art=_V, auftraggeber=()),)),
+        # Wurster Nordseeküste „Ex-Post-Transparenz“: Tabelle (2021/2022); „Vergabedatum“ ist der Auftrag
+        Stelle("gwnk.de", "Gemeinde Wurster Nordseeküste", "NI", (Liste(
+            "/rathaus-buergerservice/buergerservice/veroeffentlichungen/vergaben/ex-post-transparenz/", r"Vergabenummer", tabelle=True,
+            titel=(r"Auftragsgegenstand",), titel_zusatz=r"Ort der Bauausführung", pflicht=r"^Name und Ort des Auftragnehmers", art=_V, auftraggeber=()),)),
+    ),
+    "kommunal-ceasy-bw": (
+        # Reutlingen „Vergebene Aufträge“ (Ausschreibungen dort sind Artikel, diese Seite trägt den Text in Aufklapplisten): Datum des
+        # Artikels, Maßnahme und Gewerk kursiv, Auftraggeber Stadt oder SER
+        Stelle("reutlingen.de", "Stadt Reutlingen", "BW", (Liste(
+            "/de/Rathaus/Aktuelles/Ausschreibungen/Vergebene-Auftraege", r'<div\b[^>]*class="cCore_swapList ', bereich=(r"<h1>Vergebene Auftr", r"</article>|</main>"),
+            titel_html=r"<em>(.*?)</em>", titel_nachspann=r"\s*-?\s*Vergabe(?:\s*Nr\.)?\s*\d+/\d+.*$", art=_V, auftraggeber=(),
+            auftraggeber_text=((r"^SER Stadtentwässerung Reutlingen", "SER Stadtentwässerung Reutlingen"),)),)),
+    ),
+    "kommunal-weblication": (
+        # Landkreis Emsland „Auftragsvergaben (Ex-Post-Transparenz)“: je Auftrag eine Tabelle, erste Zeile „Maßnahme | …“
+        Stelle("emsland.de", "Landkreis Emsland", "NI", (Liste(
+            "/de/buerger-und-behoerde/fb30/Auftragsvergaben.php", r'<table class="default">', bereich=(r"Auftragsvergaben \(Ex-Post", r"<footer|</main>"),
+            titel=(r"Maßnahme",), pflicht=r"Name des beauftrag", ende=r"</table>", art=_V, auftraggeber=()),), www=False),
+    ),
+}
 NACH_HOST = {s.host: s for s in STELLEN}
+_ALLE_NACH_HOST = NACH_HOST | {s.host: s for stellen in ZUSATZ.values() for s in stellen}
+QUELLE_NACH_HOST = {s.host: kennung for kennung, stellen in ZUSATZ.items() for s in stellen}
 
 
 def stelle_und_liste(seiten_url: str) -> tuple[Stelle, Liste]:
-    stelle = NACH_HOST.get(host_kurz(seiten_url))
+    stelle = _ALLE_NACH_HOST.get(host_kurz(seiten_url))
     if stelle:
         for liste in stelle.listen:
             if unquote(liste.pfad) == _pfad(seiten_url):
@@ -1073,9 +1186,9 @@ def stelle_und_liste(seiten_url: str) -> tuple[Stelle, Liste]:
 def zerlegen(qid: str) -> tuple[Stelle, Liste]:
     seite, raute, _ = qid.partition("#")
     host, _, pfad = seite.partition("/")
-    if not raute or host not in NACH_HOST:
+    if not raute or host not in _ALLE_NACH_HOST:
         raise LookupError(f"{qid}: keine Quell-ID von {KENNUNG} (<host><Pfad>#<Eintrag>)")
-    stelle = NACH_HOST[host]
+    stelle = _ALLE_NACH_HOST[host]
     liste = next((l for l in stelle.listen if unquote(l.quell_pfad or l.pfad) == "/" + pfad), None)
     if liste is None:
         raise LookupError(f"{qid}: keine angebundene Vergabeseite von {stelle.name}")
@@ -1177,7 +1290,9 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     z = tabellen_zeilen(kopf, block, liste.spalten) if kopf is not None else zeilen(block)
     if not z:
         raise ValueError(f"{KENNUNG}: leerer Eintrag ({schluessel})")
-    titel = _titel(liste, z, rubrik_html)
+    titel = _titel(liste, z, rubrik_html, block)
+    if liste.rubrik_im_text and rubrik_html is not None:
+        z = [*zeilen(rubrik_html), *z]
     text = "\n".join(z)
     rubrik = " ".join(zeilen(rubrik_html)) if rubrik_html is not None else ""
     if kopf is not None:  # Welle 18, Rest: bei Tabellen zählen die Spaltenköpfe zur Rubrik (Belm „Ausführungszeitpunkt“ = ex ante)
@@ -1195,6 +1310,10 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
             if m := re.match(muster, kopftext):
                 name = m.expand(vorlage)
                 break
+    for muster, wer in liste.auftraggeber_text:
+        if re.search(muster, text, re.M):
+            name = wer
+            break
     nummer = None
     for muster in NUMMER:
         if w := wert(z, muster):
@@ -1207,7 +1326,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin") if art == _A else None
     return h.bekanntmachung(
         rohdaten,
-        quelle=KENNUNG,
+        quelle=QUELLE_NACH_HOST.get(stelle.host, KENNUNG),
         quell_id=schluessel,
         quell_url=seiten_url,
         abgerufen_am=abgerufen_am,

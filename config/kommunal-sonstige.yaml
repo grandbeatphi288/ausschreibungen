@@ -5,6 +5,9 @@
 # Iffezheim, Mutlangen, Ringsheim, Ahorn, Kuppenheim; dvv-Mastertemplates) – daher 30 s Abstand. Testphasen-Freigabe.
 # Welle 18, Rest (23.11.2026): 33 weitere Stellen (hw_record-Listen, cEasy-Ressourcen, Dateilisten, Verwaltungsportal-
 # Bekanntmachungslisten, Salem über den komm_publishconnector); zusammen 69 Stellen.
+# Welle 39 (29.11.2026): daten.verwaltungsportal.de (Dateien von Amt Demmin-Land, Münchenbernsdorf) sperrt in robots.txt alles für
+# unbekannte Crawler (Befund „teilweise“), gecrawlt nach der Testphasen-Freigabe des Nutzers (11.11. und 21.11.2026, auch bei
+# robots-Verbot); der Abstand von 30 s bleibt.
 kennung: kommunal-sonstige
 name: Kommunen ohne CMS-Familie (Linklisten)
 basis_url: https://www.suessen.de/home/wirtschaft/europaweite+ausschreibung.html
@@ -17,7 +20,7 @@ prioritaet: 3
 welle: 18
 status: aktiv
 befund_nutzung: unbekannt
-befund_robots: erlaubt
-befund_datum: 2026-11-21
-befund_quelle: https://www.suessen.de/robots.txt
+befund_robots: teilweise
+befund_datum: 2026-11-29
+befund_quelle: https://daten.verwaltungsportal.de/robots.txt
 freigabe: testphase

@@ -316,6 +316,7 @@ def _fabriken() -> dict:
         kommunal_sammelpdf,
         kommunal_textbloecke,
         kommunal_weblication,
+        kommunal_zusatz,
         lingen_vergaben,
         lmbv_einkauf,
         meinauftrag_rib,
@@ -334,7 +335,7 @@ def _fabriken() -> dict:
         xvergabe,
     )
 
-    return instanzen.adapter_klassen() | {k.kennung: k for k in eva_coindms.ADAPTER} | kommunal_links.ADAPTER | {
+    return kommunal_zusatz.adapter_erweitern(instanzen.adapter_klassen() | {k.kennung: k for k in eva_coindms.ADAPTER} | kommunal_links.ADAPTER | {
         xvergabe.KENNUNG: xvergabe.XvergabeAdapter,
         xvergabe.EVOPORTAL_KENNUNG: xvergabe.StaatsanzeigerEvoportalAdapter,
         swm_einkauf.KENNUNG: swm_einkauf.SwmEinkaufAdapter,
@@ -373,7 +374,7 @@ def _fabriken() -> dict:
         vergabe_landbw.KENNUNG: vergabe_landbw.VergabeLandbwAdapter,
         evergabe_sachsen_anhalt.KENNUNG: evergabe_sachsen_anhalt.EvergabeSachsenAnhaltAdapter,
         rib_informationen.KENNUNG: rib_informationen.RibInformationenAdapter,
-    }
+    })
 
 
 def verfuegbare_adapter() -> frozenset[str]:

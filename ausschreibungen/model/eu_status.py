@@ -15,7 +15,10 @@ beiden Ebenen vorkommt, in dieser Reihenfolge (die erste eindeutige Stufe entsch
                    Verfahrensart irgendwo im Text, wenn nichts auf EU hindeutet
 
 Eine EU-Verfahrensart gilt nicht, wenn UVgO oder VOL/A genannt ist oder der Text
-ausdrücklich eine nationale Verfahrensart nennt.
+ausdrücklich eine nationale Verfahrensart nennt; umgekehrt gilt eine nationale nicht, wenn der Text ausdrücklich
+(beschriftet) nur eine EU-Verfahrensart nennt. Das Vergabeverfahren nach § 75a GO NRW ist national, auch wenn es
+„(Dynamisch –) Offenes Verfahren“ heißt. Bloßes „VOB/A“ ist kein Beleg für national, wenn der Text EU-weit ergibt oder
+die Art ein EU-Formular ist (cosinex „Vergabebekanntmachung“: 2.311 von 2.370 mit EU-Verfahren im Text, 29.11.2026).
 Nennt eine Stufe beides, entscheidet sie nicht. Allgemeine Wörter (GWB, Vergabekammer, TED) genügen nicht: sie
 stehen auch in nationalen Bekanntmachungen. Ohne Beleg bleibt der Status offen (None); es wird nicht geraten.
 """
@@ -45,6 +48,15 @@ TEXT_EU = re.compile(_VERFAHREN_EU, re.I)
 # „Verfahrensart: …“, „b) Vergabeverfahren Öffentliche Ausschreibung, VOB/A“, „gewähltes Vergabeverfahren: …“
 BESCHRIFTET = re.compile(r"(?:verfahrensart|vergabeart|vergabeverfahren|art\s+der\s+vergabe|art\s+des\s+verfahrens)\s*:?(?=\s)(.{1,70})", re.I)
 
+# Unterschwellenverfahren in NRW (seit 2026) mit EU-Wortlaut; „Dynamisches Beschaffungssystem“ ist dagegen EU-weit
+VERFAHREN_75A = re.compile(r"^dynamisch\s*[-–]|unterschwell", re.I)
+TEXT_75A = re.compile(r"(?:nach|gemäß|gem\.|auf\s+Grundlage\s+(?:von|des)|i\.?\s?S\.?\s?d\.?)\s+§+\s*75\s?a\s+(?:Abs(?:atz|\.)?\s*\d\s+)?(?:der\s+)?(?:GO\b|Gemeindeordnung)", re.I)
+# Formulare, die es nur EU-weit gibt; die Auftragsänderung sagt nichts (bleibt ohne Beleg offen)
+FORMULAR_EU = re.compile(r"^(?:Vergabebekanntmachung$|Bekanntmachung vergebener Aufträge|Vorinformation zur Verkürzung der Frist)", re.I)
+# VHB-Formblatt 121 „Bekanntmachung Öffentliche Ausschreibung“ (§ 12 VOB/A), nur national; EU-weit gilt 123
+FORMBLATT_121 = re.compile(r"^\W*121\s*[-–]?\s*\(?Bekanntmachung\s+Öffentliche\s+Ausschreibung", re.I)
+FORMULAR_OFFEN = re.compile(r"^Bekanntmachung einer Auftragsänderung", re.I)
+
 BELEG_NATIONAL = re.compile(
     r"§\s*(?:19\s*(?:\(\s*5\s*\)|Abs(?:atz|\.)?\s*5)|20\s*(?:\(\s*[34]\s*\)|Abs(?:atz|\.)?\s*[34]))(?:\s*(?:Satz|S\.|Nr\.)\s*\d+)?,?\s*(?:der\s+)?VOB"
     r"|VOB\s*[/_]?\s*A,?\s*(?:§\s*)?(?:19\s*Abs\.?\s*5|20\s*Abs\.?\s*[34])"
@@ -73,6 +85,8 @@ def _eindeutig(eu: bool, national: bool) -> bool | None:
 def aus_verfahrensart(verfahrensart: str | None) -> bool | None:
     if not verfahrensart:
         return None
+    if VERFAHREN_75A.search(verfahrensart):
+        return False
     eu = bool(VERFAHREN_EU.search(verfahrensart) or EU_ZUSATZ.search(verfahrensart))
     return _eindeutig(eu, bool(VERFAHREN_NATIONAL.search(verfahrensart)))
 
@@ -121,16 +135,34 @@ def ableiten(
         return eu, "quelle"
     if ted_nummer:
         return True, "ted"
+    if any(t and FORMBLATT_121.search(t) for t in texte):
+        return False, "text"  # Kyffhäuserkreis: Liste „(VOB/A EU)“, veröffentlicht ist das nationale Formblatt
     if vergabeordnung in EU_VERGABEORDNUNGEN:
         return True, "ordnung"
     art = aus_verfahrensart(verfahrensart)
     if art and vergabeordnung in ("UVgO", "VOL/A"):
         return False, "ordnung"  # Bahn: „Verhandlungsverfahren ohne ÖT“ nach UVgO
-    if art and _beschriftet(_glatt(" ".join(t for t in texte if t))) == (False, True):
+    text = _glatt(" ".join(t for t in texte if t))
+    if art and TEXT_75A.search(text):
+        return False, "text"
+    if art is False and VERFAHREN_75A.search(verfahrensart):
+        return False, "verfahren"
+    if art is False and vergabeordnung is None and not TEXT_75A.search(text) and _beschriftet(text) == (True, False):
+        return True, "text"  # Leuna, Iserlohn: Liste „Öffentliche Ausschreibung“, im PDF „Offenes Verfahren gemäß VgV“
+    if art and _beschriftet(text) == (False, True):
         return False, "text"  # Datenservice: Code „Nichtoffenes Verfahren“, im Text „Beschränkte Ausschreibung, UVgO“
     if art is not None:
         return art, "verfahren"
+    if vergabeordnung == "VOB/A":
+        status = aus_text(text)
+        if status:
+            return True, "text"
+        if verfahrensart and status is None:
+            if FORMULAR_EU.search(verfahrensart):
+                return True, "verfahren"
+            if FORMULAR_OFFEN.search(verfahrensart):
+                return None, None
     if vergabeordnung in NATIONALE_VERGABEORDNUNGEN:
         return False, "ordnung"
-    status = aus_text(" ".join(t for t in texte if t))
+    status = aus_text(text)
     return status, ("text" if status is not None else None)

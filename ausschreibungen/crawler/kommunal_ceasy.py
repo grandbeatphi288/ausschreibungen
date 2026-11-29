@@ -127,6 +127,10 @@ EX_POST_BELEG = re.compile(
     r"|Information\s+über\s+Erteilung\s+(?:eines\s+)?Auftr"
     r"|\b(?:vergebene|erteilte)\s+(?:(?:VOB|UVgO|Bau)[-\s]?)?Auftr[äa]ge"
     r"|Bekanntmachung\s+(?:von\s+)?Ausschreibungsergebnissen|\bEx[-\s]?post\b"
+    # 29.11.2026: Amt Barth „Information zur Zuschlagserteilung“, Grabow „Information über die Beauftragung von Firmen“,
+    # Hörselberg-Hainich (gesperrt gesetztes Formular), Güstrow (TED „… - Ergebnis“)
+    r"|Information\s+zur\s+(?:Auftragsvergabe|Zuschlagserteilung)|Information\s+über\s+die\s+Beauftragung"
+    r"|V e r g a b e b e k a n n t m a c h u n g\s+Aktenzeichen|\b\d{6}-20\d\d\s+-\s+Ergebnis\b"
     rf"|{_ABS3}",
     re.I,
 )
@@ -137,7 +141,7 @@ BEAUFTRAGTES_UNTERNEHMEN = re.compile(
     r"(?i:beauftragte[ns]?\s+Unternehmens?)\s*:\s*(?!Ort\b|Anschrift|PLZ|Stra(?:ss|ß)e|Name\b|Sitz\b|[-–])[A-ZÄÖÜ0-9]")
 EX_POST_GEGEN = re.compile(
     r"beabsichtigte[nr]?\s+(?:\w+\s+){0,2}(?:Vergabe|Ausschreibung)|§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4|Ex[-\s]?ante"
-    r"|zur\s+Angebotsabgabe\s+auffordernde|über\s+die\s+Angebotsabgabe",
+    r"|zur\s+Angebotsabgabe\s+auffordernde|über\s+die\s+Angebotsabgabe|geplanten?\s+Auftragsvergabe",
     re.I,
 )
 
@@ -148,6 +152,48 @@ def ex_post_beleg(titel: str | None, text: str | None) -> bool:
     if not (EX_POST_BELEG.search(titel) or EX_POST_BELEG.search(kopf) or BEAUFTRAGTES_UNTERNEHMEN.search(text or "")):
         return False
     return not (EX_POST_GEGEN.search(titel) or EX_POST_GEGEN.search(kopf[:300]))
+
+
+# 29.11.2026 (Befund der Recherche, 171 Zeilen): Das Bekanntmachungs-PDF weist sich am Anfang selbst als Ankündigung aus (§ 20
+# Abs. 4 bzw. früher § 19 Abs. 5 VOB/A, „Information über eine beabsichtigte …“), die Liste stufte es als Ausschreibung ein. Am
+# Bestand geprobt: 160 Treffer, 157 aus der Liste der Recherche, die 3 übrigen gelesen und richtig. Im Titel gelten nur „Vorab-
+# Bekanntmachung“ und „über eine beabsichtigte“; „binnenmarktrelevante Ausschreibung“ allein ist keine Ankündigung.
+ANKUENDIGUNG_BELEG = re.compile(
+    r"beabsichtigte[nrs]?\s+(?:[\w/-]+\s+){0,3}?(?:Ausschreibung|Vergabe|Verhandlungsvergabe|Verhandlungsverfahren|Auftragsvergabe)"
+    r"|§\s*19\s*(?:Abs(?:atz|\.)?\s*)?\(?5\)?|§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4\)?(?!\d)|\b20\s+Abs\.\s*4\s+VOB"
+    r"|VOB\s*[-/]\s*A\s*,?\s*§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4\)?"
+    r"|Ankündigung\s+(?:einer|der|von)\s+(?:\w+\s+){0,2}Ausschreibung|\bEx[-\s]?ante\b|Vorab-?bekanntmachung|Vorabinformation"
+    r"|Vorinformation\s+Diese\s+Bekanntmachung\s+dient\s+der\s+Verkürzung",
+    re.I,
+)
+ANKUENDIGUNG_TITEL = re.compile(r"Vorab-\s?Bekanntmachung|über\s+eine\s+beabsichtigte", re.I)
+AUFTRAG_GENANNT = re.compile(r"beauftragt|Auftragnehmer|Zuschlag|erteilt", re.I)
+# die „Zuschlags- und Bindefrist“ des Ausschreibungstexts ist kein Auftrag
+ZUSCHLAG_GENANNT = re.compile(r"beauftragt|Auftragnehmer|Zuschlag\s+(?:erteilt|hat|geht|erh|an\b|wurde)|Auftrag\s+(?:erteilt|erhielt|erhält|wurde)", re.I)
+AUSSCHREIBUNG_KOPF = re.compile(r"^.{0,60}Öffentliche Ausschreibung nach VOB\b", re.I)
+
+
+def ankuendigung_beleg(titel: str | None, pdf_text: str | None) -> bool:
+    """Titel oder Anfang des PDFs nennen eine beabsichtigte Vergabe."""
+    kopf = re.sub(r"\s+", " ", pdf_text or "")[:320]
+    return bool(ANKUENDIGUNG_BELEG.search(kopf) or ANKUENDIGUNG_TITEL.search(titel or ""))
+
+
+def art_nach_dokument(art: str, titel: str | None, pdf_text: str) -> str:
+    """Art aus dem Bekanntmachungs-PDF, das sich selbst ausweist (vor der Art der Liste oder Rubrik); sonst unverändert."""
+    if art in ("auftragsbekanntmachung", "vorinformation") and ex_post_beleg(titel, pdf_text):
+        return "vergabebekanntmachung"
+    if art == "auftragsbekanntmachung" and ankuendigung_beleg(titel, pdf_text):
+        return "vorinformation"
+    if art == "vergabebekanntmachung" and not EX_POST_BELEG.search(titel or ""):
+        alles, kopf = f"{titel or ''} {pdf_text}", re.sub(r"\s+", " ", pdf_text)[:200]
+        if ANKUENDIGUNG_BELEG.search(kopf) and not AUFTRAG_GENANNT.search(alles):  # Miltzow, Grömitz: Ankündigung in der Liste der Vergaben
+            return "vorinformation"
+        if AUSSCHREIBUNG_KOPF.search(kopf) and not ZUSCHLAG_GENANNT.search(alles):  # Kronau, Altbestand: Ausschreibungstext in der Liste
+            return "auftragsbekanntmachung"
+    return art
+
+
 AUSSCHREIBUNG = re.compile(
     r"(?:öffentliche|beschränkte|europaweite)[nr]?\s+ausschreibung|\bEU-Ausschreibung|schreibt\b.{0,200}?\baus\b|angebotsfrist|eingang der angebote",
     re.I,
@@ -168,6 +214,8 @@ VERFAHREN = (
     (r"freihändige[nr]?\s+vergabe", "Freihändige Vergabe"),
     (r"verhandlungsvergabe", "Verhandlungsvergabe"),
     (r"nicht\s*offene[nms]?\s+verfahren", "Nichtoffenes Verfahren"),
+    # 29.11.2026 (VG Montabaur, VG Speicher): freiberufliche Leistungen unter der Schwelle, kein offenes Verfahren (EU)
+    (r"wettbewerbs[\s-]*offene[nms]?\s*verfahren", "Wettbewerbsoffenes Verfahren (§ 50 UVgO)"),
     (r"offene[nms]?\s+verfahren", "Offenes Verfahren"),
     (r"verhandlungsverfahren", "Verhandlungsverfahren"),
 )

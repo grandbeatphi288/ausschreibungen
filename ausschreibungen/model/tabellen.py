@@ -270,9 +270,16 @@ def _belegte_verfahrensart(zeile) -> str | None:
     return zeile.verfahrensart
 
 
+def _belegte_ordnung(zeile) -> str | None:
+    """Vergabeordnung ohne „VOB/A“ bei bloßer „Vorinformation“: außer bei bayvebe (Ankündigung nach § 20 VOB/A) meist EU-weit."""
+    if zeile.vergabeordnung == "VOB/A" and zeile.verfahrensart == "Vorinformation" and zeile.quelle != "bayvebe":
+        return None
+    return zeile.vergabeordnung
+
+
 def eu_status_setzen(zeile: BekanntmachungZeile) -> bool:
     """Leitet ``eu_status`` und seine Herkunft neu ab (auch nach nachgetragenem Volltext); True bei Änderung."""
-    neu = ableiten(zeile.eu, zeile.ted_nummer, zeile.vergabeordnung, _belegte_verfahrensart(zeile),
+    neu = ableiten(zeile.eu, zeile.ted_nummer, _belegte_ordnung(zeile), _belegte_verfahrensart(zeile),
                    (zeile.titel, zeile.kurzbeschreibung, zeile.langbeschreibung, zeile.volltext))
     if neu == (zeile.eu_status, zeile.eu_status_herkunft):
         return False
@@ -292,7 +299,7 @@ def eu_status_bestand(sitzung, alle: bool = False, stapel: int = 500, melden=lam
     geaendert = 0
     for start in range(0, len(ids), stapel):
         for z in sitzung.execute(select(*spalten).where(B.id.in_(ids[start : start + stapel]))).all():
-            neu = ableiten(z.eu, z.ted_nummer, z.vergabeordnung, _belegte_verfahrensart(z), (z.titel, z.kurzbeschreibung, z.langbeschreibung, z.volltext))
+            neu = ableiten(z.eu, z.ted_nummer, _belegte_ordnung(z), _belegte_verfahrensart(z), (z.titel, z.kurzbeschreibung, z.langbeschreibung, z.volltext))
             if neu != (z.eu_status, z.eu_status_herkunft):
                 sitzung.execute(B.__table__.update().where(B.__table__.c.id == z.id).values(eu_status=neu[0], eu_status_herkunft=neu[1]))
                 geaendert += 1
