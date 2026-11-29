@@ -260,6 +260,26 @@ def _bild_kaestchen(seite, zwischenspeicher: dict[int, float]) -> list[Teil]:
     return teile
 
 
+X_ZEICHEN = frozenset("Xx✗×")
+
+
+def _x_im_rahmen(teile: list[Teil]) -> list[Teil]:
+    """Ein einzelnes „X“ bzw. „x“ als Buchstabe im Rahmen eines Kästchens ist das Kreuz (Apache FOP bei bayvebe und NOLIS,
+    ausgefüllte KEV-Vordrucke): Das Kästchen gilt als angekreuzt, der Buchstabe gehört nicht zum Text. Befund 29.11.2026: neun
+    Bekanntmachungen mit 103 Kästchen galten als leer, die gewählten Optionen fehlten im Volltext."""
+    rahmen = [t for t in teile if t.kaestchen is not None and not t.text]
+    weg: set[int] = set()
+    for i, t in enumerate(teile):
+        if t.kaestchen is not None or t.text.strip() not in X_ZEICHEN:
+            continue
+        mx, my = (t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2
+        treffer = next((r for r in rahmen if r.x0 - 0.5 <= t.x0 and t.x1 <= r.x1 + 0.5 and r.x0 <= mx <= r.x1 and r.y0 <= my <= r.y1), None)
+        if treffer is not None:
+            treffer.kaestchen = True
+            weg.add(i)
+    return [t for i, t in enumerate(teile) if i not in weg]
+
+
 def _formularfelder(seite) -> list[Teil]:
     teile = []
     for w in seite.widgets() or []:
@@ -371,6 +391,7 @@ def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
         tabellen = _tabellen(seite, zeichnungen)
         teile = (_textteile(seite, zeichnungen) + _gezeichnete_kaestchen(zeichnungen) + _bild_kaestchen(seite, zwischenspeicher)
                  + _formularfelder(seite))
+        teile = _x_im_rahmen(teile)
         teile = [t for t in teile if not any(r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2)) for r, _ in tabellen)]
         seiten.append((seite.rect.height, _zeilen(teile), tabellen))
 
