@@ -28,7 +28,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only
 
 from ausschreibungen.crawler import begleit
@@ -41,6 +41,9 @@ DTVP_KENNUNG = re.compile(r"Satellite/(?:public/company/project|notice)/(CX[A-Z0
 # ohne Volltext); ihr Seitentext (Verfahrensangaben, Herkunft ``seite``) weicht dem eForms-Text des Datenservice
 COSINEX = {"dtvp", "vergabe-niedersachsen", "vergabemarktplatz-brandenburg"} | set(COSINEX_INSTANZEN)
 ZIELE = {"deutsche-evergabe"} | COSINEX
+SERVICE_BUND = "service-bund"
+LAENGER = 1.5  # so viel länger muss ein fremder Text sein, um den eigenen zu ersetzen
+RANG = {"pdf": 3, "eforms": 2, "seite": 1}
 DE_GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -263,7 +266,54 @@ def vom_datenservice(sitzung: Session, kennung: str | None = None) -> dict[str, 
         ueber_gruppe = _ueber_gruppe(sitzung, rest)
         if ueber_gruppe:
             ergebnis[f"{ziel} über Gruppe"] = ueber_gruppe
+    if kennung in (None, DATENSERVICE, SERVICE_BUND) and (gefuellt := service_bund_fuellen(sitzung)):
+        ergebnis[SERVICE_BUND] = gefuellt
     return ergebnis
+
+
+def service_bund_fuellen(sitzung: Session) -> int:
+    """service.bund.de zeigt oft nur einen Steckbrief („Bekanntmachung (PDF-Dokument)“, 30.11.2026). Steht dieselbe
+    Bekanntmachung (gleiche Gruppe, Art und gleicher Titel) bei einer anderen Quelle mit deutlich längerem Text, gilt
+    dieser: PDF vor eForms vor Seitentext, zuerst der Datenservice, dann der längste. Hat eine Quelle dort mehrere
+    Vergabenummern oder Lose, bleibt sie außen vor: welche gemeint ist, wäre geraten. Ein anderer Fristtag heißt, dass der Text einen anderen Stand
+    der Bekanntmachung zeigt (verlängerte Frist)."""
+    from ausschreibungen.importer.gruppen import fristtag, normalisieren, vergleichstitel
+
+    B = BekanntmachungZeile
+    offen = sitzung.execute(select(B.id, B.gruppe_id, B.bekanntmachungsart, B.titel, B.angebotsfrist, func.length(B.volltext)).where(
+        B.quelle == SERVICE_BUND, B.volltext_quelle == "seite", B.gruppe_id.is_not(None))).all()
+    gruppen = sorted({z.gruppe_id for z in offen})
+    kandidaten: dict[tuple, list] = {}
+    for start in range(0, len(gruppen), 500):
+        abfrage = select(
+            B.id, B.gruppe_id, B.bekanntmachungsart, B.titel, B.quelle, B.volltext_quelle, B.referenznummer, B.angebotsfrist, B.felder["los_nr"].label("los"),
+            func.length(B.volltext).label("laenge"))
+        for z in sitzung.execute(abfrage.where(B.gruppe_id.in_(gruppen[start : start + 500]), B.quelle != SERVICE_BUND, B.volltext.is_not(None))):
+            kandidaten.setdefault((z.gruppe_id, z.bekanntmachungsart, normalisieren(vergleichstitel(z.quelle, z.titel))), []).append(z)
+    zahl = 0
+    for zeilen_id, gruppe_id, art, titel, frist, laenge in offen:
+        je_quelle: dict[str, list] = {}
+        for k in kandidaten.get((gruppe_id, art, normalisieren(titel)), []):
+            je_quelle.setdefault(k.quelle, []).append(k)
+        wahl = [k for ks in je_quelle.values() if len({(k.referenznummer, str(k.los)) for k in ks}) == 1
+                for k in ks if k.laenge > LAENGER * (laenge or 0)
+                and (frist is None or k.angebotsfrist is None or fristtag(frist) == fristtag(k.angebotsfrist))]
+        if not wahl:
+            continue
+        bester = max(wahl, key=lambda k: (RANG.get(k.volltext_quelle, 0), k.quelle == DATENSERVICE, k.laenge, k.id))
+        _von_zeile(sitzung, sitzung.get(B, zeilen_id), sitzung.get(B, bester.id))
+        zahl += 1
+    return zahl
+
+
+def _von_zeile(sitzung: Session, zeile: BekanntmachungZeile, geber: BekanntmachungZeile) -> None:
+    if geber.vergabeunterlagen_url and not zeile.vergabeunterlagen_url:
+        zeile.vergabeunterlagen_url = geber.vergabeunterlagen_url
+        zeile.felder = {**zeile.felder, "vergabeunterlagen_url": geber.vergabeunterlagen_url}
+    if geber.leistungstext and len(geber.leistungstext) > len(zeile.leistungstext or ""):
+        zeile.leistungstext, zeile.leistungstext_quelle = geber.leistungstext, geber.leistungstext_quelle
+    _uebernehmen(sitzung, zeile, (geber.volltext, None, None, geber.volltext_html))
+    zeile.volltext_quelle = geber.volltext_quelle
 
 
 def _ueber_gruppe(sitzung: Session, offen: list[BekanntmachungZeile]) -> int:

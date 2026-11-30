@@ -294,6 +294,9 @@ ZIELFELDER: tuple[str, ...] = (
 ABGELEITETE_FELDER: tuple[str, ...] = ("auftragsart", "kategorien", "bundesland", "land")
 
 
+SUBREPORT_PDF = re.compile(r"^https?://www\.subreport-elvis\.de/download/bund/(E\d+)/\d+/bekanntmachung\.pdf$")
+
+
 class Bekanntmachung(BaseModel):
     """Eine Version einer Bekanntmachung, wie sie der Parser einer Plattform liefert."""
 
@@ -419,6 +422,10 @@ class Bekanntmachung(BaseModel):
                 if wert and ENTITAET.search(wert):
                     setattr(self.auftraggeber, name, html_modul.unescape(wert).strip())
             plz_normalisieren(self.auftraggeber)
+        # Übernahmen von subreport ELViS nennen statt der Vergabeunterlagen das Bekanntmachungs-PDF (2.309 Meldungen des
+        # Datenservice, 30.11.2026); die Unterlagen liegen unter derselben Nummer bei subreport.de (so steht es im PDF)
+        if self.vergabeunterlagen_url and (m := SUBREPORT_PDF.match(self.vergabeunterlagen_url)):
+            self.vergabeunterlagen_url = f"https://www.subreport.de/{m.group(1)}"
         # eForms meldet 0, wenn kein Wert veröffentlicht wird (1.430 Datensätze des Datenservice)
         if self.auftragswert is not None and self.auftragswert <= 0:
             self.auftragswert = None

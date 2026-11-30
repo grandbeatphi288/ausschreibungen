@@ -405,15 +405,36 @@ def _uebereinander(teile: list[Teil]) -> list[Teil]:
     return aus
 
 
-def _formularfelder(seite) -> list[Teil]:
+def _felder(seite) -> list[tuple[object, str, object]]:
+    """Formularfelder einer Seite: (Rechteck, Art, Wert)."""
+    return [(w.rect, w.field_type_string, w.field_value) for w in seite.widgets() or []]
+
+
+def _aufgerichtet(seite) -> tuple[object, list[tuple[object, str, object]]]:
+    """Gedrehte Seite (/Rotate) im gedruckten Bezugssystem, dazu ihre Formularfelder. Beim Aufrichten bleibt das Erscheinungsbild
+    der Felder gedreht stehen und wird abgeschnitten (Lüneburg 30.11.2026: „Werksteinarbeite“); deshalb werden die Felder vorher
+    in einer Kopie der Seite zu Seiteninhalt."""
+    import pymupdf
+
+    felder = _felder(seite)
+    if not felder:
+        seite.remove_rotation()
+        return seite, []
+    felder = [(pymupdf.Rect(r * seite.rotation_matrix).normalize(), art, wert) for r, art, wert in felder]
+    kopie = pymupdf.open()
+    kopie.insert_pdf(seite.parent, from_page=seite.number, to_page=seite.number)
+    kopie.bake(annots=False)
+    kopie[0].remove_rotation()
+    return kopie[0], felder
+
+
+def _formularfelder(seite, felder: list) -> list[Teil]:
     teile = []
-    for w in seite.widgets() or []:
-        r = w.rect
-        art = w.field_type_string
+    for r, art, inhalt in felder:
         if art in ("CheckBox", "RadioButton"):
-            teile.append(Teil(r.x0, r.y0, r.x1, r.y1, "", kaestchen=w.field_value not in (False, "Off", "", None)))
-        elif art in ("Text", "ComboBox", "ListBox") and str(w.field_value or "").strip():
-            wert = str(w.field_value)
+            teile.append(Teil(r.x0, r.y0, r.x1, r.y1, "", kaestchen=inhalt not in (False, "Off", "", None)))
+        elif art in ("Text", "ComboBox", "ListBox") and str(inhalt or "").strip():
+            wert = str(inhalt)
             vorhanden = re.sub(r"\s+", "", seite.get_text("text", clip=r + (-2, -2, 2, 2)))
             if re.sub(r"\s+", "", wert) in vorhanden:
                 continue  # abgeflachtes Formular: Wert steht schon im Seiteninhalt
@@ -535,12 +556,16 @@ def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
     zwischenspeicher: dict[int, float] = {}
     seiten = []
     for seite in doc:
-        if seite.rotation:
-            seite.remove_rotation()  # sonst liegen Textstücke, Zeichnungen und Tabellen im ungedrehten Bezugssystem
+        bilder = zwischenspeicher
+        if seite.rotation:  # sonst liegen Textstücke, Zeichnungen und Tabellen im ungedrehten Bezugssystem
+            seite, felder = _aufgerichtet(seite)
+            bilder = {}  # die Kopie kann andere Bildnummern haben
+        else:
+            felder = _felder(seite)
         zeichnungen = seite.get_drawings()
         textteile = _textteile(seite, zeichnungen)
-        teile = (textteile + _gezeichnete_kaestchen(zeichnungen) + _strich_kaestchen(zeichnungen, textteile) + _bild_kaestchen(seite, zwischenspeicher)
-                 + _formularfelder(seite))
+        teile = (textteile + _gezeichnete_kaestchen(zeichnungen) + _strich_kaestchen(zeichnungen, textteile) + _bild_kaestchen(seite, bilder)
+                 + _formularfelder(seite, felder))
         teile = _uebereinander(_x_im_rahmen(teile))
         tabellen = _tabellen(seite, zeichnungen, teile)
         teile = [t for t in teile if not any(r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2)) for r, _ in tabellen)]

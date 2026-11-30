@@ -71,6 +71,7 @@ DOPPELT = {"subreport15": "subreport"}
 VORRANG = frozenset({"editor", "healyhudson", "aumass", "obb", "asp", "svb", "abc", "baysol", "gmsh", "ai-fhb", "bi-medien-prod",
                      "sib", "hsvv", "hessen", "hbm", "subreport"})
 PFAD = re.compile(r"^IMPORTE/Ausschreibungen/([^;?#\s]+?)\.html")
+SUBREPORT = re.compile(r"^subreport/\d+/\d+/(E\d{6,})$")
 ZEILE = re.compile(rb"<li>\s*<a href=\"IMPORTE/Ausschreibungen/.*?</li>", re.S)
 SEITEN = re.compile(r"(\d+)\s+von\s+(\d+)")
 NUTS = re.compile(r",?\s*NUTS(?:-Code)?:?\s*(DE[0-9A-G][0-9A-Z]{0,2})\b")
@@ -307,6 +308,8 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         bundesland=land,
         cpv_codes=cpv,
         langbeschreibung=beschreibung,
+        # Link „Bekanntmachung“ = PDF bei subreport ELViS; die Unterlagen liegen unter derselben Nummer (30.11.2026)
+        vergabeunterlagen_url=f"https://www.subreport.de/{nummer.group(1)}" if (nummer := SUBREPORT.match(qid)) else None,
         angebotsfrist=frist,
         veroeffentlicht_am=veroeffentlicht_am,
         volltext=voll,
