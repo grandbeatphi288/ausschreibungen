@@ -319,6 +319,12 @@ def merkmale(a: Angaben) -> list[tuple[str, str, str, str]]:
     if not (a.quelle == "plattform-aumass" and not uebernahme):  # eigene aumass-Bekanntmachung und ihre Übernahme weichen ab
         vorgang = next((k for _, k in kennungen(a)), a.quell_id)
         for art, wert in a.losangaben:
+            if art == "firma":  # gegen die Organisationen des DÖE; es genügt ein gemeinsames Wort
+                ergebnis.append(("firma", f"{a.quelle}/{a.quell_id}", "", wert))
+                continue
+            if art == "orgs":  # gemeinsame Kennung: DÖE-Meldungen trennen sich hier nicht untereinander
+                ergebnis.append(("firma", "doe", "", wert))
+                continue
             if art == "text":
                 if fristzeit(a.angebotsfrist):
                     ergebnis.append((f"text:{a.quelle}:{fristtag(a.angebotsfrist)} {fristzeit(a.angebotsfrist)}", vorgang, "", wert))
@@ -350,20 +356,21 @@ _AUFTRAGNEHMER = re.compile(
     r"(?:1\.\s*auftragnehmer\s*:?\s*|bezeichnung\s+|name\s+)?([^\s].{2,60})"
 )
 _AUFTRAGNEHMER_ALLGEMEIN = frozenset("firma fa fachbetrieb bietergemeinschaft bieter arge arbeitsgemeinschaft ing dr dipl gmbh mbh die der das und keine".split())
+_DOE_ORGANISATIONEN = "\n\nOrganisationen\n"  # letzter Abschnitt des eForms-Volltexts (model/eforms.py)
 _LOS_IM_TEXT = re.compile(r"(?i)\blos[\s-]*(?:nr|nummer)?[.:\s]*(\d{1,3})\b(?!\.\d)")
 _KURZ_ALLGEMEIN = frozenset("einer eines einem inklu zzgl sowie versc div".split())
 _LEERRAUM = re.compile(r"\s+")
 
 
-def _auftragnehmer(volltext: str) -> str:
-    """Erstes kennzeichnendes Wort des beauftragten Unternehmens (gleiche Firma, andere Schreibweise trennt nicht)."""
+def _auftragnehmer(volltext: str) -> list[str]:
+    """Wörter des beauftragten Unternehmens, das erste kennzeichnet es (gleiche Firma, andere Schreibweise trennt nicht)."""
     m = _AUFTRAGNEHMER.search(_LEERRAUM.sub(" ", volltext))
     if not m:
-        return ""
+        return []
     woerter = normalisieren(m.group(1)).split()
     if woerter[:1] in (["strasse"], ["plz"], ["postanschrift"]):
-        return ""  # Feld leer
-    return next((w[:8] for w in woerter if len(w) >= 3 and w not in _AUFTRAGNEHMER_ALLGEMEIN and not w.isdigit()), "")
+        return []  # Feld leer
+    return [w[:8] for w in woerter if len(w) >= 3 and w not in _AUFTRAGNEHMER_ALLGEMEIN and not w.isdigit()]
 
 
 def losangaben(
@@ -372,6 +379,8 @@ def losangaben(
     """Angaben, in denen sich zwei Lose *derselben* Quelle unterscheiden: (Art, Wert), mehrere Werte je Art möglich.
 
     * ``an``: beauftragtes Unternehmen einer Vergabe (Formulare der Länderplattformen)
+    * ``firma``/``orgs``: Wörter dieses Unternehmens und Organisationen einer DÖE-Vergabe. Steht keines der Wörter bei den
+      Organisationen, sind es verschiedene Aufträge (Hemau, Eislingen: eine Vergabenummer, zwei Gewerke; 29.11.2026)
     * ``losnr``: die einzige Losnummer im Leistungstext bzw. im Text der Vergabe
     * ``cpv``: CPV-Codes ohne die groben (``…000000``), die das DÖE nationalen Meldungen pauschal gibt
     * ``text``: kurzer Leistungstext einer cosinex-Ausschreibung („… im Nordwesten“/„… im Osten des Landes Brandenburg“);
@@ -382,8 +391,11 @@ def losangaben(
     ergebnis: list[tuple[str, str]] = []
     vt = (volltext or "")[:LOS_TEXT_ZEICHEN]
     formular = expost and bool(vt) and quelle not in ("doe", "service-bund", "dab-kommunal", "plattform-aumass") and not quelle.startswith("kommunal")
-    if formular and (name := _auftragnehmer(vt)):
-        ergebnis.append(("an", name))
+    if formular and (namen := _auftragnehmer(vt)):
+        ergebnis.append(("an", namen[0]))
+        ergebnis += [("firma", w) for w in namen]
+    if expost and quelle == "doe" and len(vt) < LOS_TEXT_ZEICHEN and _DOE_ORGANISATIONEN in vt:  # abgeschnitten: Firma kann fehlen
+        ergebnis.append(("orgs", normalisieren(vt.rsplit(_DOE_ORGANISATIONEN, 1)[1])))
     if quelle == "plattform-aumass":
         text = ""  # aumass: Beschreibung je Übernahme verschieden aufgebaut
     else:
@@ -456,7 +468,7 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         tag = fristtag(a.angebotsfrist) if a.angebotsfrist else ""  # beide Bezüge: Übernahmen fehlt oft die Nummer
         je: dict[str, list[str]] = {}
         for art, wert in a.losangaben:
-            if art == "text":
+            if art in ("text", "firma", "orgs"):
                 continue
             je.setdefault("los" if art in ("an", "losnr") else art, []).append(wert)
         for art, werte in je.items():

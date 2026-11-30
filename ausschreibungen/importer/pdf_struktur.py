@@ -207,7 +207,8 @@ def _gezeichnete_kaestchen(zeichnungen: list[dict]) -> list[Teil]:
                 aufnehmen(pymupdf.Rect(x0, y, x1, y + laenge))
     teile = []
     for r in gruppen:
-        aussen = r + (-0.5, -0.5, 0.5, 0.5)
+        # RIB (meinauftrag): Das Kreuz ragt bis 1,2 pt über den Rahmen hinaus (Befund 29.11.2026: 60 Kästchen in 48 Zeilen)
+        aussen = r + (-KREUZ_UEBERSTAND, -KREUZ_UEBERSTAND, KREUZ_UEBERSTAND, KREUZ_UEBERSTAND)
         markiert = False
         for d in zeichnungen:
             dr = d["rect"]
@@ -261,6 +262,7 @@ def _bild_kaestchen(seite, zwischenspeicher: dict[int, float]) -> list[Teil]:
 
 
 X_ZEICHEN = frozenset("Xx✗×")
+KREUZ_UEBERSTAND = 1.2  # pt: so weit darf ein Kreuz über den Rahmen seines Kästchens ragen
 
 
 def _x_im_rahmen(teile: list[Teil]) -> list[Teil]:
@@ -278,6 +280,26 @@ def _x_im_rahmen(teile: list[Teil]) -> list[Teil]:
             treffer.kaestchen = True
             weg.add(i)
     return [t for i, t in enumerate(teile) if i not in weg]
+
+
+def _uebereinander(teile: list[Teil]) -> list[Teil]:
+    """Zwei Kästchen an derselben Stelle (Kreuz als Zeichen oder Feld, dazu ein gezeichneter Rahmen) sind eines; angekreuzt
+    gewinnt. Befund 29.11.2026: Aus „☒ ☐ Freihändige Vergabe“ fiel die gewählte Option weg, weil der leere Rahmen zuletzt stand
+    (190 Bekanntmachungen von bayvebe und RIB). Nebeneinanderliegende Kästchen überdecken sich nicht und bleiben getrennt."""
+    aus: list[Teil] = []
+    kaestchen: list[Teil] = []
+    for t in teile:
+        if t.kaestchen is None or t.text:
+            aus.append(t)
+            continue
+        gleich = next((u for u in kaestchen if abs((u.y0 + u.y1) - (t.y0 + t.y1)) < 8 and abs((u.x0 + u.x1) - (t.x0 + t.x1)) < 16
+                       and min(u.x1, t.x1) - max(u.x0, t.x0) > 1 and min(u.y1, t.y1) - max(u.y0, t.y0) > 1), None)
+        if gleich is None:
+            kaestchen.append(t)
+            aus.append(t)
+        else:
+            gleich.kaestchen = bool(gleich.kaestchen or t.kaestchen)
+    return aus
 
 
 def _formularfelder(seite) -> list[Teil]:
@@ -391,7 +413,7 @@ def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
         tabellen = _tabellen(seite, zeichnungen)
         teile = (_textteile(seite, zeichnungen) + _gezeichnete_kaestchen(zeichnungen) + _bild_kaestchen(seite, zwischenspeicher)
                  + _formularfelder(seite))
-        teile = _x_im_rahmen(teile)
+        teile = _uebereinander(_x_im_rahmen(teile))
         teile = [t for t in teile if not any(r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2)) for r, _ in tabellen)]
         seiten.append((seite.rect.height, _zeilen(teile), tabellen))
 
