@@ -20,6 +20,10 @@ Kästchen kommen in vier Bauarten vor (Befund an den Beispielen vom 26.11.2026):
 4. als Formularfeld (AcroForm-Kästchen; Textfelder liefern ihren Wert, sofern er nicht schon im
    Seiteninhalt steht).
 
+Dazu seit 30.11.2026 (vier Bauarten aus der Prüfung der Bestandszeilen): Rahmen aus vier gefüllten Strichen (RLP), Excel-Zellen
+mit „X“ (Hamburg), gefüllte Vielecke auf weißer Fläche (Microsoft Print to PDF), Bitmap-Zeichen einer Type3-Schrift (Eschede).
+Kästchen in Tabellenzellen bleiben erhalten (``Zelle``); gedrehte Seiten (/Rotate) werden vor dem Lesen aufgerichtet.
+
 Kopf- und Fußzeilen: Zeilen im oberen und unteren Rand (7,5 % der Seitenhöhe), die mit Ziffern als
 Platzhalter auf mindestens der Hälfte der Seiten (mindestens zwei) vorkommen, sowie Seitenzahlen und
 ©-Zeilen im Rand.
@@ -55,6 +59,7 @@ LEER = "☐□❏❑◻⬜"
 KAESTCHEN_ZEICHEN = re.compile(f"([{GESETZT}{LEER}])")
 # Symbolschriften: Zeichen der Private-Use-Area (Wingdings, Symbol) bzw. Buchstaben (ZapfDingbats, AdobePi)
 WINGDINGS = {0x6F: "☐", 0xA8: "☐", 0x71: "☐", 0x78: "☒", 0xFD: "☒", 0xFE: "☑", 0xFC: "✔", 0x6E: "■"}
+WEBDINGS = {0x63: "☐", 0x72: "☒", 0x61: "✔", 0x67: "■"}
 ZAPF = {"4": "✔", "8": "✘", "n": "■", "o": "❏", "q": "❏", "3": "✓"}
 MIN_KAESTCHEN, MAX_KAESTCHEN = 5.0, 15.0
 SPALTENLUECKE = 25.0  # pt: größere Lücke zwischen Textstücken einer Zeile = neue Spalte (Formular „Name   Wert“)
@@ -70,6 +75,12 @@ class Teil:
     fett: bool = False
     wert: bool = False               # ausgefüllter Formularwert (farbiger Text oder Formularfeld)
     kaestchen: bool | None = None    # True angekreuzt, False leer, None kein Kästchen
+
+
+class Zelle(str):
+    """Tabellenzelle mit Kästchen: der Text wie bei jeder Zelle, dazu die Zeilen mit den Kästchen für Suchtext und Anzeige."""
+
+    zeilen: list[list[Teil]]
 
 
 @dataclass
@@ -93,6 +104,8 @@ class PdfInhalt:
 def _symbol(zeichen: str, schrift: str) -> str:
     s = schrift.lower()
     o = ord(zeichen)
+    if "webdings" in s:
+        return WEBDINGS.get(o - 0xF000 if 0xF000 <= o <= 0xF0FF else o, zeichen)
     if 0xF000 <= o <= 0xF0FF and ("wing" in s or "symbol" in s):
         return WINGDINGS.get(o - 0xF000, zeichen)
     if "wing" in s and o < 0x100:
@@ -133,12 +146,55 @@ def _unsichtbar(sp: dict, flaechen: list) -> bool:
     return not any(r.x0 <= mx <= r.x1 and r.y0 <= my <= r.y1 for r in flaechen)
 
 
+def _type3_kaestchen(seite, sp: dict) -> Teil | None:
+    """Ein einzelnes Steuerzeichen einer Type3-Bitmapschrift, das gedruckt ein Rahmen ist (Eschede): leer oder angekreuzt nach
+    dem gedruckten Bild. Die Schrift hat keine Zeichentabelle, welches Steuerzeichen das Kreuz ist, wechselt je PDF. Die Höhe
+    solcher Schriften ist gespiegelt: Das Zeichen steht über der gemeldeten Oberkante."""
+    import pymupdf
+
+    zeichen = sp["text"].strip(" ")
+    x0, y0, x1, y1 = sp["bbox"]
+    b, hh = x1 - x0, y1 - y0
+    if len(zeichen) != 1 or ord(zeichen) >= 0x20 or not (MIN_KAESTCHEN <= b <= MAX_KAESTCHEN and MIN_KAESTCHEN <= hh <= MAX_KAESTCHEN):
+        return None
+    pix = seite.get_pixmap(dpi=288, clip=pymupdf.Rect(x0 - 1, y0 - hh - 2, x1 + 1, y0 + 2), colorspace=pymupdf.csGRAY, alpha=False)
+    w, n, daten = pix.width, pix.height, pix.samples
+    dunkel = [[daten[y * pix.stride + x] < 128 for x in range(w)] for y in range(n)]
+    ys = [y for y in range(n) if any(dunkel[y])]
+    xs = [x for x in range(w) if any(z[x] for z in dunkel)]
+    if not ys or not xs:
+        return None
+    # nur das zusammenhängende erste Stück: Der Text kann unmittelbar hinter dem Kästchen beginnen
+    xa, ya = xs[0], ys[0]
+    xb = next((x - 1 for x in range(xa, w) if x not in set(xs)), w - 1)
+    yb = ys[-1]
+    if min(xb - xa, yb - ya) < 16 or abs((xb - xa) - (yb - ya)) > 8:  # 4 Pixel je pt
+        return None
+
+    def deckung(werte: list[bool]) -> float:
+        return sum(werte) / len(werte)
+
+    seiten = [max(deckung(dunkel[y][xa:xb + 1]) for y in range(ya, ya + 4)), max(deckung(dunkel[y][xa:xb + 1]) for y in range(yb - 3, yb + 1)),
+              max(deckung([dunkel[y][x] for y in range(ya, yb + 1)]) for x in range(xa, xa + 4)),
+              max(deckung([dunkel[y][x] for y in range(ya, yb + 1)]) for x in range(xb - 3, xb + 1))]
+    if min(seiten) < 0.85:
+        return None
+    rand = max(4, (xb - xa) // 4)
+    innen = [dunkel[y][x] for y in range(ya + rand, yb - rand + 1) for x in range(xa + rand, xb - rand + 1)]
+    return Teil(x0, y0 - hh, x1, y0, "", kaestchen=deckung(innen) > 0.12)
+
+
 def _textteile(seite, zeichnungen: list[dict]) -> list[Teil]:
     teile: list[Teil] = []
     flaechen: list | None = None
     for block in seite.get_text("dict")["blocks"]:
         for zeile in block.get("lines", []):
             for sp in zeile["spans"]:
+                if sp["font"].startswith("Type3"):
+                    t3 = _type3_kaestchen(seite, sp)
+                    if t3 is not None:
+                        teile.append(t3)
+                        continue
                 text = "".join(_symbol(c, sp["font"]) for c in sp["text"]).replace("\x00", "")
                 if not text.strip():
                     continue
@@ -164,6 +220,16 @@ def _textteile(seite, zeichnungen: list[dict]) -> list[Teil]:
     return teile
 
 
+def _ring(d: dict) -> bool:
+    """Ein Vieleck, das nur aus einem Rahmen besteht: Alle Ecken liegen am Rand, und in jeder der vier Ecken liegt auch eine
+    innere (nach beiden Seiten versetzte) Ecke. Buchstaben als Pfade („E“, „U“, „H“) erfüllen das nicht."""
+    r = d["rect"]
+    punkte = [q for i in d["items"] for q in (i[1], i[2])]
+    if any(min(q.x - r.x0, r.x1 - q.x, q.y - r.y0, r.y1 - q.y) > 2 for q in punkte):
+        return False
+    return all(any(0.2 < abs(q.x - x) <= 2 and 0.2 < abs(q.y - y) <= 2 for q in punkte) for x in (r.x0, r.x1) for y in (r.y0, r.y1))
+
+
 def _gezeichnete_kaestchen(zeichnungen: list[dict]) -> list[Teil]:
     import pymupdf
 
@@ -186,6 +252,9 @@ def _gezeichnete_kaestchen(zeichnungen: list[dict]) -> list[Teil]:
         # Plau 27.11.2026) sind gefüllte Kurven- oder Vielecke und ergaben sonst lauter „angekreuzte Kästchen“.
         arten = [item[0] for item in d["items"]]
         if d.get("type") not in ("s", "fs"):
+            # Microsoft Print to PDF: der Rahmen als ein gefülltes Vieleck (Ring)
+            if len(arten) >= 8 and set(arten) == {"l"} and d.get("fill") not in (None, (1.0, 1.0, 1.0)) and _quadratisch(r.width, r.height) and _ring(d):
+                aufnehmen(r)
             continue
         rahmen = arten == ["re"] or arten == ["qu"] or (len(arten) in (3, 4) and set(arten) == {"l"})  # RIB: drei Linien + Schließen
         if rahmen and _quadratisch(r.width, r.height):
@@ -223,6 +292,40 @@ def _gezeichnete_kaestchen(zeichnungen: list[dict]) -> list[Teil]:
                 markiert = True
         teile.append(Teil(r.x0, r.y0, r.x1, r.y1, "", kaestchen=markiert))
     return teile
+
+
+def _strich_kaestchen(zeichnungen: list[dict], teile: list[Teil]) -> list[Teil]:
+    """Rahmen aus einzelnen gefüllten Strichen (höchstens 1,2 pt dick): frei stehende Quadrate (Word-Vordrucke RLP) und
+    untereinander stehende kleine Zellen, in denen ein „X“ allein steht (Excel-Vordruck Hamburg; die Zelle ohne „X“ ist
+    nicht gewählt). Zellen einer Tabelle sind keine Kästchen: Ihre Linien laufen seitlich weiter."""
+    striche = [d["rect"] for d in zeichnungen if d.get("type") == "f" and [i[0] for i in d["items"]] == ["re"] and d.get("fill") and sum(d["fill"][:3]) < 1.5]
+    waagrecht = [r for r in striche if r.height <= 1.2 and r.width > 2]
+    senkrecht = [r for r in striche if r.width <= 1.2 and r.height > 2]
+    aus: list[Teil] = []
+    je_hoehe: dict[int, list] = {}  # Oberkante (gerundet) → Striche: sonst wären große Excel-Seiten quadratisch teuer
+    for s in senkrecht:
+        je_hoehe.setdefault(round(s.y0), []).append(s)
+    for li in senkrecht:
+        for re_ in (s for y in (-1, 0, 1) for s in je_hoehe.get(round(li.y0) + y, ())):
+            if not (MIN_KAESTCHEN <= re_.x1 - li.x0 <= 22 and abs(li.y0 - re_.y0) < 1 and abs(li.y1 - re_.y1) < 1):
+                continue
+            quer = sorted((w for w in waagrecht if abs(w.x0 - li.x1) < 1.5 and abs(w.x1 - re_.x0) < 1.5 and li.y0 - 1.5 <= (w.y0 + w.y1) / 2 <= li.y1 + 1.5),
+                          key=lambda w: w.y0)
+            quer = [w for i, w in enumerate(quer) if i == 0 or w.y0 - quer[i - 1].y0 > 1]
+            if len(quer) < 2 or quer[0].y0 > li.y0 + 1.5 or quer[-1].y1 < li.y1 - 1.5:
+                continue
+            if any((abs(w.x1 - li.x0) < 1.5 or abs(w.x0 - re_.x1) < 1.5) and any(abs(w.y0 - q.y0) < 1.5 for q in quer) for w in waagrecht):
+                continue  # Linie läuft seitlich weiter: Tabelle
+            if any(abs(s.x0 - li.x0) < 1 and (abs(s.y1 - li.y0) < 1.5 or abs(s.y0 - li.y1) < 1.5) for s in senkrecht):
+                continue
+            felder = [Teil(li.x0, a.y0, re_.x1, b.y1, "", kaestchen=False) for a, b in zip(quer, quer[1:])]
+            mit_x = any(t.kaestchen is None and t.text.strip() in X_ZEICHEN and f.x0 <= t.x0 and t.x1 <= f.x1 and f.y0 <= (t.y0 + t.y1) / 2 <= f.y1
+                        for f in felder for t in teile)
+            if all(10 <= f.x1 - f.x0 <= 22 and 10 <= f.y1 - f.y0 <= 26 for f in felder) and mit_x:
+                aus += felder
+            elif len(felder) == 1 and _quadratisch(felder[0].x1 - felder[0].x0, felder[0].y1 - felder[0].y0):
+                aus += felder
+    return aus
 
 
 def _innen_tinte(doc, xref: int, zwischenspeicher: dict[int, float]) -> float:
@@ -342,7 +445,28 @@ def _tabellenlinien(zeichnungen: list[dict]) -> tuple[int, int]:
     return senkrecht, waagrecht
 
 
-def _tabellen(seite, zeichnungen: list[dict]) -> list[tuple[object, list[list[str]]]]:
+def _zelle(text: str, rechteck, teile: list[Teil]) -> str:
+    """Zelle mit Kästchen (Befund 30.11.2026, 71 Bekanntmachungen: alle Optionen im Suchtext, die gewählte nicht erkennbar). Nur
+    wenn die Textstücke der Zelle genau ihren Text ergeben; sonst bleibt der Text, wie ``find_tables`` ihn liefert."""
+    if rechteck is None or not teile:
+        return text
+    x0, y0, x1, y1 = rechteck
+    innen = [t for t in teile if x0 <= (t.x0 + t.x1) / 2 <= x1 and y0 <= (t.y0 + t.y1) / 2 <= y1]
+    if not any(t.kaestchen is not None for t in innen) or not any(t.text for t in innen):
+        return text
+
+    def zeichen(s: str) -> Counter[str]:
+        return Counter(c for c in s if c.isalnum())
+
+    ist, soll = zeichen("".join(t.text for t in innen)), zeichen(text)
+    if ist != soll and not (soll - ist == Counter("X") or soll - ist == Counter("x")) or ist - soll:
+        return text
+    zelle = Zelle(text)
+    zelle.zeilen = _zeilen(innen)
+    return zelle
+
+
+def _tabellen(seite, zeichnungen: list[dict], teile: list[Teil] = ()) -> list[tuple[object, list[list[str]]]]:  # type: ignore[assignment]
     import pymupdf
 
     # find_tables kostet ~0,3 s je Seite; ohne Raster aus mindestens drei senkrechten und drei waagrechten Linien
@@ -355,8 +479,10 @@ def _tabellen(seite, zeichnungen: list[dict]) -> list[tuple[object, list[list[st
     except Exception:  # noqa: BLE001 - Tabellenerkennung ist Zusatz; ohne sie bleibt der Text
         return []
     ergebnis = []
+    if not any(t.kaestchen is not None for t in teile):
+        teile = []
     for tab in gefunden:
-        daten = [[(c or "").replace("\n", " ").strip() for c in z] for z in tab.extract()]
+        daten = [[_zelle((c or "").replace("\n", " ").strip(), r, teile) for c, r in zip(z, zeile.cells)] for z, zeile in zip(tab.extract(), tab.rows)]
         daten = [z for z in daten if any(z)]
         spalten = max((len(z) for z in daten), default=0)
         gefuellt = sum(1 for z in daten for c in z if c)
@@ -409,11 +535,14 @@ def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
     zwischenspeicher: dict[int, float] = {}
     seiten = []
     for seite in doc:
+        if seite.rotation:
+            seite.remove_rotation()  # sonst liegen Textstücke, Zeichnungen und Tabellen im ungedrehten Bezugssystem
         zeichnungen = seite.get_drawings()
-        tabellen = _tabellen(seite, zeichnungen)
-        teile = (_textteile(seite, zeichnungen) + _gezeichnete_kaestchen(zeichnungen) + _bild_kaestchen(seite, zwischenspeicher)
+        textteile = _textteile(seite, zeichnungen)
+        teile = (textteile + _gezeichnete_kaestchen(zeichnungen) + _strich_kaestchen(zeichnungen, textteile) + _bild_kaestchen(seite, zwischenspeicher)
                  + _formularfelder(seite))
         teile = _uebereinander(_x_im_rahmen(teile))
+        tabellen = _tabellen(seite, zeichnungen, teile)
         teile = [t for t in teile if not any(r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2)) for r, _ in tabellen)]
         seiten.append((seite.rect.height, _zeilen(teile), tabellen))
 
@@ -493,31 +622,35 @@ def _nicht_gewaehlt(zeile: list[Teil]) -> bool:
     return len(kaestchen) == 1 and zeile[0].kaestchen is False
 
 
-def als_text(bloecke: list[Block]) -> str:
+def _gewaehlte_zeilen(zeilen: list[list[Teil]], *, in_zelle: bool = False) -> list[str]:
+    """Textzeilen ohne nicht gewählte Optionen und ohne deren umbrochene Folgezeilen; gewählte mit ☒."""
     aus: list[str] = []
-    for b in bloecke:
-        if b.art == "tabelle":
-            assert b.tabelle is not None
-            if _schluessel_wert(b.tabelle):
-                aus.extend(f"{k.rstrip(': ')}: {v}" if k and v else (k or v) for k, v in b.tabelle)
-            else:
-                kopf, *rumpf = b.tabelle
-                aus.extend("; ".join(f"{k}: {v}" if k else v for k, v in zip(kopf, z) if v) for z in rumpf)
-            aus.append("")
+    option_aus_x: float | None = None  # Textanfang der letzten nicht gewählten Option (Folgezeilen)
+    letzte: list[Teil] = []
+    for z in zeilen:
+        if _nicht_gewaehlt(z):
+            text_teile = [t for t in z if t.text]
+            option_aus_x = text_teile[0].x0 if text_teile else None
+            letzte = z
             continue
-        if b.art == "ueberschrift":
-            aus += [_zeilentext(b.zeilen[0]), ""]
-            continue
-        option_aus_x: float | None = None  # Textanfang der letzten nicht gewählten Option (Folgezeilen)
-        for z in b.zeilen:
-            if _nicht_gewaehlt(z):
-                text_teile = [t for t in z if t.text]
-                option_aus_x = text_teile[0].x0 if text_teile else None
+        if option_aus_x is not None and all(t.kaestchen is None for t in z):
+            # In einer Zelle beginnt die Folgezeile rechts vom Kästchen, aber nicht immer genau unter dem Text (Leerzeichen am Anfang)
+            eingerueckt = in_zelle and z[0].x0 > letzte[0].x1 - 1 and z[0].y0 - letzte[-1].y0 < 1.8 * (letzte[-1].y1 - letzte[-1].y0)
+            if abs(z[0].x0 - option_aus_x) < 3 or eingerueckt:
+                letzte = [letzte[0], *z]
                 continue
-            if option_aus_x is not None and all(t.kaestchen is None for t in z) and abs(z[0].x0 - option_aus_x) < 3:
-                continue
-            option_aus_x = None
-            teile: list[str] = []
+        option_aus_x = None
+        teile: list[str] = []
+        if in_zelle and z[0].kaestchen is None and z[-1].kaestchen is not None:  # „VOB ☐   VOL ☒“: Kästchen hinter der Beschriftung
+            davor: list[str] = []
+            for t in z:
+                if t.kaestchen is None:
+                    davor.append(t.text)
+                    continue
+                if t.kaestchen:
+                    teile += ["☒", *davor]
+                davor = []
+        else:
             ueberspringen = False
             for t in z:
                 if t.kaestchen is not None:
@@ -527,9 +660,33 @@ def als_text(bloecke: list[Block]) -> str:
                     continue
                 if not ueberspringen:
                     teile.append(t.text)
-            zeile = " ".join(teile).strip()
-            if zeile and zeile != "☒":
-                aus.append(zeile)
+        zeile = " ".join(teile).strip()
+        if zeile and zeile != "☒":
+            aus.append(zeile)
+    return aus
+
+
+def _zelltext(zelle: str) -> str:
+    return " ".join(_gewaehlte_zeilen(zelle.zeilen, in_zelle=True)) if isinstance(zelle, Zelle) else zelle
+
+
+def als_text(bloecke: list[Block]) -> str:
+    aus: list[str] = []
+    for b in bloecke:
+        if b.art == "tabelle":
+            assert b.tabelle is not None
+            tabelle = [[_zelltext(c) for c in z] for z in b.tabelle]
+            if _schluessel_wert(b.tabelle):
+                aus.extend(f"{k.rstrip(': ')}: {v}" if k and v else (k or v) for k, v in tabelle)
+            else:
+                kopf, *rumpf = tabelle
+                aus.extend("; ".join(f"{k}: {v}" if k else v for k, v in zip(kopf, z) if v) for z in rumpf)
+            aus.append("")
+            continue
+        if b.art == "ueberschrift":
+            aus += [_zeilentext(b.zeilen[0]), ""]
+            continue
+        aus += _gewaehlte_zeilen(b.zeilen)
         aus.append("")
     text = "\n".join(aus)
     text = re.sub(r"(\w)-\n([a-zäöüß])", r"\1\2", text)  # Silbentrennung am Zeilenende
@@ -556,17 +713,21 @@ def _zeile_html(zeile: list[Teil]) -> str:
     return inhalt
 
 
+def _zelle_html(zelle: str) -> str:
+    return "<br>".join(_zeile_html(z) for z in zelle.zeilen) if isinstance(zelle, Zelle) else h.escape(zelle)
+
+
 def als_html(bloecke: list[Block]) -> str:
     aus = []
     for b in bloecke:
         if b.art == "tabelle":
             assert b.tabelle is not None
             if _schluessel_wert(b.tabelle):
-                aus.append('<dl class="vt-kv">' + "".join(f"<dt>{h.escape(k)}</dt><dd>{h.escape(v)}</dd>" for k, v in b.tabelle) + "</dl>")
+                aus.append('<dl class="vt-kv">' + "".join(f"<dt>{_zelle_html(k)}</dt><dd>{_zelle_html(v)}</dd>" for k, v in b.tabelle) + "</dl>")
             else:
                 kopf, *rumpf = b.tabelle
-                aus.append('<div class="vt-tabelle"><table><thead><tr>' + "".join(f"<th>{h.escape(c)}</th>" for c in kopf) + "</tr></thead><tbody>"
-                           + "".join("<tr>" + "".join(f"<td>{h.escape(c)}</td>" for c in z) + "</tr>" for z in rumpf) + "</tbody></table></div>")
+                aus.append('<div class="vt-tabelle"><table><thead><tr>' + "".join(f"<th>{_zelle_html(c)}</th>" for c in kopf) + "</tr></thead><tbody>"
+                           + "".join("<tr>" + "".join(f"<td>{_zelle_html(c)}</td>" for c in z) + "</tr>" for z in rumpf) + "</tbody></table></div>")
         elif b.art == "ueberschrift":
             aus.append(f"<h4>{h.escape(_zeilentext(b.zeilen[0]))}</h4>")
         else:
