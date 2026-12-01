@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from ausschreibungen.importer.texterkennung import MARKE
+from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
 from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Bekanntmachung
 
@@ -177,7 +177,9 @@ def _plz_bekannt(plz: str) -> bool:
 def fehlende_felder(modell: Bekanntmachung) -> dict:
     """Modellfelder, die der Volltext füllt; leer, wenn nichts fehlt oder nichts zu finden ist."""
     text = modell.volltext
-    if not text or MARKE in (modell.volltext_html or ""):  # erkannter Text (texterkennung): einzelne Ziffern können falsch sein
+    if MARKE in (modell.volltext_html or ""):  # erkannter Text (texterkennung): einzelne Ziffern können falsch sein
+        text = echter_text(modell.volltext_html)
+    if not text:
         return {}
     neu: dict = {}
     if not modell.referenznummer and modell.auftraggeber_name not in NUMMER_IST_HAUSHALTSSTELLE:

@@ -14,16 +14,23 @@ Widerspruch oder wenig Tinte wird nichts behauptet. Ist nur eine Messung da, zä
 
 Wörter: zwei Durchgänge (400 und 300 dpi). Ein Wort, das nur ein Durchgang mit geringem Vertrauen liest, fällt weg. Erkannter Text
 trägt die Klasse ``vt-erkannt`` in der Anzeige; Postleitzahl, Vergabenummer und andere Felder werden daraus nicht abgeleitet
-(``felder.ergaenzen``), weil einzelne Ziffern falsch sein können.
+(``felder.fehlende_felder``), weil einzelne Ziffern falsch sein können. Bei ``werte`` gilt für die Felder der echte Text
+(``echter_text``).
+
+Ein Blatt dauert auf dem Server (ohne AVX) rund 25 Sekunden; das Ergebnis je Prüfsumme liegt deshalb unter
+``state/texterkennung`` und gilt, bis sich ``STAND`` ändert.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 from functools import cache
+from html import unescape
 
 from ausschreibungen.importer import pdf_struktur as ps
 
@@ -33,8 +40,11 @@ ZEITGRENZE = 240  # Sekunden je Seite und Durchgang
 SEITEN_HOECHSTENS = 12
 WERTE_MINDESTENS = 8  # erkannte Wörter ohne Text an ihrer Stelle
 PRINT_TO_PDF = "Microsoft: Print To PDF"
+STAND = 1  # erhöhen, wenn sich das Ergebnis ändert: der Zwischenspeicher gilt je Stand
+RAND_OBEN, RAND_UNTEN = 0.16, 0.92  # Anteil der Seitenhöhe: Wappen, Logos und Fußzeilen liegen außerhalb
 HINWEIS = '<div class="vt-erkannt">Text per Texterkennung gelesen, einzelne Zeichen können falsch sein.</div>'
-MARKE = 'class="vt-erkannt"'
+MARKE = 'class="vt-erkannt'
+HINWEIS_WERTE = HINWEIS.replace('"vt-erkannt"', '"vt-erkannt vt-werte"')
 # Zeichen einer Schrift ohne Zeichentabelle: Steuerzeichen (Zeichennummern) oder Latin-1 jenseits der deutschen Buchstaben. Gemessen an
 # 5.761 kommunalen PDFs und 2.500 der Plattformen: außer den 99 erprobten nur drei Dateien über der Schwelle, alle drei unlesbar
 STEUERZEICHEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]")
@@ -78,11 +88,53 @@ def lesen(rohdaten: bytes) -> ps.PdfInhalt | None:
     """Inhalt mit erkanntem Text; None, wenn das PDF keine Erkennung braucht oder sie nichts Neues bringt."""
     if not verfuegbar() or (a := art(rohdaten)) is None:
         return None
+    speicher = _speicher(rohdaten)
+    if (alt := _gespeichert(speicher)) is not None:
+        return ps.PdfInhalt(**alt) if alt else None
     sammler = _Erkenner(alles=a == "alles")
     bloecke, entfernt, seiten = ps.bloecke_aus_pdf(rohdaten, sammler)
-    if sammler.neu < WERTE_MINDESTENS:
+    inhalt = None
+    if sammler.neu >= WERTE_MINDESTENS:
+        hinweis = HINWEIS if a == "alles" else HINWEIS_WERTE
+        inhalt = ps.PdfInhalt(text=ps.als_text(bloecke), html=hinweis + ps.als_html(bloecke), seiten=seiten, entfernt=entfernt)
+    _speichern(speicher, {} if inhalt is None else {"text": inhalt.text, "html": inhalt.html, "seiten": inhalt.seiten, "entfernt": inhalt.entfernt})
+    return inhalt
+
+
+def echter_text(html: str) -> str | None:
+    """Text einer Anzeigefassung ohne die erkannten Wörter (``werte``); None, wenn alles erkannt ist."""
+    if "vt-werte" not in html[:200]:
         return None
-    return ps.PdfInhalt(text=ps.als_text(bloecke), html=HINWEIS + ps.als_html(bloecke), seiten=seiten, entfernt=entfernt)
+    ohne = re.sub(r'<span class="vt-wert">.*?</span>', " ", html[html.find("</div>") + 6:], flags=re.S)
+    return unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<br>|</p>|</h4>|</tr>|</dd>", "\n", ohne)))
+
+
+def _speicher(rohdaten: bytes):
+    from ausschreibungen.crawler.ablage import datenverzeichnis
+
+    try:
+        return datenverzeichnis(None) / "state" / "texterkennung" / str(STAND) / f"{hashlib.sha256(rohdaten).hexdigest()}.json"
+    except Exception:  # noqa: BLE001 - ohne Datenverzeichnis (Tests) wird jedes Mal erkannt
+        return None
+
+
+def _gespeichert(pfad) -> dict | None:
+    try:
+        return json.loads(pfad.read_text(encoding="utf-8")) if pfad is not None and pfad.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _speichern(pfad, inhalt: dict) -> None:
+    if pfad is None or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        pfad.parent.mkdir(parents=True, exist_ok=True)
+        vorlaeufig = pfad.with_name(f"{pfad.name}.{os.getpid()}.neu")
+        vorlaeufig.write_text(json.dumps(inhalt, ensure_ascii=False), encoding="utf-8")
+        vorlaeufig.replace(pfad)
+    except OSError:
+        pass
 
 
 class _Erkenner:
@@ -109,7 +161,11 @@ class _Erkenner:
             if not gegen and w[5] < 75:
                 continue  # nur ein Durchgang, schwach: meist Wappen oder Linien
             gut.append(w)
-        self.neu += sum(1 for w in gut if re.search(r"\w\w", w[4]))
+        if self.alles:
+            self.neu += sum(1 for w in gut if re.search(r"\w\w", w[4]))
+        else:  # nur Wörter zwischen Kopf und Fuß zählen: ein Briefkopf allein ist kein gezeichneter Wert
+            hoehe = seite.rect.height
+            self.neu += sum(1 for w in gut if re.search(r"\w\w", w[4]) and hoehe * RAND_OBEN < w[1] < hoehe * RAND_UNTEN)
         teile = [t for t in textteile if t.kaestchen is None] if not self.alles else []
         return teile + _spannen(gut, wert=not self.alles) + [ps.Teil(o[0], o[1], o[2], o[3], "", kaestchen=o[4]) for o in orte if o[4] is not None]
 
