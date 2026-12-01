@@ -1103,6 +1103,103 @@ STELLEN: tuple[Stelle, ...] = (
         "/rathaus/ausschreibungen-und-auftragsbekanntmachung/vergabebekanntmachungen-nach-durchfuehrung/", r"<p[^>]*>\s*<strong>\s*Vergabe:",
         bereich=(r'id="nolis_content_site"', r'<div class="tabelle_katalog"|<div id="content_navigation"'), titel_vorspann=r"Vergabe:\s*",
         pflicht=r"^Auftragnehmer", art=_V, hinweisseite=True),)),
+    # --- Welle 40 (01.12.2026): Städte mit Vergaben als Text (Bauweg der Recherche, an den Seiten nachgeprüft) ---
+    # Heilbronn: je Auftrag ein Inhaltselement, erste Zeile die Dienststelle; derselbe Gegenstand an mehreren Orten
+    Stelle("heilbronn.de", "Stadt Heilbronn", "BW", (Liste(
+        "/rathaus/ausschreibungen-auftragsvergaben/auftragsvergaben.html", r'<div id="c\d+" class="frame frame-default frame-type-text',
+        bereich=(r'id="main-content"', r"</main>|<footer"), titel=(r"Auftragsgegenstand",), titel_zusatz=r"Ort der Ausführung",
+        zusatz_ohne_wiederholung=True, pflicht=r"^Name des beauftragten", art=_V, auftraggeber=()),)),
+    # Mainz: Akkordeon, Titel mit interner Vergabenummer; „Mainz, 02.06.2026 / SR“ ist Ort und Datum der Unterschrift
+    Stelle("mainz.de", "Landeshauptstadt Mainz", "RP", (Liste(
+        "/service-nutzen/dezernate-und-aemter/aemter/vergebene-auftraege", r'<section\b[^>]*class="[^"]*SP-SubSection[^"]*SP-Collapsible',
+        bereich=(r"<main\b", r"</main>|<footer"), pflicht=r"^Name des AN", ende=r"</section>", art=_V, auftraggeber=()),)),
+    # Landkreis Schaumburg: Akkordeon „Abgeschlossene Vergabeverfahren“, auch für Samtgemeinden des Kreises
+    Stelle("schaumburg.de", "Landkreis Schaumburg", "NI", (Liste(
+        "/Aktuelles/Ausschreibungen/", r'<h2 class="accordion-title"',
+        bereich=(r'id="Ausschreibungen_Abgeschlossene_Vergabeverfahren"', r'id="Geplante_Vergabeverfahren"'),
+        titel_vorspann=r"Abgeschlossene[ns]?(?:de)?\s+Vergabeverfahren\s*[-–]?\s*", pflicht=r"^Name und Anschrift des Auftragnehmers", art=_V,
+        auftraggeber=(r"Name und Anschrift des Auftraggebers",)),)),
+    Stelle("ettlingen.de", "Stadt Ettlingen", "BW", (Liste(
+        "/informieren/aktuelles/vergabebekanntmachungen/vergebene+auftraege", r'<h3 class="toggle_title">',
+        titel_vorspann=r"\d{4}-\d{3}\s+", titel_zusatz=r"Auftragsgegenstand", zusatz_ohne_wiederholung=True,
+        pflicht=r"^Name des beauftragten", art=_V, auftraggeber=()),)),
+    # Kreis Stormarn: „Vergabe Nr. 249 vom 29. April 2026“, darunter eine Liste (Auftraggeber, Verfahren, Ort, Leistung, Firma);
+    # das Datum ist das der Vergabe. Die Seite liefert nur mit ihrer Abfrage Inhalt
+    Stelle("kreis-stormarn.de", "Kreis Stormarn", "SH", (Liste(
+        "/service/lvw/leistungen/index.html?lid=320", r"<p><strong>Vergabe Nr",
+        titel_html=r"<ol>\s*<li>.*?</li>\s*<li>.*?</li>\s*<li>(.*?</li>\s*<li>.*?)</li>", pflicht=r"^Vergabe Nr", art=_V, auftraggeber=()),)),
+    # Landkreis Hersfeld-Rotenburg: je eine Tabelle VOB/A und UVgO, Spalte „veröffentlich(t) am“
+    Stelle("hef-rof.de", "Landkreis Hersfeld-Rotenburg", "HE", (Liste(
+        "/wirtschaft-zukunftsregion/wirtschaft-zukunftsregion/ausschreibungen-zentrale-vergabestelle/", r"beauftragt?en Unternehmens", tabelle=True,
+        bereich=(r'id="accordion-2-0"', r"<footer"), titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"),
+        titel_zusatz=r"Ort der Ausführung|Beschaffungsstelle", datum_muster=r"^veröffentlich\w*\s+am:?\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),)),
+    Stelle("sindelfingen.de", "Stadt Sindelfingen", "BW", (Liste(
+        "/bauen-wirtschaft/ausschreibungen", r"<hw-slideblock-element\b", bereich=(r"Vergebene Aufträge", r"</main>|<footer"),
+        titel=(r"Auftragsgegenstand",), pflicht=r"^Name des beauftragten", art=_V, auftraggeber=()),)),
+    # Heidelberg: je Auftrag eine zweispaltige Tabelle mit Nummer vor dem Wert
+    Stelle("heidelberg.de", "Stadt Heidelberg", "BW", (Liste(
+        "/HD/Rathaus/Erteilte+Auftraege.html", r'<table class="show-grid"', titel=(r"Auftragsgegenstand",), titel_vorspann=r"\d+\.\s+",
+        pflicht=r"^Name des beauftragten Unternehmens", ende=r"</table>", art=_V, auftraggeber=()),)),
+    # Köthen: ein Absatz je Auftrag, die Vergabenummer steht vor dem Gegenstand
+    Stelle("koethen-anhalt.de", "Stadt Köthen (Anhalt)", "ST", (Liste(
+        "/de/ausschreibungen.html", r"<p>\s*<strong>\s*Vergabenummer / Art und Umfang", bereich=(r"<h3>\s*Vergebene Auftr", r"</main>|<footer"),
+        titel=(r"Vergabenummer / Art und Umfang der Leistung",), titel_vorspann=r"\d+/\d+/\d+\s+", pflicht=r"^Beauftragte", ende=r"</p>", art=_V,
+        auftraggeber=()),)),
+    # Kreis Rendsburg-Eckernförde: je Auftrag der Vordruck 341 als Tabelle
+    Stelle("kreis-rendsburg-eckernfoerde.de", "Kreis Rendsburg-Eckernförde", "SH", (Liste(
+        "/wirtschaft-tourismus/wirtschaft/auftragsvergaben", r'<table cellspacing="0" class="Table"', titel=(r"Auftragsgegenstand",),
+        pflicht=r"Beauftragtes Unternehmen", ende=r"</table>", art=_V, auftraggeber=()),)),
+    # Backnang: nur die Rubrik „Vergaben aus beschränkten Ausschreibungen und freihändigen Vergaben“
+    Stelle("backnang.de", "Stadt Backnang", "BW", (Liste(
+        "/service/ausschreibungen-und-vergaben", r'<h2 class="toggle_title">', bereich=(r">Vergaben aus beschränkten Ausschreibungen", r"</main>|<footer"),
+        pflicht=r"^beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    Stelle("bodenseekreis.de", "Bodenseekreis", "BW", (Liste(
+        "/politik-verwaltung/amtliche-bekanntmachungen/ausschreibungen/vergebene-ausschreibungen/",
+        r'<p>(?:(?!</p>).)*</p>\s*<figure class="table"><table class="plain-table"', titel_zusatz=r"Art und Umfang der Leistung",
+        zusatz_ohne_wiederholung=True, pflicht=r"beauftragten", ende=r"</table>", art=_V, auftraggeber=()),)),
+    Stelle("vgrd.de", "Verbandsgemeinde Römerberg-Dudenhofen", "RP", (Liste(
+        "/rathaus/ausschreibungen-auftraege/vergebene-auftraege/", r'<li class="accordion-item"', bereich=(r'id="accordion-1"', r"</ul>|<footer"),
+        titel_html=r'class="id-title">(.*?)</span>', pflicht=r"beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    # Weil am Rhein: je Auftrag eine Tabelle mit Kopfzeile; „Vertragsabschluss“ ist kein Veröffentlichungsdatum
+    Stelle("weil-am-rhein.de", "Stadt Weil am Rhein", "BW", (Liste(
+        "/start/rathaus/ausschreibungen/auftragsvergabe", r"ELViS-ID", tabelle=True, titel=(r"Auftragsgegenstand / Projektname",), art=_V, auftraggeber=()),)),
+    Stelle("lk-row.de", "Landkreis Rotenburg (Wümme)", "NI", (Liste(
+        "/verwaltung-politik/kreisverwaltung/vergabewesen/", r"<p><strong>Auftraggeber:", titel=(r"Auftragsgegenstand",),
+        titel_zusatz=r"Ort der Ausführung", zusatz_ohne_wiederholung=True, pflicht=r"^Beauftragtes Unternehmen", ende=r"<hr", art=_V, auftraggeber=()),)),
+    Stelle("moers.de", "Stadt Moers", "NW", (Liste(
+        "/rathaus-politik/aktuelles/oeffentliche-ausschreibungen/informationen-ueber-auftraege-im-wege",
+        r"<table><tbody><tr><th>(?:<strong>)?\s*Verfahrensart", titel_html=r"Art und Umfang der Leistung:.*?</th>\s*<td[^>]*>(.*?)</td>",
+        titel_zusatz=r"Ort der Ausführung", zusatz_ohne_wiederholung=True, pflicht=r"beauftragten", ende=r"</table>", art=_V, auftraggeber=()),)),
+    # Alfter: ein Absatz je Auftrag („Oedekoven: Auftrag für … am 18.06.2026 vergeben an Fa. …“); das Datum ist das der Vergabe
+    Stelle("alfter.de", "Gemeinde Alfter", "NW", (Liste(
+        "/schnellzugriff/ausschreibungen", r"<p><strong>[^<]{2,40}</strong>:?\s*(?:&nbsp;)?\s*Auftrag", bereich=(r'id="tab-content-209"', r"</main>|<footer"),
+        titel_nachspann=r"\s+(?:nach|mit|im Wege)\s+(?:\w+\s+){0,3}(?:Ausschreibung|Direktauftrag|Vergabe|Verhandlungsvergabe)\b.*$",
+        pflicht=r"vergeben an", ende=r"</p>", art=_V, auftraggeber=()),)),
+    Stelle("ahlen.de", "Stadt Ahlen", "NW", (Liste(
+        "/rathaus-und-politik/veroeffentlichungen/ausschreibungen", r'<h2 class="accordion-header"', bereich=(r"Vergebene Aufträge", r"</main>|<footer"),
+        pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # Konstanz, VOB-Tabelle ohne Kopfzeile; die VOL-Tabelle (2 Zeilen) hat eine Spalte weniger und fehlt
+    Stelle("konstanz.de", "Stadt Konstanz", "BW", (Liste(
+        "/service/ausschreibungen/vob+und+uvgo", r"", tabelle=True, bereich=(r">Veröffentlichung vergebener VOB-Auftr", r"vergebener VOL-Auftr|</main>|<footer"),
+        spalten=("Vergabeart", "Vergabestelle", "Maßnahme", "Leistung", "Auftragnehmer", "Tag"), titel=(r"Maßnahme",), titel_zusatz=r"Leistung", art=_V,
+        auftraggeber=()),)),
+    # Rheinfelden (Baden): Tabelle der Auftragsvergaben, auch aus öffentlichen Ausschreibungen und aus dem Vorjahr
+    Stelle("rheinfelden.de", "Stadt Rheinfelden (Baden)", "BW", (Liste(
+        "/Aktuelles-Notfall/Ausschreibungen/Auftragsvergaben", r"Auftragnehmer", tabelle=True, titel=(r"Auftragsgegenstand",),
+        titel_nachspann=r",?\s*(?:in\s+)?79618 Rheinfelden.*$", art=_V, auftraggeber=()),)),
+    Stelle("stralsund.de", "Hansestadt Stralsund", "MV", (Liste(
+        "/buerger/rathaus/ausschreibungen/vergaben/", r'<div class="acc_headline">', bereich=(r"<body", r"<footer"), pflicht=r"beauftragten Unternehmens",
+        ende=r"</section>", art=_V, auftraggeber=()),)),
+    # --- Welle 42 (01.12.2026) ---
+    # Landkreis Wesermarsch „Ex-Post Transparenz“: je Auftrag ein Kasten ab „Vergabeart“
+    Stelle("wesermarsch.de", "Landkreis Wesermarsch", "NI", (Liste(
+        "/aktuelles/ausschreibungen-und-vergaben/", r"(?:<p>)?(?:<strong>)?\s*Vergabeart", bereich=(r'id="ausschreibungen"', r"</main>|<footer"),
+        titel=(r"Auftragsgegenstand",), titel_zusatz=r"Ort der Auftragsausführung", zusatz_ohne_wiederholung=True, pflicht=r"Auftragnehmers",
+        ende=r"Veröffentlichungen im Rahmen|Ex Post Veröffentlichungen", art=_V, auftraggeber=()),), www=False),
+    # Landkreis Traunstein, Tiefbau: Akkordeon mit laufenden und vergebenen Maßnahmen; nur die mit beauftragter Firma
+    Stelle("traunstein.com", "Landkreis Traunstein", "BY", (Liste(
+        "/aktuelles/ausschreibungen/ausschreibungen-tiefbau", r'<div class="accordion">', bereich=(r"<main\b", r"</main>|<footer"),
+        titel_html=r'class="accordion__header__title">(.*?)</span>', pflicht=r"an\s+(?:die\s+)?(?:Firma|Fa\.)", ende=r"</section>", art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -1131,6 +1228,20 @@ ZUSATZ: dict[str, tuple[Stelle, ...]] = {
             bereich=(r'id="vergabemitteilungen[^"]*"', r"</main>|<footer|<aside"), titel=(r"Art und Umfang der Leistung",), titel_nachspann=r"\s*:$",
             pflicht=r"^Beauftragtes Unternehmen", ende=r'<h\d\b|<div class="xhtmlcomponent component-sectionDivider', art=_V, auftraggeber=())
             for p in ("zuschlag-bauleistungen/archiv-zuschlag-bauleistungen", "zuschlag-vergaben/archiv-zuschlag-vergaben"))),
+    ),
+    "kommunal-ikiss": (
+        # Welle 40 (Befund der Recherche, 01.12.2026): Ahrensburg „Vergebene Aufträge nach VOB“ und „… UVgO“ als Textblöcke (102), ohne Datum
+        Stelle("ahrensburg.de", "Stadt Ahrensburg", "SH", (Liste(
+            "/Bürger-Stadt/Aktuelles/Öffentliche-Ausschreibungen/", r'<ol class="\s*ikiss-ordered-list">\s*<li><strong>Auftraggeber',
+            bereich=(r'class="toggler-title">\s*Vergebene Auftr', r"<footer|</main>"), titel=(r"(?:\d\.\s*)?Auftragsgegenstand",),
+            pflicht=r"beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    ),
+    "kommunal-ies": (
+        # Welle 40: Braunschweig „Auftragsvergaben“ (bisher als Dateiliste gelesen, dort ohne Treffer); „Auftrag vom“ ist kein Datum der
+        # Veröffentlichung
+        Stelle("braunschweig.de", "Stadt Braunschweig", "NI", (Liste(
+            "/politik_verwaltung/bekanntmachungen/ausschreibungen/auftragsvergaben.php", r'<h2 class="bs-headline--paragraph">',
+            bereich=(r"bs-expost-list", r"</main>|<footer"), pflicht=r"^Auftragnehmer", ende=r"</dl>", art=_V, auftraggeber=()),)),
     ),
     "kommunal-typo3": (
         # Iserlohn „Vergebene Aufträge“: je eine Tabelle VOB/A und UVgO; der Stadtbetrieb (Anstalt) vergibt selbst

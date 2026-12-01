@@ -69,6 +69,9 @@ STELLEN: tuple[Stelle, ...] = (
     )),
     Stelle("lrakn.de", "Landkreis Konstanz", (("/ausschreibungen", None),)),
     Stelle("rems-murr-kreis.de", "Rems-Murr-Kreis", (("/aktuelles/ausschreibungen", None),)),
+    # Welle 42 (01.12.2026): reine Rubrik „Zuschlagserteilungen gem. § 20 Abs. 3 VOB/A“
+    Stelle("leinfelden-echterdingen.de", "Stadt Leinfelden-Echterdingen", (
+        ("/Startseite/Rathaus/Zuschlagserteilungen+gem_+_20+Abs_+3+VOB_A.html", "vergabebekanntmachung"),)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -301,6 +304,8 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, veroeffentl
     art = next((a for pfad, a in stelle.listen if pfad == rubrik_pfad and a), None)
     if kc.ex_post_beleg(titel, text):  # 24.11.2026: das Dokument selbst vor der Rubrik
         art = "vergabebekanntmachung"
+    if art is None and len(stelle.listen) == 1:  # Welle 42 (Leinfelden-Echterdingen): eine einzige, reine Rubrik
+        art = stelle.listen[0][1]
     if art is None:
         # Abschnitt „Name des beauftragten Unternehmens“ steht weit unten: Überschriften zählen wie der Kopf
         kopf = " ".join(u for u, _ in teile)

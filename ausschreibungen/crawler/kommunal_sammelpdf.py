@@ -73,7 +73,7 @@ MONAT_JAHR = re.compile(r"\b(" + "|".join(MONATE) + r")\s+(20\d\d)\b", re.I)
 STAND = re.compile(r"Stand[:\s]*(\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})|\d{1,2}\.\s*(?:" + "|".join(MONATE) + r")\s+20\d\d)", re.I)
 JAHR_NUMMER = re.compile(r"(?:^|[-/ ])(20\d\d)(?:$|[-/ ])|^(?:\d{1,3})[-/](20\d\d)$")
 VERFAHRENSWORT = re.compile(r"freih|beschr|öffentl|offen|verhandl|direkt|nicht\s*offen", re.I)
-VEROEFFENTLICHT_KOPF = re.compile(r"online\s+seit|eingestellt\s+ab|ver[öo]ffentlicht", re.I)
+VEROEFFENTLICHT_KOPF = re.compile(r"online\s+seit|eingestellt\s+ab|ver[öo]ffentlicht|Datum\s+der\s+Veröffentlichung", re.I)
 AG_ENDE = re.compile(r",|\s+-\s+|\s\d{5}\b|\s+\S*(?:straße|strasse|str\.|gasse|platz|weg|ring|markt|allee)\s*\d", re.I)
 
 
@@ -87,6 +87,10 @@ class Stelle:
     spalten: tuple[tuple[str, int], ...] = ()  # feste Spaltenzuordnung (Feld, Index), wenn die Zellen verschoben sind
     stand_fuer_alle: str | None = None  # Regex auf den Linktext: Zeilen dieser Datei ohne Datum gehören zum Stand
     ausschluss: str | None = None  # Regex auf die Gegenstands-/Maßnahmenzelle: keine Auftragszeile
+    koepfe: tuple[tuple[str, str], ...] = ()  # Welle 42: eigene Kopfwörter vor den allgemeinen (Cuxhaven: Ort = Maßnahme)
+    silbentrennung: bool = False  # Welle 42 (Cuxhaven): getrennte Wörter in den Zellen („Auftragsgegen-/stand“) verbinden
+    # Welle 42 (Forchheim): keine Tabelle, sondern Absätze; Regex auf den Text mit den Gruppen gegenstand, nummer, unternehmen
+    textmuster: str | None = None
     weitere: tuple[str, ...] = ()  # Welle 39 (29.11.2026, VG Speicher): weitere Vergabeseiten derselben Stelle mit eigenem Sammel-PDF
 
     @property
@@ -117,6 +121,13 @@ STELLEN: tuple[Stelle, ...] = (
     # „Freiwillige Ganztagsschule …“), Unternehmen 6; Anschriftzeilen des Auftraggebers laufen über den Seitenwechsel
     Stelle("mettlach.de", "Gemeinde Mettlach", "SL", "/leben-in-mettlach/bauen-und-wohnen/ausschreibungen/", r"Auftragsvergaben-20\d\d",
            spalten=(("auftraggeber", 0), ("verfahren", 1), ("gegenstand", 2), ("massnahme", 5), ("ort", 5), ("unternehmen", 6))),
+    # Welle 42 (01.12.2026): je eine Liste VOB/A und UVgO, „Ort der Auftragsausführung“ nennt die Maßnahme, „Datum der Veröffentlichung“
+    Stelle("cuxhaven.de", "Stadt Cuxhaven", "NI", "/wirtschaft-unternehmen/vergabe-oeffentlicher-auftraege.html",
+           r"ffentlichung(?:%20| )(?:VOB_A|UVgO)_Stand", koepfe=((r"Ort der Auftragsausführung", "massnahme"),), silbentrennung=True),
+    # Forchheim: „Information über vergebene Direktaufträge“, eine Datei je Monat
+    Stelle("forchheim.de", "Stadt Forchheim", "BY", "/rathaus-service/aktuelles/ausschreibungen-vergaben", r"/20\d\d-\d\d_Info[^|]*\.pdf",
+           textmuster=r"(?P<gegenstand>[^\n]+(?:\n(?!\s*\n)[^\n]+)*?)\s*\nVergabe/Nr\.:?\s*(?P<nummer>[^\n]+?)\s*\nName u(?:\.|nd) Anschrift des "
+                      r"Auftragnehmers:\s*(?P<unternehmen>[^\n]+(?:\n(?!\s*\n)[^\n]+)*)"),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -149,8 +160,10 @@ class Zeile:
         return hashlib.sha1(roh.encode()).hexdigest()[:12]
 
 
-def _zelle(text: str | None) -> str:
+def _zelle(text: str | None, silbentrennung: bool = False) -> str:
     """Zelltext: Zeilenumbrüche weg, Trennstrich am Zeilenende verbunden („Leistungs- erbringung“ bleibt mit Leerzeichen)."""
+    if silbentrennung:
+        text = re.sub(r"(?<=[a-zäöüß])-\n(?=[a-zäöüß])(?!und\b|oder\b|bzw)", "", text or "")
     return h.norm((text or "").replace("\n", " ")) or ""
 
 
@@ -188,17 +201,17 @@ def _ist_kopf(zeile: list[str]) -> bool:
     return any(KOPFWORT.search(c) for c in gefuellt) or all(len(c) < 40 for c in gefuellt) and len(gefuellt) < len(zeile)
 
 
-def _zuordnung(kopf: list[str]) -> dict[str, int]:
+def _zuordnung(kopf: list[str], koepfe: tuple[tuple[str, str], ...] = ()) -> dict[str, int]:
     felder: dict[str, int] = {}
     for i, text in enumerate(kopf):
-        for muster, feld in KOEPFE:
+        for muster, feld in (*koepfe, *KOEPFE):
             if text and re.search(muster, text, re.I) and feld not in felder:
                 felder[feld] = i
                 break
     return felder
 
 
-def _rohtabellen(seite) -> list[list[list[str]]]:
+def _rohtabellen(seite, silbentrennung: bool = False) -> list[list[list[str]]]:
     """Tabellen der Seite mit allen Spalten (``find_tables``, nur bei Tabellenraster wie ``pdf_struktur._tabellen``). Leere
     Hilfsspalten bleiben stehen, damit die Spaltennummern auf allen Seiten gleich sind (Mettlach: Folgeseiten ohne Kopf)."""
     from ausschreibungen.importer import pdf_struktur as ps
@@ -212,7 +225,7 @@ def _rohtabellen(seite) -> list[list[list[str]]]:
         return []
     tabellen = []
     for tab in gefunden:
-        daten = [[_zelle(c) for c in z] for z in tab.extract()]
+        daten = [[_zelle(c, silbentrennung) for c in z] for z in tab.extract()]
         daten = [z for z in daten if any(z)]
         if len(daten) >= 1 and max(len(z) for z in daten) >= 3:
             tabellen.append(daten)
@@ -224,18 +237,20 @@ def tabellen_zeilen(pdf: bytes, stelle: Stelle) -> list[Zeile]:
     import pymupdf
 
     doc = pymupdf.open(stream=pdf, filetype="pdf")
+    if stelle.textmuster:
+        return _text_zeilen("\n".join(s.get_text() for s in doc), stelle)
     zeilen: list[Zeile] = []
     kopf: list[str] | None = None
     felder: dict[str, int] = {}
     for seite in doc:
-        for daten in _rohtabellen(seite):
+        for daten in _rohtabellen(seite, stelle.silbentrennung):
             kopfzeilen = []
             while daten and _ist_kopf(daten[0]):
                 kopfzeilen.append(daten.pop(0))
             if kopfzeilen:
                 breite = max(len(z) for z in kopfzeilen)
                 kopf = [" ".join(z[i] for z in kopfzeilen if i < len(z) and z[i]) for i in range(breite)]
-                felder = dict(stelle.spalten) or _zuordnung(kopf)
+                felder = dict(stelle.spalten) or _zuordnung(kopf, stelle.koepfe)
             if kopf is None or not felder:
                 continue
             for z in daten:
@@ -261,6 +276,15 @@ def tabellen_zeilen(pdf: bytes, stelle: Stelle) -> list[Zeile]:
                     zeile.werte["verfahren"] = DATUM_AM_ENDE.sub("", v).strip(" /")
                 zeilen.append(zeile)
     return zeilen
+
+
+def _text_zeilen(text: str, stelle: Stelle) -> list[Zeile]:
+    """Forchheim: Absätze statt einer Tabelle; das Datum der Unterschrift („Forchheim, den 03.11.2026“) gibt nur das Jahr."""
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    jahr = re.search(r"\bden\s+\d{1,2}\.\d{1,2}\.(20\d\d)", text)
+    koepfe = {"gegenstand": "Auftragsgegenstand", "nummer": "Vergabenummer", "unternehmen": "Auftragnehmer"}
+    return [Zeile({f: h.norm(m.group(f)) or "" for f in koepfe}, dict(koepfe), jahr=int(jahr.group(1)) if jahr else None)
+            for m in re.finditer(stelle.textmuster, text)]
 
 
 def stand_der_datei(pdf: bytes, url: str, linktext: str) -> date | None:

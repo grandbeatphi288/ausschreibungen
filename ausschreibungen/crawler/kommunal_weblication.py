@@ -137,7 +137,7 @@ NACH_HOST = {s.host: s for s in STELLEN}
 LISTE_FREMD = re.compile(r"elementList-(?:gallery|bannerSlider)", re.I)
 # gemischte Listen (Mainz-Bingen): Titel nennt eine Vergabe
 VERGABE_EINTRAG = re.compile(
-    r"vergebene[nr]?\s+auftr|auftragsbekanntmachung|ausschreibung|\bvergabe\b|\bUVgO\b|\bVOB\b|\bVgV\b|§\s*(?:20|28|30)\b", re.I)
+    r"vergebene[nr]?\s+auftr|auftragsbekanntmachung|ausschreibung|\b(?:auftrags)?vergabe\b|\bUVgO\b|\bVOB\b|\bVgV\b|§\s*(?:20|28|30)\b", re.I)
 LABEL = re.compile(r"^([^:]{3,60}?)\s*:\s*(.*)$")
 UNTERLAGEN = re.compile(r"subreport|vergabe24\.de|dtvp\.de|vergabe\.niedersachsen|vergabe\.|evergabe|vergabemarktplatz", re.I)
 # Emsland: „… (Angebotsfrist: 25.11.2026)“, „… (Angebotsfrist: 25.11.2026, 10:00 Uhr)“

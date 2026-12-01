@@ -104,8 +104,9 @@ OHNE_DATUM = frozenset({
 # 01.12.2026 (Freigabe des Nutzers „Nur Titel-Datum leeren“): Datum ohne Erklärung in Titel, Linktext oder Überschrift („15.08.2018
 # Ersatzneubau …“). Ein Datum, das die Detailseite selbst nennt („Veröffentlicht am“, „Meldung vom“), gilt weiter
 OHNE_TITELDATUM = frozenset({
+    "kreis-kleve.de", "nk-se.de",
     "amt-miltzow.de", "artland.de", "kehl.de", "amt-goldberg-mildenitz.de", "stadt-walsrode.de", "triberg.de", "loitz.de",
-    "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
+    "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "amnf.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
     "eichstetten.de", "bad-kreuznach.de", "kupferzell.de", "stadtfehmarn.de",
 })
 
@@ -217,6 +218,16 @@ class Liste:
     # 29.11.2026 (Itzehoe-Land, Amt Schenefeld, Geest und Marsch, Ohrdruf): Die Liste hat Folgeseiten; der Adapter folgt dem Link
     # mit dem Titel „Nächste Seite“ bis zur letzten (TYPO3 ``/seite-2``, NOLIS ``?p0=2&…``)
     folgeseiten: bool = False
+    # Welle 42 (01.12.2026, Lübeck „class="next sichtbar"“, Unstrut-Hainich-Kreis „nächste“): der Link zur nächsten Seite hat keinen
+    # Titel; Regex auf das HTML der Liste, Gruppe 1 ist die Adresse
+    folgeseite_muster: str | None = None
+    # Welle 42 (Lübeck, Neunkirchen-Seelscheid): die Überschrift der Detailseite sagt nur „Bekanntmachung vergebener Aufträge“, der
+    # Gegenstand steht im Text (Regex auf die Zeilen der Detailseite, Gruppe 1; Zeilenumbrüche werden zu Leerzeichen)
+    titel_text: str | None = None
+    # Welle 42 (Amt Südtondern): die Rubriken sind Absätze („<p><u><strong>Bekanntmachung über vergebene Aufträge“); Regex mit zwei
+    # Gruppen (Element, Text) statt der Überschriften (``kontext="ueberschrift_art"``)
+    rubrik_muster: str | None = None
+    inhalt: str | None = None  # Welle 42 (Rostock): Inhaltsbereich der Detailseite abweichend von der Familie (XPath)
     # Welle 39 (29.11.2026, Amt Demmin-Land, Verwaltungsportal-Rechtsgrundlagen): die Detailseite verweist auf die Bekanntmachung auf dem
     # Dateiserver (fremder Host, Begleitdatei) und nennt ihr Datum der Veröffentlichung („Bereitgestellt am“; Regex auf den Text
     # der Detailseite, Gruppe 1 ist das Datum)
@@ -238,6 +249,14 @@ def naechste_seite(roh: bytes, seiten_url: str) -> str | None:
             url = urljoin(seiten_url, html_modul.unescape(a.group(1)))
             return url if host_kurz(url) == host_kurz(seiten_url) else None
     return None
+
+
+def folgeseite(roh: bytes, seiten_url: str, liste: Liste) -> str | None:
+    if liste.folgeseite_muster:
+        m = re.search(liste.folgeseite_muster, _dekodiert(roh), re.S)
+        url = urljoin(seiten_url, html_modul.unescape(m.group(1))) if m else None
+        return url if url and host_kurz(url) == host_kurz(seiten_url) else None
+    return naechste_seite(roh, seiten_url) if liste.folgeseiten else None
 
 
 # Blätter-Links sind keine Einträge (29.11.2026: „2“, „3“, „5“ standen als Vergaben des Amts Schenefeld in der Datenbank)
@@ -426,11 +445,12 @@ def _umgebendes_li(roh: bytes, start: int, ende: int, skripte: list[tuple[int, i
 
 
 def _ueberschrift_davor(roh: bytes, start: int, skripte: list[tuple[int, int]], akkordeon: bool = False,
-                        bis: int | None = None) -> bytes | None:
+                        bis: int | None = None, rubrik: str | None = None) -> bytes | None:
     """Die letzte Überschrift (``<h1>`` … ``<h6>``, mit ``akkordeon`` auch der Knopf eines Akkordeons) vor dem Link,
     außerhalb von Skripten; mit ``bis`` nur Überschriften bis zu dieser Ebene (``Liste.ueberschrift_bis``)."""
     letzte = None
-    for m in (AKKORDEON_KOPF if akkordeon else UEBERSCHRIFT).finditer(roh, 0, start):
+    muster = re.compile(rubrik.encode(), re.I | re.S) if rubrik else AKKORDEON_KOPF if akkordeon else UEBERSCHRIFT
+    for m in muster.finditer(roh, 0, start):
         ebene = m.group(1).lower().removeprefix(b"h")  # UEBERSCHRIFT: „4“, AKKORDEON_KOPF: „h4“ bzw. „button“
         if bis is not None and not (ebene.isdigit() and int(ebene) <= bis):
             continue
@@ -773,7 +793,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
                     text = h.norm(f"{text[:d.start()]} {text[d.end():]}") or text
         # „ueberschrift_art“ (Welle 12, iKISS Harrislee): die Überschrift bestimmt nur die Art („Informationen über erfolgte
         # Vergaben …“), der Titel bleibt der Linktext
-        kontext = (_ueberschrift_davor(roh, m.start(), skripte, liste.akkordeon, liste.ueberschrift_bis)
+        kontext = (_ueberschrift_davor(roh, m.start(), skripte, liste.akkordeon, liste.ueberschrift_bis, liste.rubrik_muster)
                    if liste.kontext in ("ueberschrift", "ueberschrift_art") else None)
         if liste.kontext == "absatz_vorher":
             kontext = _letzter_absatz(roh, m.start(), skripte)
@@ -846,7 +866,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
                                     "li": e.fragment.decode("utf-8", "surrogateescape"),
                                     "kontext": e.kontext.decode("utf-8", "surrogateescape") if e.kontext is not None else None})
                    for e in eintraege_der_seite(antwort.content, abschnitt, liste)]
-            weiter = naechste_seite(antwort.content, str(antwort.url)) if liste.folgeseiten else None
+            weiter = folgeseite(antwort.content, str(antwort.url), liste)
             if weiter is None or weiter in gelesen or len(gelesen) >= FOLGESEITEN_HOECHSTENS:
                 return
             gelesen.add(weiter)
@@ -854,6 +874,8 @@ class KommunalLinksAdapter(h.ListenAdapter):
             h.antwort_pruefen(antwort, f"Vergabeseite {weiter}")
 
     def fester_schluessel(self, schluessel: str) -> str:
+        if schluessel.startswith("kreis-altenkirchen.de/") and (m := re.search(r"[?&]FID=([\d.]+)", schluessel)):
+            return f"kreis-altenkirchen.de/*FID={m.group(1)}"
         return PARAMS_E.sub("/get/params_E*/", schluessel)
 
     def einzel_url(self, qid: str, version: int | None = None) -> str:
@@ -897,7 +919,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         for liste in stelle.listen:
             for seite in self.seiten(f"{stelle.basis}{liste.pfad}", "full", None):
                 for e in seite:
-                    if e.schluessel == qid or (PARAMS_E.search(qid) and self.fester_schluessel(e.schluessel) == self.fester_schluessel(qid)):
+                    if e.schluessel == qid or (self.fester_schluessel(qid) != qid and self.fester_schluessel(e.schluessel) == self.fester_schluessel(qid)):
                         inhalt, url, _ = self.detail(e)
                         return inhalt, url
         raise LookupError(f"{qid}: auf den Vergabeseiten von {stelle.name} nicht (mehr) gelistet")
@@ -1097,7 +1119,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
         seite = None
     if seite is not None:
         doc = h.dokument(seite)
-        bereich = _inhalt(familie, doc)
+        bereich = (h.erstes(doc, liste.inhalt) if liste.inhalt else None)
+        bereich = _inhalt(familie, doc) if bereich is None else bereich
         zeilen = [z for z in (h.norm(z) for z in h.zeilen(bereich)) if z]
         # Welle 18, Rest: eine Liste mit eigener Titelquelle (XPath) nimmt den Titel auch in Familien mit Titel aus der Liste
         # von der Detailseite (Nenndorf, Salem: Listeneinträge ohne Linktext)
@@ -1118,6 +1141,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
             v = VEROEFFENTLICHT.search(" ".join(zeilen[:12])) or PRESSEMITTEILUNG.search(" ".join(zeilen))
             e.datum = h.datum_de(v.group(1)) if v else None
     text = "\n".join(zeilen)
+    if seite is not None and liste.titel_text and (m := re.search(liste.titel_text, text, re.S)):
+        titel = h.norm(m.group(1).replace("\n", " ")) or titel
     if liste.datum_detail and (d := re.search(liste.datum_detail, re.sub(r"[\u200b\u2060]", "", text), re.S)):
         e.datum = h.datum_de(d.group(1))
     # Braunschweig: Linktext = Verfahrensart („Offenes Verfahren“), Gegenstand im Rest des Eintrags
@@ -1138,6 +1163,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     verfahren = wb._verfahren(intro, linktext) or wb._verfahren(text[:1500])
     ordnung = h.vergabeordnung(intro, linktext, titel) or h.vergabeordnung(text[:1500]) or h.vergabeordnung(unquote(urlsplit(e.url).path))
     name, adresse = wb._auftraggeber(zeilen)
+    name = re.sub(r"^Name\s*:\s*", "", name) if name else name  # Welle 42 (Lübeck, Kreis Plön): „Name: Hansestadt Lübeck …“
     if liste.auftraggeber_titel and (m := re.search(liste.auftraggeber_titel, titel)):
         name = m.group(1).strip()  # die Gemeinde im Titel geht der Anschrift des Amts auf der Seite vor
     name = pdf_name or name
@@ -1201,7 +1227,6 @@ IES = Familie(
         Stelle("braunschweig.de", "Stadt Braunschweig", "NI", (
             Liste("/politik_verwaltung/bekanntmachungen/ausschreibungen/vob.php", r"^/politik_verwaltung/bekanntmachungen/ausschreibungen/.+\.pdf$", "auftragsbekanntmachung"),
             Liste("/politik_verwaltung/bekanntmachungen/ausschreibungen/vol.php", r"^/politik_verwaltung/bekanntmachungen/ausschreibungen/.+\.pdf$", "auftragsbekanntmachung"),
-            Liste("/politik_verwaltung/bekanntmachungen/ausschreibungen/auftragsvergaben.php", r"^/politik_verwaltung/bekanntmachungen/ausschreibungen/.+\.pdf$", "vergabebekanntmachung"),
         )),
     ),
     # neuere Vorlage (Salzgitter, Braunschweig) #SP-Main__inner, ältere (Wetzlar, Delmenhorst) #SP-content
@@ -1452,7 +1477,7 @@ IKISS = Familie(
                                                                    ausschluss=r"Linienverkehre|\bKontakt\b"),)),
         Stelle("buetzow.de", "Stadt Bützow", "MV", (_ik_detail("/Dienste-und-Leistungen/Aktuelles/Ausschreibungen-und-Auftragsvergaben/", nur_vergaben=True,
                                                               ausschluss=r"Verkauf|Pacht|Immobilie|Objekt Am|Grundst[üu]ck",
-                                                              art_muster=((r"vergebene Auftr", "vergabebekanntmachung"), (r"Beabsichtigt", "vorinformation"),
+                                                              art_muster=((r"vergebene Auftr|über die Auftragsvergabe", "vergabebekanntmachung"), (r"Beabsichtigt", "vorinformation"),
                                                                           (r".", "auftragsbekanntmachung"))),)),
         Stelle("damme.de", "Stadt Damme", "NI", (_ik_detail("/B%C3%BCrger-Stadt/Stadt/Auftragsvergaben/", kontext="p", art="vergabebekanntmachung"),)),
         Stelle("amt-burg-st-michaelisdonn.de", "Amt Burg-St. Michaelisdonn", "SH", (_ik_detail(
@@ -1557,8 +1582,16 @@ _HW_ART = ((r"Erteilung_eines_Auftrag|Info(?:rmation)?_(?:vergebener_)?Auftrag|v
            (r"Vorank[üu]ndigung|beabsichtigt", "vorinformation"))
 
 
-def _hw(pfad: str, art: str | None = None) -> Liste:
-    return Liste(pfad, _HW, art, art_muster=_HW_ART)
+def _hw(pfad: str, art: str | None = None, **k) -> Liste:
+    return Liste(pfad, _HW, art, art_muster=_HW_ART, **k)
+
+
+# 01.12.2026 (Befund der Recherche): einzelne Einträge stehen hinter „/index.php?eID=dumpFile&…“ (Trossingen 5, Neckartailfingen 1)
+_HW_DUMP = {"abfrage_behalten": r"^/index\.php$"}
+
+
+def _hwp(pfad: str, art: str | None = None) -> Liste:
+    return replace(_hw(pfad, art, **_HW_DUMP), links=_HW + r"|^/index\.php\?eID=dumpFile&")
 
 
 HIRSCH_WOELFL = Familie(
@@ -1566,10 +1599,10 @@ HIRSCH_WOELFL = Familie(
     stellen=(
         Stelle("wiernsheim.de", "Gemeinde Wiernsheim", "BW", (_hw("/rathaus-service/aktuelles/bauausschreibungen"),)),
         Stelle("lenningen.de", "Gemeinde Lenningen", "BW", (_hw("/rathaus-service/oeffentliche-ausschreibungen"),)),
-        Stelle("vaihingen.de", "Stadt Vaihingen an der Enz", "BW", (_hw("/rathaus-service/ausschreibungen-auftraege"),)),
+        Stelle("vaihingen.de", "Stadt Vaihingen an der Enz", "BW", (_hw("/rathaus-service/ausschreibungen-auftraege", titel_nachspann=r"\s*t3://file\?uid=\d+.*$"),)),
         Stelle("bad-saeckingen.de", "Stadt Bad Säckingen", "BW", (_hw("/rathaus-service/aktuelles/ausschreibungen/-oeffentliche-vergabestelle"),)),
         Stelle("tiefenbronn.de", "Gemeinde Tiefenbronn", "BW", (_hw("/rathaus-buergerservice/verwaltung/ausschreibungen"),)),
-        Stelle("trossingen.de", "Stadt Trossingen", "BW", (_hw("/leben-wohnen/bauen-entwicklung/ausschreibungen-und-vergaben"),)),
+        Stelle("trossingen.de", "Stadt Trossingen", "BW", (_hwp("/leben-wohnen/bauen-entwicklung/ausschreibungen-und-vergaben"),)),
         Stelle("huettlingen.de", "Gemeinde Hüttlingen", "BW", (_hw("/gemeinde-buerger/aktuelles/ausschreibungen"),)),
         Stelle("steinenbronn.de", "Gemeinde Steinenbronn", "BW", (_hw("/wirtschaft-gewerbe/ausschreibungen/vergebene-auftraege", "vergabebekanntmachung"),)),
         Stelle("niefern-oeschelbronn.de", "Gemeinde Niefern-Öschelbronn", "BW", (_hw("/rathaus-gemeindewerke/ausschreibungen"),)),
@@ -1636,15 +1669,23 @@ def _t313(pfad: str, **k) -> Liste:
 # HTTP 404 antworten (wie Elmshorn; im Browser erreichbar): Sperre, keine Umgehung. Angebunden sind Listen mit
 # Detailseiten bzw. ``/media/custom``-Dateien; der Landkreis Altenkirchen über die Unterseiten seiner Übersichtsseite.
 # Navigation zwischen den Unterseiten (Links ``index.php?La=1&object=tx,…&kat=`` mit dem Namen der Unterseite)
+_ALTENKIRCHEN_LINKS = (r"^/INTERNET/B(?:ü|-)rgerservice/Ausschreibungen/{seite}/(?!index\.php)[^/?]+/?(?:\?.*)?$"
+                       r"|^/INTERNET/B(?:ü|-)rgerservice/Ausschreibungen/{seite}/index\.php\?(?!(?:.*&)?ModID=9(?:&|$))(?:.*&)?object=tx|" + _IK_DATEI.replace("{", "{{").replace("}", "}}"))
 _ALTENKIRCHEN_NAVI = r"^(?:Aktuelle Ausschreibungen|Vergebene Aufträge|Beabsichtigte Beschränkte Ausschreibungen|Aufgehobene Verfahren) (?:Aktuelle|Vergebene|Beabsichtigte|Aufgehobene)"
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
-    Stelle("amt-suedtondern.de", "Amt Südtondern", "SH", (_ik13("/Das-Amt/Verwaltung/Ausschreibungen-Vergaben/", ausschluss=r"^Test\b"),)),
+    Stelle("amt-suedtondern.de", "Amt Südtondern", "SH", (replace(_ik13("/Das-Amt/Verwaltung/Ausschreibungen-Vergaben/", ausschluss=r"^Test\b", titel_nachspann=r"\.pdf$",
+         rubrik_muster=r"<(p|h[1-6])\b[^>]*>\s*(?:<u>\s*<strong>)?((?:(?!</p>|</h|<a\b|<p\b).)+)(?:</p>|</h[1-6]>)"),
+        art_muster=((r"Ankündigung beschränkte", "vorinformation"), *_IK_ART)),)),
     Stelle("giessen.de", "Universitätsstadt Gießen", "HE", (_ik13("/Rathaus/Newsroom/Ausschreibungen/", ausschluss=r"/media/custom/684_"),)),  # 684_: Anleitungen der Vergabeplattform
     Stelle("hameln-pyrmont.de", "Landkreis Hameln-Pyrmont", "NI", (_ik13("/Wir-f%C3%BCr-Sie/Aktuelles/Abgeschlossene-Vergabeverfahren/", art="vergabebekanntmachung",
                                                                      ausschluss=r"Hameln-Pyrmont »"),)),
     Stelle("kreis-altenkirchen.de", "Landkreis Altenkirchen", "RP", (
-        _ik13("/INTERNET/B%C3%BCrgerservice/Ausschreibungen/Aktuelle-Ausschreibungen/", ausschluss=_ALTENKIRCHEN_NAVI),
-        _ik13("/INTERNET/B%C3%BCrgerservice/Ausschreibungen/Vergebene-Auftr%C3%A4ge/", art="vergabebekanntmachung", ausschluss=_ALTENKIRCHEN_NAVI))),
+        # 01.12.2026 (Befund der Recherche): die Seiten schreiben Umlaute in den Adressen inzwischen als „-“ (/INTERNET/B-rgerservice/…);
+        # dieselbe FID ist derselbe Eintrag (``fester_schluessel``)
+        replace(_ik13("/INTERNET/B-rgerservice/Ausschreibungen/Aktuelle-Ausschreibungen/", ausschluss=_ALTENKIRCHEN_NAVI), links=_ALTENKIRCHEN_LINKS.format(
+            seite="Aktuelle-Ausschreibungen")),
+        replace(_ik13("/INTERNET/B-rgerservice/Ausschreibungen/Vergebene-Auftr-ge/", art="vergabebekanntmachung", ausschluss=_ALTENKIRCHEN_NAVI),
+                links=_ALTENKIRCHEN_LINKS.format(seite="Vergebene-Auftr(?:ä|-)ge")))),
     Stelle("drolshagen.de", "Stadt Drolshagen", "NW", (_ik13("/B%C3%BCrgerservice/Aktuelle-Informationen/%C3%96ffentl-Ausschreibungen/"),)),
     Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4}$"),)),
     Stelle("kreis-lup.de", "Landkreis Ludwigslust-Parchim", "MV", (_ik13("/Verwaltung/Aktuelles/Ausschreibungen/", ausschluss=r"^Grundstücksverkauf"),)),
@@ -1685,7 +1726,7 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
 
 HIRSCH_WOELFL = replace(HIRSCH_WOELFL, stellen=HIRSCH_WOELFL.stellen + (
     Stelle("kisslegg.de", "Gemeinde Kißlegg", "BW", (_hw("/buerger/gemeindeinfo-wirtschaft/gemeindeentwicklung/ausschreibungen"),)),
-    Stelle("neckartailfingen.de", "Gemeinde Neckartailfingen", "BW", (_hw("/gemeinde-wirtschaft/wirtschaft/ausschreibungen"),)),
+    Stelle("neckartailfingen.de", "Gemeinde Neckartailfingen", "BW", (_hwp("/gemeinde-wirtschaft/wirtschaft/ausschreibungen"),)),
     Stelle("rauenberg.de", "Stadt Rauenberg", "BW", (_hw("/buergerbuero-online/rathaus-aktuell/ausschreibungen"),)),
 ))
 
@@ -2988,6 +3029,127 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         "/rathaus-politik/ausschreibungen", r"^/fileadmin/Dateien_Gemeinde/Pdf-Dateien/Ausschreibungen/\d{4}/Vergabe_[^/]+\.pdf$", _V,
         datum_text=r"(\d{1,2}\.\d{1,2}\.\d{4})\)\s*$", titel_vorspann=r".+?\s/\s",  # „… nach VOB/A / “: erstes „ / “ mit Leerzeichen
         titel_nachspann=r"\s*/\s*Bekanntmachung vergebener.*$"),)),
+))
+
+# --- Welle 41 (01.12.2026): Städte und Kreise mit vergebenen Aufträgen als Dateiliste oder Detailseiten (Bauweg der Recherche, an den
+# Seiten nachgeprüft); alle Listen enthalten nur vergebene Aufträge, Datum nur, wo die Seite eine Veröffentlichung nennt
+_W41_ENDE = r"</main>|<footer"
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    Stelle("kreis-neuwied.de", "Landkreis Neuwied", "RP", (Liste(
+        "/aktuelles/ausschreibungen/vergebene-auftraege/", r"^/aktuelles/ausschreibungen/vergebene-auftraege/.+\.pdf$", _V),)),
+    Stelle("vg-asbach.de", "Verbandsgemeinde Asbach", "RP", (Liste(
+        "/aktuelles/ausschreibungen/vergebene-auftraege/", r"^/aktuelles/ausschreibungen/vergebene-auftraege/.+\.pdf$", _V,
+        titel_vorspann=r"(?:\d{4}-\d{3,4}\w?)?\s*[-–]?\s+"),)),
+    # Troisdorf: Dateigröße hinter „~“; die Dateien liegen unter /de/pdf-allgemein/
+    Stelle("troisdorf.de", "Stadt Troisdorf", "NW", (Liste(
+        "/de/rathaus-service/aktuell/ausschreibungen/vergebene-auftraege/", r"/vergabestelle-vergebene-auftraege/.+\.pdf$", _V, titel_nachspann=r"\s*~.*$"),)),
+))
+DVV_DOKUMENTE = replace(DVV_DOKUMENTE, stellen=tuple(
+    # Rastatt, zweite Seite (Befund der Recherche, 01.12.2026): UVgO und VgV, gleicher Aufbau wie die VOB-Seite
+    replace(s, listen=s.listen + (replace(s.listen[0], pfad="/rathaus-und-politik/stadtverwaltung/amtliche-veroeffentlichungen/vergebene-auftraege-uvgo"),))
+    if s.host == "rastatt.de" else s for s in DVV_DOKUMENTE.stellen) + (
+    Stelle("landkreis-esslingen.de", "Landkreis Esslingen", "BW", (Liste(
+        "/start/service/oeffentlichebekanntmachungen.html", r"^/site/LRA-ES-Internet-2019/get/params_E-?\d+/\d+/.+\.pdf$", _V,
+        bereich=(r"Bekanntmachung über vergebene Aufträge", _W41_ENDE)),)),
+    Stelle("balingen.de", "Stadt Balingen", "BW", (Liste(
+        "/unsere-stadt/aktuelles/ausschreibungen+und+vergaben/Vergaben+Tiefbau", r"^/site/[^/]+/get/params_E-?\d+/\d+/.+\.pdf$", _V),)),
+))
+WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
+    Stelle("sgbsb.de", "Samtgemeinde Bersenbrück", "NI", (Liste(
+        "/erfolgte-vergaben/", r"^/wp-content/uploads/.+\.pdf$", _V, titel_vorspann=r"341\s+Ex-?\s?Post\s+(?=\S)"),), www=False),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    Stelle("hameln.de", "Stadt Hameln", "NI", (Liste(
+        "/de/buergerservice-verwaltung/die-stadtverwaltung/zentrale-vergabestelle/auftragsvergaben", r"^/fileadmin/.*/Auftragsvergaben/.+\.pdf$", _V,
+        titel_nachspann=r"[\s_]*[–-][\s_]*Verg\.?[\s_]*-?\s*Nr\..*$"),)),
+    # Mittleres Nordfriesland: Datum ohne Erklärung vor dem Titel
+    Stelle("amnf.de", "Amt Mittleres Nordfriesland", "SH", (Liste(
+        "/aktuelles/ausschreibungen/vergabeinformationen-zu-vergebenen-auftraegen", r"^/fileadmin/.+\.pdf$", _V,
+        bereich=(r"<main\b|id=\"content\"", _W41_ENDE), titel_nachspann=r"\s*-\s*(?:VOB/A|UVgO|Vergabe gemäß VOB/A)\b.*$"),)),
+    Stelle("landkreis-greiz.de", "Landkreis Greiz", "TH", (Liste(
+        "/aktuelles/ausschreibungen-und-vergaben", r"^/fileadmin/Ausschreibungen_Vergaben/.*Zuschlag.+\.pdf$", _V,
+        titel_vorspann=r"(?:341\s+)?Info\s+Zuschlag(?:serteilung)?\s+", titel_nachspann=r"\.pdf$"),)),
+    Stelle("kreis-alzey-worms.de", "Landkreis Alzey-Worms", "RP", (Liste(
+        "/aktuelles/immer-auf-dem-neuesten-stand/oeffentliche-ausschreibungen/", r"^/fileadmin/Aktuelles/.*Vergabebekanntmachung.+\.pdf$", _V,
+        titel_vorspann=r"Vergabebekanntmachung\s+", bereich=(r"<main\b", _W41_ENDE)),)),
+    Stelle("rudolstadt.de", "Stadt Rudolstadt", "TH", (Liste(
+        "/stadt/aktuelles/auftragsvergaben", r"^/fileadmin/.*/Auftragsvergaben/.+\.pdf$", _V),)),
+    # Henstedt-Ulzburg: Newsliste mit Folgeseiten, Detailseite je Auftrag („Informationspflichten nach § 20 Abs. 3 VOB/A“)
+    Stelle("henstedt-ulzburg.de", "Gemeinde Henstedt-Ulzburg", "SH", (Liste(
+        "/rathaus-service/bekanntmachungen-vergaben/auftragsvergaben/vergebene-auftraege",
+        r"^/rathaus-service/bekanntmachungen-vergaben/auftragsvergaben/vergebene-auftraege/(?!seite-)[^/]+$", _V, folgeseiten=True),)),
+))
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Landkreis Saarlouis (Advantic): die Datei steht hinter einer Abfrage, der Linktext ist „Liegenschaft - Gewerk“
+    Stelle("kreis-saarlouis.de", "Landkreis Saarlouis", "SL", (Liste(
+        "/Vergebene-Auftraege-VOB.htm", r"^/city_info/display/dokument/show\.cfm\?region_id=389&id=\d+$", _V,
+        abfrage_behalten=r"^/city_info/display/dokument/show\.cfm$"),)),
+    # Gera: Dateien auf dem Redaktionshost
+    Stelle("gera.de", "Stadt Gera", "TH", (Liste(
+        "/verwaltung-buergerservice/ausschreibungen/oeffentliche-auftraege-vob/uvgo/vgv", r"^/fileadmin/.*/vergebene_Auftraege/vergeb.+\.pdf$", _V,
+        datei_host="cms.gera.de", titel_vorspann=r"Bekanntm\.\s*vergeb\.\s*Auftrag\s+(?:\d+\s+(?:VOB|UVgO|VgV)\s+\d+\s+)?"),)),
+    # Olching: Linktext = Dateiname mit Größe davor
+    Stelle("olching.de", "Stadt Olching", "BY", (Liste(
+        "/politik-and-service/stadtverwaltung/ausschreibungen", r"^/_Resources/Persistent/.*Information über eine Beauftragung.*\.pdf$", _V,
+        titel_vorspann=r"\([\d.,]+\s*[KM]B\)\s*", titel_nachspann=r"(?:_signed)?\.pdf$"),)),
+    Stelle("syke.de", "Stadt Syke", "NI", (Liste(
+        "/rathaus/bekanntmachungen/informationen-ueber-vergebene-auftraege/", r"^/medien/dokumente/.+\.pdf$", _V,
+        titel_vorspann=r"Ex\s*post\s+\d{4}-\d\d-\d\d(?:-\d\d[.:]\d\d)?:?\s*", bereich=(r"<main\b", _W41_ENDE)),)),
+))
+
+# --- Welle 42 (01.12.2026): weitere Städte und Kreise mit vergebenen Aufträgen (Bauweg der Recherche, an den Seiten nachgeprüft)
+_W42_IK = r"object=tx,[\d.]+"
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Lübeck: Karten „Veröffentlicht am … Angebotsfrist bis …“, Ausschreibungen und vergebene Aufträge gemischt, zwei Seiten; bei
+    # vergebenen Aufträgen ist „Angebotsfrist“ das Ende der Veröffentlichung
+    Stelle("luebeck.de", "Hansestadt Lübeck", "SH", (Liste(
+        "/de/bekanntmachungen/oeffentliche-ausschreibungen?seite=1", r"^/de/bekanntmachungen/oeffentliche-ausschreibungen\?bekanntmachung=\d+$",
+        abfrage_behalten=r"^/de/bekanntmachungen/oeffentliche-ausschreibungen$",
+        art_muster=((r"vergeben", _V), (r"beabsichtigt|§ 20 Abs\. 4", _P), (r"Ausschreibung", _A)),
+        datum_text=r"^Veröffentlicht am (\d{1,2}\.\d{1,2}\.\d{4})",
+        titel_vorspann=r"(?:Veröffentlicht am [\d.]+)?\s*(?:Angebotsfrist bis [\d.]+(?: [\d:]+ Uhr)?)?\s*(?:Bekanntmach\w+\s+Öffentliche Ausschreibung\s*)?",
+        folgeseite_muster=r'<a class="next sichtbar" href="([^"]+)"', titel_quelle="liste",
+        titel_text=r"(?:Auftragsgegenstand|Art und Umfang der Leistung)[^\n:]*:\s*\n(.+?)\n(?:d\)|e\)|Ort der)"),)),
+    # Rostock: reine Rubrik „Veröffentlichung vergebener Aufträge“, Detailseiten ohne Datum
+    Stelle("rathaus.rostock.de", "Hanse- und Universitätsstadt Rostock", "MV", (Liste(
+        "/de/rathaus/stadtverwaltung/ausschreibungen/vergabe_bekanntgabe/255839", r"^/de/[^/]+/\d+$", _V,
+        bereich=(r"<h1>Veröffentlichung vergebener", r"</ul>"), inhalt="//div[contains(@class,'col-xl-9')][h1]"),), www=False),
+    # Kreis Kleve: gemischte Liste der Bekanntmachungen, vergebene Aufträge nur über die Adresse; Auftragnehmer im PDF
+    Stelle("kreis-kleve.de", "Kreis Kleve", "NW", (Liste(
+        "/kreis-kleve/kreisverwaltung/oeffentliche-bekanntmachungen-ausschreibungen-und-auftragsvergaben",
+        r"^/(?:bekanntmachung-)*(?:auftragsvergabe|einer-vergabe|vergabe-gem)[^/]*$", _V, bereich=(r"<main\b", r"</main>|<footer"),
+        titel_quelle="liste", titel_nachspann=r"\s+\d{1,2}\.\d{1,2}\.\d{4}$",
+        titel_vorspann=r"(?:Bekanntmachung\s+[–-]\s+)*(?:Auftragsvergabe|Bekanntmachung einer Vergabe|Vergabe gem\. § 30 Abs\. 1 UVgO)\s+[–-]\s+(?:Vergabe\s+)?"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    # Unstrut-Hainich-Kreis: Newsliste „Vergebene Aufträge“ mit Folgeseite; Datum der Detailseite = schema.org datePublished
+    Stelle("unstrut-hainich-kreis.de", "Unstrut-Hainich-Kreis", "TH", (Liste(
+        "/landkreis/landratsamt/veroeffentlichungen/ausschreibungen/vergebene-auftraege/", r"^/landkreis/aktuelles/artikel/[^/]+/?$", _V,
+        bereich=(r"news-list-item", r"</main>|<footer"), titel_quelle="//h1[@itemprop='headline']",
+        folgeseite_muster=r'href="([^"]*currentPage[^"]*)"[^>]*>\s*nächste', datum_detail=r"\n(\d{1,2}\.\d{1,2}\.\d{4})\nVergebene Aufträge\n"),)),
+    # Wartburgkreis: Akkordeon, der Gegenstand ist der Kopf, der Link heißt nur „Information nach § 30 Abs. 1 UVgO“
+    Stelle("wartburgkreis.de", "Wartburgkreis", "TH", (Liste(
+        "/landratsamt/ausschreibungen/informationen-ueber-die-erteilungen-von-auftraegen",
+        r"^/fileadmin/.*(?:/Information_ueber_die_Erteilung_eines_Auftrages/.+|/341_Information_Zuschlagserteilung)\.pdf$", _V, kontext="ueberschrift",
+        titel_nachspann=r"\s*(?:[–-]\s*)?Information nach § .*$"),)),
+    # Neunkirchen-Seelscheid: Newsliste „Bekanntmachungen ex-post“ (Gegenstand im Text), daneben einzelne Dateien
+    Stelle("nk-se.de", "Gemeinde Neunkirchen-Seelscheid", "NW", (Liste(
+        "/rathaus-service/bekanntmachungen/vergaben", 
+        r"^/rathaus-service/bekanntmachungen/stellenausschreibungen/detail-2/[^/]+$|^/fileadmin/.*/vergaben/Information_nach.+\.pdf$",
+        art_muster=((r"ex-post|/Information_nach", _V), (r"oeffentliche-ausschreibung", _A)), ausschluss=r"stellenausschreibung(?!en/detail-2)",
+        titel_nachspann=r"\s*\[PDF\].*$",
+        titel_quelle="liste", titel_text=r"\nAuftragsgegenstand\n(.+?)\nOrt der Ausführung"),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    # Papenteich: nur die Rubrik „Vergabeentscheidungen“; die PDFs antworten unserem User-Agent mit 404 (docs/sperren.md)
+    Stelle("papenteich.de", "Samtgemeinde Papenteich", "NI", (replace(
+        _ik_detail("/Bauen-Wirtschaft/Ausschreibungen-und-Vergaben/", dateien=False), art=_V, titel_quelle="liste",
+        titel_vorspann=r"Vergabeentscheidung\s*[–-]\s*", titel_nachspann=r"\s*Mehr\s*:.*$",
+        bereich=(r'data-anchor="Vergabeentscheidungen"', r"</main>|<footer"), datum_eigenschaft=True),)),
+    # Kreis Plön: „Erfolgte Vergaben VOB“ und „… UVgO“
+    Stelle("kreis-ploen.de", "Kreis Plön", "SH", (replace(
+        _ik_detail("/B%C3%BCrgerservice/Ausschreibungen/", dateien=False), art=_V,
+        bereich=(r'data-anchor="Erfolgte_Vergaben-VOB"', r"</main>|<footer"), datum_eigenschaft=True),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
