@@ -76,7 +76,7 @@ from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
 from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import felder, quellen, verbund, volltext
+from ausschreibungen.importer import ausgeschlossen, felder, quellen, verbund, volltext
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
@@ -335,6 +335,8 @@ def datei_verarbeiten(
     quellen.parser_fuer(kennung)  # KeyError, wenn die Plattform keinen Parser hat
     hash_wert = hashlib.sha256(inhalt).hexdigest()
     vorhanden = sitzung.scalar(select(BekanntmachungZeile).where(BekanntmachungZeile.quelle == kennung, BekanntmachungZeile.inhalts_hash == hash_wert))
+    if vorhanden is None and (kennung, hash_wert) in ausgeschlossen.hashes():
+        return "uebersprungen", False
     if vorhanden is not None and rohdatei and not vorhanden.rohdatei:
         vorhanden.rohdatei = rohdatei
     if vorhanden is not None and not ersetzen:
@@ -376,6 +378,9 @@ def datei_verarbeiten(
     kurz = {"quell_id": quell_id_kuerzen(modell.quell_id), "original_nr": quell_id_kuerzen(modell.original_nr)}
     if kurz != {"quell_id": modell.quell_id, "original_nr": modell.original_nr}:
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | kurz)
+    # Titel, der nur die Verfahrensart nennt (Wedemark, 01.12.2026): der Gegenstand steht am Anfang des PDFs
+    if pdf_text and kennung.startswith("kommunal-") and (gegenstand := titel_modul.gegenstand_aus_pdf(modell.titel, pdf_text)):
+        modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"titel": gegenstand})
     # Überlange Titel (29.11.2026): nach der Einstufung, die den ganzen Titel sieht; vor dem Leistungstext, der die Beschreibung bekommt
     modell = titel_modul.kuerzen(modell)
     # Leistungstext (Abschnitt 7): Abschnitt des Bekanntmachungs-PDFs, sonst Beschreibung der Quelle

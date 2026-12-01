@@ -270,8 +270,9 @@ def kennungen(a: Angaben) -> list[tuple[str, str]]:
 
 
 def _plattformkennungen(a: Angaben) -> list[tuple[str, str]]:
-    """service-bund und die kommunalen Websites führen keine eigene."""
-    if a.quelle == "doe":
+    """service-bund und die kommunalen Websites führen keine eigene; bei service-bund gilt wie beim DÖE die Adresse der
+    Vergabeunterlagen (Regelspülarbeiten Emmerthal, 1.12.2026: anderer Auftraggeber-Name, Frist nur als Datum)."""
+    if a.quelle in ("doe", "service-bund"):
         adresse = (a.vergabeunterlagen_url or "").strip().lower()
         if "://" not in adresse:
             return []
@@ -287,7 +288,7 @@ def _plattformkennungen(a: Angaben) -> list[tuple[str, str]]:
             if k is not None and k not in ergebnis:
                 ergebnis.append(k)
         return ergebnis
-    if a.quelle == "service-bund" or a.quelle.startswith("kommunal"):
+    if a.quelle.startswith("kommunal"):
         return []
     kennung = a.quell_id.strip().lower().removeprefix("vergeben-")
     if a.quelle in _KENNUNG_WIRT:

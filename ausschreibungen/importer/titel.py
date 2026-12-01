@@ -17,6 +17,42 @@ from ..model.schema import Bekanntmachung
 GRENZE = 300
 ZIEL = 220
 
+# Titel, die nur die Verfahrensart nennen (01.12.2026, Wedemark: 128 Zeilen „Öffentliche Ausschreibung nach VOB/A“)
+NUR_VERFAHREN = re.compile(
+    r"^(?:(?:Öffentliche|Beschränkte|Freihändige)[nr]?\s+(?:Ausschreibung|Vergabe)|Verhandlungsvergabe)\b"
+    r"(?:[\s,;:/.()§\d]|\b(?:mit|nach|ohne|gem|gemäß|der|vom|Teilnahmewettbewerb|öffentliche[mr]?|VOB|VOL|UVgO|A|Abs|i\.\s?d\.\s?F"
+    r"|Unterschwellenvergabeordnung|Wedemark Abwasser GmbH|Gemeinde Wedemark)\b)*$", re.I)
+_GEGENSTAND_ENDE = re.compile(
+    r"^(?:Den (?:Inhalt|Text)|Die (?:Ausschreibungs|Vergabe)|Das PDF|Dokumente?\b|Meldung vom|Zurück|Weitere|Näheres|hier:|[a-z]\)|\d{1,2}\.\s+Name)", re.I)
+_PDF_KOPF = re.compile(
+    r"^Öffentliche Ausschreibung nach (?:VO[BL])\s?/\s?A(?:\s+\d{4})?\s+(.{5,200}?)\s+(?:a\)\s*)?(?:Vergabestelle|Ausschreibungs-/Vergabe)\b", re.I)
+
+
+def gegenstand_aus_zeilen(titel: str, zeilen: list[str]) -> str | None:
+    """Gegenstand einer Meldung, deren Titel nur die Verfahrensart nennt: die Zeilen zwischen der Überschrift und dem Hinweis auf
+    die Dokumente. Ohne solche Zeilen None (der Titel bleibt)."""
+    if not NUR_VERFAHREN.match(titel):
+        return None
+    stelle = max((i for i, z in enumerate(zeilen[:8]) if z == titel), default=None)
+    if stelle is None:
+        return None
+    aus: list[str] = []
+    for z in zeilen[stelle + 1:]:
+        if _GEGENSTAND_ENDE.match(z) or NUR_VERFAHREN.match(z) or sum(map(len, aus)) > ZIEL:
+            break
+        aus.append(z)
+    text = " ".join(aus).strip(" .")
+    return text[:1].upper() + text[1:] if len(text) >= 4 else None
+
+
+def gegenstand_aus_pdf(titel: str, pdf_text: str) -> str | None:
+    """Dasselbe aus dem Anfang des Bekanntmachungs-PDFs („Öffentliche Ausschreibung nach VOB/ A 2016 Amtshaus Bissendorf
+    Schlosserarbeiten a) Vergabestelle: …“)."""
+    if not NUR_VERFAHREN.match(titel):
+        return None
+    m = _PDF_KOPF.match(re.sub(r"\s+", " ", pdf_text[:600]).strip())
+    return m.group(1).strip(" .") if m else None
+
 # Vorspann ohne Aussage über den Gegenstand
 _VORSPANN = (
     re.compile(r"^Die Leistung wird als .{20,320}? vergeben und umfasst (?:die |den |das )?"),

@@ -16,6 +16,11 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH
 
+# Texterkennung für PDFs ohne lesbaren Text (01.12.2026, importer/texterkennung.py); deutsche Sprachdaten, nutzt AVX nur, wenn vorhanden
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu \
+ && rm -rf /var/lib/apt/lists/*
+
 # Gleiche uid/gid wie der Server-Benutzer andreas, damit Dateien unter /srv/ausschreibungen ihm gehören.
 RUN groupadd --gid 1000 app \
  && useradd --uid 1000 --gid 1000 --create-home app \

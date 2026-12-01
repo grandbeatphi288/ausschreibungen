@@ -549,7 +549,9 @@ def _normiert(zeile: list[Teil]) -> str:
     return re.sub(r"\d+", "#", _zeilentext(zeile)).strip().lower()
 
 
-def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
+def bloecke_aus_pdf(rohdaten: bytes, erkenner=None) -> tuple[list[Block], list[str], int]:
+    """``erkenner`` (``texterkennung``) ersetzt je Seite Textstücke und Kästchen; Tabellen entfallen dann, weil ihr Text derselbe
+    unlesbare oder leere ist."""
     import pymupdf
 
     doc = pymupdf.open(stream=rohdaten, filetype="pdf")
@@ -567,7 +569,9 @@ def bloecke_aus_pdf(rohdaten: bytes) -> tuple[list[Block], list[str], int]:
         teile = (textteile + _gezeichnete_kaestchen(zeichnungen) + _strich_kaestchen(zeichnungen, textteile) + _bild_kaestchen(seite, bilder)
                  + _formularfelder(seite, felder))
         teile = _uebereinander(_x_im_rahmen(teile))
-        tabellen = _tabellen(seite, zeichnungen, teile)
+        if erkenner is not None:
+            teile = erkenner(seite, zeichnungen, textteile, [t for t in teile if t.kaestchen is not None])
+        tabellen = _tabellen(seite, zeichnungen, teile) if erkenner is None else []
         teile = [t for t in teile if not any(r.contains(pymupdf.Point((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2)) for r, _ in tabellen)]
         seiten.append((seite.rect.height, _zeilen(teile), tabellen))
 

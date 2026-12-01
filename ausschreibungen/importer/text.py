@@ -337,7 +337,7 @@ def _pdf_inhalt(rohdaten: bytes) -> tuple[str, str | None]:
     try:
         from ausschreibungen.importer.pdf_struktur import pdf_auswerten
 
-        inhalt = pdf_auswerten(rohdaten)
+        inhalt = _erkannt(rohdaten) or pdf_auswerten(rohdaten)
         # NUL kann über Tabellenzellen und Formularwerte kommen; PostgreSQL lehnt es in Textspalten ab
         text = inhalt.text.replace("\x00", "")
         if text.strip():
@@ -345,6 +345,16 @@ def _pdf_inhalt(rohdaten: bytes) -> tuple[str, str | None]:
     except Exception:  # noqa: BLE001 - defektes oder ungewöhnliches PDF: Rückfall auf pypdf
         pass
     return _text_aus_pdf_pypdf(rohdaten), None
+
+
+def _erkannt(rohdaten: bytes):
+    """Texterkennung, wo der Text des PDFs nicht lesbar ist (01.12.2026); scheitert sie, gilt der Text des PDFs."""
+    from ausschreibungen.importer import texterkennung
+
+    try:
+        return texterkennung.lesen(rohdaten)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _text_aus_pdf_pypdf(rohdaten: bytes) -> str:

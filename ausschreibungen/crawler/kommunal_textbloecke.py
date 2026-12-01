@@ -237,7 +237,8 @@ DATUM_ALLEIN = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4})$")
 
 # 29.11.2026 (Freigabe des Nutzers, docs/datum-belege-2026-11-29.md): das Datum dieser Stellen ist der Tag des Auftrags („Auftragsdatum“,
 # „Datum der Auftragsvergabe“) bzw. der Erstellung („Erstellt am“). Es bleibt in der Quell-ID und im Text
-OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de"})
+# 01.12.2026 („Nur Titel-Datum leeren“): Datum ohne Erklärung in der Überschrift
+OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de", "amt-loecknitz-penkun.de", "altheim-info.de", "bezirk-schwaben.de"})
 
 
 def veroeffentlichung(zeilen_: list[str], muster: str | None, host: str, ordnertag: datetime | None = None) -> datetime | None:
@@ -1043,7 +1044,8 @@ STELLEN: tuple[Stelle, ...] = (
     # VOB/A“), darin „Leistung: …“, Verfahren, „Vergabenummer: 14/2026“ und das beauftragte Unternehmen
     Stelle("leinefelde-worbis.de", "Stadt Leinefelde-Worbis", "TH", (Liste(
         "/de/rathaus/stadtverwaltung/ausschreibungen-bekanntmachungen/bekanntmachungen/", r'<li class="accordion-item"',
-        bereich=(r'class="xhtmlcomponent component-accordion', r"</main>|<footer"), titel=(r"Leistung",), art=_V, auftraggeber=()),)),
+        bereich=(r'class="xhtmlcomponent component-accordion', r"</main>|<footer"), titel=(r"Leistung",), art=_V, auftraggeber=(),
+        ausschluss=r"Endbericht|kommunalen Wärmeplanung$"),)),
     # --- Welle 30 (28.11.2026) ---
     # Amt Löcknitz-Penkun: je Verfahren ein Kasten mit Kopf „TT.MM.JJJJ Gemeinde … – Maßnahme“. „Auftragsvergaben“ nach dem
     # VHB-Muster (a) Auftraggeber mit „Name: …“, b) Verfahren, c) Auftragsgegenstand = Gewerk, e) beauftragtes Unternehmen)

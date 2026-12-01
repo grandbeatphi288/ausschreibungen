@@ -101,6 +101,13 @@ OHNE_DATUM = frozenset({
     "haslach.de", "mosbach.de", "amt-wittenburg.de", "ludwigslust.de", "kreis-lup.de", "amt-stralendorf.de", "lemfoerde.de",
     "hoerselberg-hainich.de", "tengen.de", "hamburg.de", "haiterbach.de",
 })
+# 01.12.2026 (Freigabe des Nutzers „Nur Titel-Datum leeren“): Datum ohne Erklärung in Titel, Linktext oder Überschrift („15.08.2018
+# Ersatzneubau …“). Ein Datum, das die Detailseite selbst nennt („Veröffentlicht am“, „Meldung vom“), gilt weiter
+OHNE_TITELDATUM = frozenset({
+    "amt-miltzow.de", "artland.de", "kehl.de", "amt-goldberg-mildenitz.de", "stadt-walsrode.de", "triberg.de", "loitz.de",
+    "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
+    "eichstetten.de", "bad-kreuznach.de", "kupferzell.de", "stadtfehmarn.de",
+})
 
 
 @dataclass(frozen=True)
@@ -808,7 +815,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         qid = quell_id(url, seiten_url)
         # NOLIS: erst ein Symbol-Link ohne Text („herunterladen/öffnen“), dann derselbe Link mit Titel; der mit Text gilt
         if qid not in ergebnis or (not ergebnis[qid].linktext and linktext):
-            ergebnis[qid] = Listeneintrag(url, titel, linktext, fragment, None if host_kurz(seiten_url) in OHNE_DATUM else datum, pdf, kontext, qid)
+            ergebnis[qid] = Listeneintrag(url, titel, linktext, fragment, None if host_kurz(seiten_url) in OHNE_DATUM | OHNE_TITELDATUM else datum, pdf, kontext, qid)
     return list(ergebnis.values())
 
 
@@ -1065,7 +1072,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
             titel = titel[v.end():].strip()
         if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, titel, re.I)) and titel[:v.start()].strip():
             titel = titel[:v.start()].strip()
-        e.datum = e.datum or kopf_datum
+        e.datum = e.datum or (None if stelle.host in OHNE_TITELDATUM else kopf_datum)
         e.titel = titel  # die Art-Regeln sehen denselben Titel wie beim Lesen der Liste (Artland „§ 20 Abs. 3“)
     zeilen: list[str] = [z for z in (titel, linktext) if z]
     intro = None
@@ -1123,6 +1130,11 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     if re.match(r"^(?:Angebotsfrist|Submission|Frist)\b", titel, re.I):
         titel = wb.titel_aus_dateiname(unquote(urlsplit(e.url).path).rsplit("/", 1)[-1]) or titel
     art = _art(liste, e, text)
+    if seite is not None and familie.kennung == "kommunal-nolis":
+        from ausschreibungen.importer.titel import gegenstand_aus_zeilen  # erst hier: der Importer lädt dieses Modul
+
+        # 01.12.2026 (Wedemark): der Titel nennt nur die Verfahrensart, der Gegenstand steht darunter
+        titel = gegenstand_aus_zeilen(titel, zeilen) or titel
     verfahren = wb._verfahren(intro, linktext) or wb._verfahren(text[:1500])
     ordnung = h.vergabeordnung(intro, linktext, titel) or h.vergabeordnung(text[:1500]) or h.vergabeordnung(unquote(urlsplit(e.url).path))
     name, adresse = wb._auftraggeber(zeilen)
@@ -1164,7 +1176,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
         angebotsfrist=frist,
         ted_nummer=ted,
         eu=True if ted or re.search(r"europaweit|VOB/A-EU|\bEU\b", f"{unquote(e.url)} {intro or ''}", re.I) else None,
-        veroeffentlicht_am=None if stelle.host in OHNE_DATUM else (tag.astimezone(h.BERLIN) if tag else None) or kd._berlin(e.datum) or veroeffentlicht_am,
+        veroeffentlicht_am=None if stelle.host in OHNE_DATUM else (tag.astimezone(h.BERLIN) if tag else None) or kd._berlin(e.datum)
+        or (None if stelle.host in OHNE_TITELDATUM else veroeffentlicht_am),  # der Ordnertag trug bisher das Datum aus dem Titel
         volltext=text or None,
         volltext_quelle="pdf" if pdf_name else "seite",
         volltext_html=pdf_html,
@@ -1306,7 +1319,7 @@ TYPO3 = Familie(
                                                                   art_muster=((r"vergebene[rn]?[ _]Auftr", "vergabebekanntmachung"),
                                                                               (r"beabsichtigte", "vorinformation")),
                                                                   ausschluss=r"Verkauf|Exposé|Expose|Grundstück|Immobilie|Stellenausschreibung"
-                                                                             r"|Datenschutz|DS-GVO"),)),
+                                                                             r"|Datenschutz|DS-GVO|Plakat"),)),
         Stelle("amt-eider.de", "Amt Kirchspielslandgemeinden Eider", "SH", (Liste("/aktuelles/ausschreibungen-vergaben",
                                                                                  r"^/fileadmin/download/Aktuelles/Ausschreibungen_Vergaben/.+\.pdf$"),)),
         Stelle("amt-oldenburg-land.de", "Amt Oldenburg-Land", "SH", (Liste("/buergerservice-politik/informations-und-serviceangeote/vergaben",

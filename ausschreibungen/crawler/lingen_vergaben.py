@@ -22,7 +22,6 @@ from datetime import date, datetime
 
 from ausschreibungen.crawler import akkordeon as ak
 from ausschreibungen.crawler import html_hilfen as h
-from ausschreibungen.crawler import kommunal_dvv as kd
 from ausschreibungen.crawler import kommunal_weblication as wb
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.model.schema import Bekanntmachung
@@ -83,7 +82,7 @@ class LingenVergabenAdapter(h.ListenAdapter):
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         roh, url = self._seite()
-        yield [h.Eintrag(schluessel=k, veroeffentlicht_am=kd._berlin(felder(e)[1]),
+        yield [h.Eintrag(schluessel=k,
                          daten={"eintrag": e.decode("utf-8", "surrogateescape"), "seite": url}) for k, e in eintraege(roh)]
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
@@ -139,7 +138,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         vergabeordnung=ordnung,
         auftragsart=wb._auftragsart(ordnung, titel, text[:800]),
         ausfuehrungsorte=[ort] if ort else [],
-        veroeffentlicht_am=kd._berlin(tag) or veroeffentlicht_am,
+        veroeffentlicht_am=None,  # 01.12.2026: Datum der Überschrift ohne Erklärung; der Ordnertag trug bisher dasselbe Datum
         volltext=text,
         volltext_quelle="seite",
         bundesland="NI",

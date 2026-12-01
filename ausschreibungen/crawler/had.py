@@ -370,6 +370,17 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, veroeffentl
 VERGEBEN_TEXT = re.compile(r"Vergabebekanntmachung|Vergebener Auftrag|Zuschlagsbekanntmachung|vergebene Auftr", re.I)
 
 
+EFORMS_TITEL = re.compile(r"\bVerfahren\s+Titel:\s*(.+?)\s+Beschreibung:", re.S)
+
+
+def _voller_titel(titel: str | None, volltext: str | None) -> str | None:
+    """Mehrzeiliger Titel: die Trefferzeile nennt nur die erste Zeile („… Abbruch Haus des Handwerks und“), die
+    eForms-Ansicht der Detailseite den ganzen (10 von 1.024, 1.12.2026). Ein anderer Titel dort gilt nicht."""
+    m = EFORMS_TITEL.search(volltext or "")
+    voll = h.norm(m.group(1)) if m else None
+    return voll if titel and voll and voll.startswith(h.norm(titel)) else titel
+
+
 def bekanntmachung_aus_online(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None) -> Bekanntmachung:
     """Eintrag der Onlinesuche (ZIP): Kernfelder aus der Trefferzeile, Vergabenummer und Volltext aus der Detailseite."""
     try:
@@ -411,6 +422,7 @@ def bekanntmachung_aus_online(rohdaten: bytes, abgerufen_am: datetime, veroeffen
         verfahren = gewaehlt
     ordnung = h.vergabeordnung(verfahren_text, f["art_zeile"]) or h.vergabeordnung(rechtsgrundlage, gewaehlt)
     eu = True if re.search(r"Richtlinie|\bEU\b|VgV|SektVO|VSVgV", verfahren_text) else None
+    volltext = h.volltext(h.erstes(doc, "//div[@id='innerframe']"), entfernen=(".//tr[@id='dontprint']", ".//form", ".//*[@id='dontprint']"))
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,
@@ -418,7 +430,7 @@ def bekanntmachung_aus_online(rohdaten: bytes, abgerufen_am: datetime, veroeffen
         quell_url=f"{ONLINE}#{quell_id}",
         abgerufen_am=abgerufen_am,
         bekanntmachungsart=art,
-        titel=titel,
+        titel=_voller_titel(titel, volltext),
         auftraggeber_name=name,
         auftraggeber=h.Adresse(plz=f["plz"], ort=f["ort"], land="DE") if f["plz"] else None,
         referenznummer=" ".join(_wert(werte, r"^Vergabenummer")) or None,
@@ -430,7 +442,7 @@ def bekanntmachung_aus_online(rohdaten: bytes, abgerufen_am: datetime, veroeffen
         ausfuehrungsorte=[f["leistungsort"]] if f["leistungsort"] else [],
         angebotsfrist=f["ablauf"] if art == "auftragsbekanntmachung" else None,
         veroeffentlicht_am=f["veroeffentlicht"] or veroeffentlicht_am,
-        volltext=h.volltext(h.erstes(doc, "//div[@id='innerframe']"), entfernen=(".//tr[@id='dontprint']", ".//form", ".//*[@id='dontprint']")),
+        volltext=volltext,
         volltext_quelle="seite",
         land="DE",
     )

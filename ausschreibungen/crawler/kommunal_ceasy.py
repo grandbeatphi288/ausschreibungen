@@ -179,8 +179,32 @@ def ankuendigung_beleg(titel: str | None, pdf_text: str | None) -> bool:
     return bool(ANKUENDIGUNG_BELEG.search(kopf) or ANKUENDIGUNG_TITEL.search(titel or ""))
 
 
+# 01.12.2026 (Amt Nord-Rügen, 54 Zeilen einzeln gelesen): ein Formular für Ankündigung und Vergabe. Nennt es eine Firma, ist der
+# Auftrag vergeben; sonst ist es die Ankündigung einer beschränkten oder freihändigen Vergabe, nur eine öffentliche Ausschreibung
+# ist eine Auftragsbekanntmachung. Sammeldokumente (Mehrzweckhalle Glowe) gelten für das Los im Titel.
+NORD_RUEGEN = re.compile(r"\bAmt[-\s]+Nord[-\s]+Rügen.*?Gewähltes\s+Vergabeverfahren.*?Verdingungsordnung", re.S)
+NORD_RUEGEN_FIRMA = re.compile(
+    r"\b(?:GmbH|GbR|AG|KG|OHG|UG)\b|\be\.\s?K\.|Tischlermeister|Auftragnehmer|\bbeauftragt? am|\bAuftrag (?:erteilt|vom)")
+NORD_RUEGEN_OFFEN = re.compile(r"Gewähltes Vergabeverfahren:?\s*(?:öffentliche Ausschreibung|offenes Verfahren)", re.I)
+
+
+def nord_ruegen_art(titel: str | None, pdf_text: str) -> str | None:
+    if not NORD_RUEGEN.search(pdf_text[:1500]):
+        return None
+    text = re.sub(r"\s+", " ", pdf_text)
+    if los := re.search(r"/ Los (\d+(?:\.\d+)?)", titel or ""):
+        teile = [t for t in re.split(r"(?=Auftragsgegenstand:)", text) if re.match(rf"Auftragsgegenstand: .{{0,60}}/ Los {re.escape(los.group(1))}\b", t)]
+        text = teile[0] if teile else text
+    rest = text[max(text.find("Verdingungsordnung"), 0):]
+    if NORD_RUEGEN_FIRMA.search(rest):
+        return "vergabebekanntmachung"
+    return "auftragsbekanntmachung" if NORD_RUEGEN_OFFEN.search(text) else "vorinformation"
+
+
 def art_nach_dokument(art: str, titel: str | None, pdf_text: str) -> str:
     """Art aus dem Bekanntmachungs-PDF, das sich selbst ausweist (vor der Art der Liste oder Rubrik); sonst unverändert."""
+    if eigene := nord_ruegen_art(titel, pdf_text):
+        return eigene
     if art in ("auftragsbekanntmachung", "vorinformation") and ex_post_beleg(titel, pdf_text):
         return "vergabebekanntmachung"
     if art == "auftragsbekanntmachung" and ankuendigung_beleg(titel, pdf_text):
