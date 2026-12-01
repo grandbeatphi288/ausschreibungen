@@ -16,18 +16,18 @@ PROJEKT="$(cd "$HIER/../.." && pwd)"
 ZIEL=/etc/systemd/system
 
 if [ "${1:-}" = "--remove" ]; then
-  sudo systemctl disable --now ausschreibungen-nacht.timer 2>/dev/null || true
-  sudo rm -f "$ZIEL/ausschreibungen-nacht.timer" "$ZIEL/ausschreibungen-nacht.service"
+  sudo systemctl disable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer 2>/dev/null || true
+  sudo rm -f "$ZIEL/ausschreibungen-nacht.timer" "$ZIEL/ausschreibungen-nacht.service" "$ZIEL/ausschreibungen-unterlagen.timer" "$ZIEL/ausschreibungen-unterlagen.service"
   sudo systemctl daemon-reload
   echo "Timer entfernt"
   exit 0
 fi
 
-for unit in ausschreibungen-nacht.service ausschreibungen-nacht.timer; do
+for unit in ausschreibungen-nacht.service ausschreibungen-nacht.timer ausschreibungen-unterlagen.service ausschreibungen-unterlagen.timer; do
   sed -e "s|@USER@|$USER|g" -e "s|@HOME@|$HOME|g" -e "s|@PROJEKT@|$PROJEKT|g" "$HIER/$unit" | sudo tee "$ZIEL/$unit" >/dev/null
 done
 sudo systemctl daemon-reload
-sudo systemctl enable --now ausschreibungen-nacht.timer
+sudo systemctl enable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer
 systemctl list-timers --no-pager ausschreibungen-nacht.timer
 echo "Nächster Lauf: $(systemctl show ausschreibungen-nacht.timer -p NextElapseUSecRealtime --value)"
 echo "Protokoll: ${AUSSCHREIBUNGEN_DATEN:-$HOME/daten}/logs/nachtlauf-<Datum>.log; manuell starten: sudo systemctl start ausschreibungen-nacht.service"

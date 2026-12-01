@@ -153,3 +153,5 @@ tests/fixtures/aok-ausschreibungen/** -text
 tests/fixtures/kommunal-cross7/** -text
 tests/fixtures/kommunal-sammelpdf/** -text
 tests/fixtures/kommunal-rss/** -text
+# Welle 43 (1.12.2026)
+tests/fixtures/bi-medien/** -text

@@ -294,6 +294,7 @@ ZIELFELDER: tuple[str, ...] = (
 ABGELEITETE_FELDER: tuple[str, ...] = ("auftragsart", "kategorien", "bundesland", "land")
 
 
+BI_START = re.compile(r"^https?://(?:www\.|abruf\.)?bi-?medien\.de/?(?:start/?)?$", re.I)
 SUBREPORT_PDF = re.compile(r"^https?://www\.subreport-elvis\.de/download/bund/(E\d+)/\d+/bekanntmachung\.pdf$")
 
 
@@ -426,6 +427,11 @@ class Bekanntmachung(BaseModel):
         # Datenservice, 30.11.2026); die Unterlagen liegen unter derselben Nummer bei subreport.de (so steht es im PDF)
         if self.vergabeunterlagen_url and (m := SUBREPORT_PDF.match(self.vergabeunterlagen_url)):
             self.vergabeunterlagen_url = f"https://www.subreport.de/{m.group(1)}"
+        # Kennung auf bi-medien.de nur im Text („unter dem Code D463584918“) oder Link nur auf die Startseite (1.12.2026)
+        if not self.vergabeunterlagen_url or BI_START.match(self.vergabeunterlagen_url):
+            from ausschreibungen.model.bi_codes import unterlagen_url
+
+            self.vergabeunterlagen_url = unterlagen_url(self.volltext) or self.vergabeunterlagen_url
         # eForms meldet 0, wenn kein Wert veröffentlicht wird (1.430 Datensätze des Datenservice)
         if self.auftragswert is not None and self.auftragswert <= 0:
             self.auftragswert = None

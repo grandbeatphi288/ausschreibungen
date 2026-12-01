@@ -72,6 +72,7 @@ VORRANG = frozenset({"editor", "healyhudson", "aumass", "obb", "asp", "svb", "ab
                      "sib", "hsvv", "hessen", "hbm", "subreport"})
 PFAD = re.compile(r"^IMPORTE/Ausschreibungen/([^;?#\s]+?)\.html")
 SUBREPORT = re.compile(r"^subreport/\d+/\d+/(E\d{6,})$")
+BI_MEDIEN = re.compile(r"^bi-medien[a-z-]*/\d+/\d+/(D4\d{8})$")
 ZEILE = re.compile(rb"<li>\s*<a href=\"IMPORTE/Ausschreibungen/.*?</li>", re.S)
 SEITEN = re.compile(r"(\d+)\s+von\s+(\d+)")
 NUTS = re.compile(r",?\s*NUTS(?:-Code)?:?\s*(DE[0-9A-G][0-9A-Z]{0,2})\b")
@@ -309,7 +310,8 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         cpv_codes=cpv,
         langbeschreibung=beschreibung,
         # Link „Bekanntmachung“ = PDF bei subreport ELViS; die Unterlagen liegen unter derselben Nummer (30.11.2026)
-        vergabeunterlagen_url=f"https://www.subreport.de/{nummer.group(1)}" if (nummer := SUBREPORT.match(qid)) else None,
+        vergabeunterlagen_url=f"https://www.subreport.de/{nummer.group(1)}" if (nummer := SUBREPORT.match(qid))
+        else f"https://bi-medien.de/ausschreibungsdienste/ausschreibungen/{bi.group(1)}" if (bi := BI_MEDIEN.match(qid)) else None,
         angebotsfrist=frist,
         veroeffentlicht_am=veroeffentlicht_am,
         volltext=voll,

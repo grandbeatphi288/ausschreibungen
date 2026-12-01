@@ -246,10 +246,11 @@ _KENNUNG_WIRT = {
 _LOS_IN_ADRESSE = re.compile(r"/([0-9a-f-]{36})/[^?]*\?(?:.*&)?lot=(\d+)")  # bayvebe, deutsche-evergabe: „…/<uuid>/awardnotice?lot=2“
 _SUBREPORT = re.compile(r"subreport\.de/(e\d{6,})")  # nur Schutz, kein Schlüssel
 _NETSERVER_VORGANG = re.compile(r"(?<![0-9a-z-])54321-tender-[0-9a-f]+-[0-9a-f]+(?![0-9a-f-])")
+_BI = re.compile(r"\bbi-?medien\.de/(?:\S*/)?(d4\d{8})\b")  # B_I MEDIEN: Seite der Bekanntmachung, bei jeder Quelle
 _STUECKE = re.compile(r"[/?&=#;]+")
 # Arten, deren verschiedene Kennungen verschiedene Bekanntmachungen sind, wenn auch Nummer oder Titel abweichen.
 # UUIDs nicht: deutsche-evergabe und DB vergeben bei jeder Neuveröffentlichung eine neue.
-KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "nt", "eo", "ev", "dab"})
+KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "nt", "eo", "ev", "dab", "bi"})
 
 
 def _eindeutige_kennung(stueck: str) -> tuple[str, str] | None:
@@ -266,6 +267,8 @@ def kennungen(a: Angaben) -> list[tuple[str, str]]:
     for k in _NETSERVER_VORGANG.findall((a.vergabeunterlagen_url or "").lower()):
         if ("nt", k) not in ergebnis:
             ergebnis.append(("nt", k))
+    if bi := _BI.search((a.vergabeunterlagen_url or "").lower()):
+        ergebnis.append(("bi", bi.group(1)))
     return ergebnis
 
 

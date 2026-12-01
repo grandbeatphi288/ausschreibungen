@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -43,6 +44,7 @@ PLATZ_WARNSCHWELLE_PROZENT = 80
 FEHLSCHLAEGE_BIS_WARNUNG = 3
 LOGDATEI = "laeufe.jsonl"
 FUNDSTELLENDATEI = "fundstellen.jsonl"
+BI_CODES_DATEI = "bi-medien-codes.txt"
 
 Starter = Callable[..., subprocess.CompletedProcess]
 
@@ -198,6 +200,11 @@ def _alerts_befehl() -> str:
     return f"docker compose -f {server.COMPOSE_DATEI} exec -T app ausschreibungen alerts"
 
 
+def _bi_codes_befehl() -> str:
+    # B_I-Kennungen im Bestand für den nächsten Crawl (1.12.2026, crawler/bi_medien.py)
+    return f"docker compose -f {server.COMPOSE_DATEI} exec -T app ausschreibungen bi-codes"
+
+
 def _archiv_skript(ziel: Ziel) -> str:
     # Gibt die Pfade (stdin, einer je Zeile) aus, die im Archiv des Servers als Datei vorliegen.
     return f"cd {shlex.quote(ziel.archiv)} && while IFS= read -r p; do [ -f \"$p\" ] && printf '%s\\n' \"$p\"; done; true"
@@ -321,6 +328,12 @@ def uebergeben(
             melden(f"Validierung angestoßen: Exit {val.returncode}")
             if val.returncode != 0:
                 ergebnis.warnungen.append(f"Validierung auf dem Server Exit {val.returncode}")
+            # 7b2. Kennungen auf bi-medien.de, die andere Quellen nennen; scheitert das, bleibt die Datei der letzten Nacht
+            bi = starten(ziel.fernbefehl(_bi_codes_befehl()))
+            kennungen = sorted({z.strip() for z in (bi.stdout or "").splitlines() if re.fullmatch(r"D4\d{8}", z.strip())})
+            if bi.returncode == 0 and kennungen:
+                (ablage.state / BI_CODES_DATEI).write_text("".join(f"{k}\n" for k in kennungen), encoding="utf-8")
+                melden(f"Kennungen bi-medien.de: {len(kennungen)}")
             # 7c. Warnungsprüfung (Phase 11); Exit 1 = neue Warnungen, siehe /dashboard
             alerts = starten(ziel.fernbefehl(_alerts_befehl()))
             ergebnis.alerts_rc = alerts.returncode

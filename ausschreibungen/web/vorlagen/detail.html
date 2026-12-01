@@ -46,6 +46,16 @@ ul.knapp { margin: 0; padding-left: 18px; }
   </div>
 </section>
 
+{% if unterlagen %}
+<section class="karte">
+  <h2>Vergabeunterlagen</h2>
+  {% for u in unterlagen %}
+  <p class="leise klein">Version {{ u.version }}, geladen {{ u.abgerufen_am.strftime("%d.%m.%Y") }}, {{ "%.1f"|format(u.bytes / 1000000) }} MB, aus {{ u.quelle }}</p>
+  <ul>{% for d in u.dateien %}<li><a href="/unterlagen/{{ u.id }}/{{ loop.index0 }}">{{ d.titel }}</a> <span class="leise klein">{{ "%.1f"|format(d.bytes / 1000000) }} MB</span></li>{% endfor %}</ul>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if modell.leistungstext %}
 <section class="karte">
   <h2>Leistung <span class="leise klein">({{ anzeige.TEXTQUELLEN.get(modell.leistungstext_quelle, modell.leistungstext_quelle) }})</span></h2>

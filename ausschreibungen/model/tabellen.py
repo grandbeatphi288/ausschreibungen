@@ -27,6 +27,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -244,6 +245,29 @@ class WarnungZeile(Basis):
     tatsaechlich: Mapped[str | None] = mapped_column(String(64))
     grund: Mapped[str | None] = mapped_column(Text)
     schluessel: Mapped[str | None] = mapped_column(String(255))
+
+
+class UnterlagenZeile(Basis):
+    """Geladene Vergabeunterlagen, eine Zeile je Version (Revision 0015, 1.12.2026). Verknüpft über (quelle, quell_id),
+    damit ein neu eingelesener Bestand sie nicht verliert; siehe ``ausschreibungen.unterlagen``."""
+
+    __tablename__ = "unterlagen"
+    __table_args__ = (
+        UniqueConstraint("familie", "schluessel", "version", name="uq_unterlagen"),
+        Index("ix_unterlagen_quell_id", "quell_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    familie: Mapped[str] = mapped_column(String(8), nullable=False)
+    schluessel: Mapped[str] = mapped_column(String(255), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    quelle: Mapped[str] = mapped_column(String(63), nullable=False)
+    quell_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    abgerufen_am: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ordner: Mapped[str] = mapped_column(String(255), nullable=False, comment="relativ zu /srv/ausschreibungen/unterlagen")
+    bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    dateien: Mapped[list] = mapped_column(JsonSpalte, nullable=False, comment="name, titel, bytes, sha256")
 
 
 class FundstelleZeile(Basis):

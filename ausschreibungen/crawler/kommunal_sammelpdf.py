@@ -91,6 +91,7 @@ class Stelle:
     silbentrennung: bool = False  # Welle 42 (Cuxhaven): getrennte Wörter in den Zellen („Auftragsgegen-/stand“) verbinden
     # Welle 42 (Forchheim): keine Tabelle, sondern Absätze; Regex auf den Text mit den Gruppen gegenstand, nummer, unternehmen
     textmuster: str | None = None
+    eine_kopfzeile: bool = False  # Welle 44 (Laatzen): kurze Zeilen mit leerer Spalte („Maurerarbeiten | Firma |“) sind kein Kopf
     weitere: tuple[str, ...] = ()  # Welle 39 (29.11.2026, VG Speicher): weitere Vergabeseiten derselben Stelle mit eigenem Sammel-PDF
 
     @property
@@ -124,6 +125,8 @@ STELLEN: tuple[Stelle, ...] = (
     # Welle 42 (01.12.2026): je eine Liste VOB/A und UVgO, „Ort der Auftragsausführung“ nennt die Maßnahme, „Datum der Veröffentlichung“
     Stelle("cuxhaven.de", "Stadt Cuxhaven", "NI", "/wirtschaft-unternehmen/vergabe-oeffentlicher-auftraege.html",
            r"ffentlichung(?:%20| )(?:VOB_A|UVgO)_Stand", koepfe=((r"Ort der Auftragsausführung", "massnahme"),), silbentrennung=True),
+    # Welle 44: Laatzen, eine Datei je Monat mit drei Tabellen (VOB beschränkt, VOB freihändig, UVgO), ohne Datum je Zeile
+    Stelle("laatzen.de", "Stadt Laatzen", "NI", "/de/ausschreibungen.html", r"/veroeffentlichung_erteilter_auftraege", stand_fuer_alle=r"erteilter", eine_kopfzeile=True),
     # Forchheim: „Information über vergebene Direktaufträge“, eine Datei je Monat
     Stelle("forchheim.de", "Stadt Forchheim", "BY", "/rathaus-service/aktuelles/ausschreibungen-vergaben", r"/20\d\d-\d\d_Info[^|]*\.pdf",
            textmuster=r"(?P<gegenstand>[^\n]+(?:\n(?!\s*\n)[^\n]+)*?)\s*\nVergabe/Nr\.:?\s*(?P<nummer>[^\n]+?)\s*\nName u(?:\.|nd) Anschrift des "
@@ -245,7 +248,7 @@ def tabellen_zeilen(pdf: bytes, stelle: Stelle) -> list[Zeile]:
     for seite in doc:
         for daten in _rohtabellen(seite, stelle.silbentrennung):
             kopfzeilen = []
-            while daten and _ist_kopf(daten[0]):
+            while daten and _ist_kopf(daten[0]) and not (stelle.eine_kopfzeile and (kopfzeilen or not KOPFWORT.search(daten[0][0]))):
                 kopfzeilen.append(daten.pop(0))
             if kopfzeilen:
                 breite = max(len(z) for z in kopfzeilen)

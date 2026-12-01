@@ -1,0 +1,15 @@
+# Vergabeunterlagen (1.12.2026), siehe scripts/unterlagen.sh. Installiert von deploy/wsl/install-timer.sh.
+[Unit]
+Description=Ausschreibungen: Vergabeunterlagen laden und übergeben
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PROJEKT@
+Environment=HOME=@HOME@
+ExecStart=/usr/bin/bash "@PROJEKT@/scripts/unterlagen.sh"
+TimeoutStartSec=15h
+Nice=15

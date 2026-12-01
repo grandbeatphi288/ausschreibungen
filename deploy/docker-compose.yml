@@ -70,6 +70,7 @@ services:
       TZ: Europe/Berlin
     volumes:
       - /srv/ausschreibungen/raw:/daten/raw
+      - /srv/ausschreibungen/unterlagen:/daten/unterlagen:ro
       - /srv/ausschreibungen/backups:/daten/backups
     ports:
       - "192.168.2.100:8000:8000"

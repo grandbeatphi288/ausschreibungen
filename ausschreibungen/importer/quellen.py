@@ -21,6 +21,7 @@ from ausschreibungen.crawler import (
     aok_ausschreibungen,
     aumass_websuche,
     bayvebe,
+    bi_medien,
     bsr_einkauf,
     dab_kommunal,
     deutsche_evergabe,
@@ -121,6 +122,7 @@ registrieren(aumass_websuche.KENNUNG, aumass_websuche.bekanntmachung_aus_datei)
 registrieren(vergabe24_whitelabel.KENNUNG, vergabe24_whitelabel.bekanntmachung_aus_datei, mit_dateiname=True)  # Welle 20: Quell-ID im Dateinamen
 registrieren(dab_kommunal.KENNUNG, dab_kommunal.bekanntmachung_aus_datei)  # Welle 21
 registrieren(service_bund.KENNUNG, service_bund.bekanntmachung_aus_datei)  # Welle 22
+registrieren(bi_medien.KENNUNG, bi_medien.bekanntmachung_aus_datei)  # Welle 43
 registrieren(aok_ausschreibungen.KENNUNG, aok_ausschreibungen.bekanntmachung_aus_datei)  # Welle 23: DTVP-Projektraum
 registrieren(kommunal_cross7.KENNUNG, kommunal_cross7.bekanntmachung_aus_datei)  # Welle 31: Meldung als JSON
 registrieren(kommunal_sammelpdf.KENNUNG, kommunal_sammelpdf.bekanntmachung_aus_datei)  # Welle 32: Tabellenzeile im Sammel-PDF

@@ -104,6 +104,7 @@ OHNE_DATUM = frozenset({
 # 01.12.2026 (Freigabe des Nutzers „Nur Titel-Datum leeren“): Datum ohne Erklärung in Titel, Linktext oder Überschrift („15.08.2018
 # Ersatzneubau …“). Ein Datum, das die Detailseite selbst nennt („Veröffentlicht am“, „Meldung vom“), gilt weiter
 OHNE_TITELDATUM = frozenset({
+    "leimen.de", "landkreis-waldshut.de", "wedel.de", "rhein-neckar-kreis.de", "esslingen.de", "landkreis-heilbronn.de", "saarbruecken.de",
     "kreis-kleve.de", "nk-se.de",
     "amt-miltzow.de", "artland.de", "kehl.de", "amt-goldberg-mildenitz.de", "stadt-walsrode.de", "triberg.de", "loitz.de",
     "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "amnf.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
@@ -3150,6 +3151,93 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("kreis-ploen.de", "Kreis Plön", "SH", (replace(
         _ik_detail("/B%C3%BCrgerservice/Ausschreibungen/", dateien=False), art=_V,
         bereich=(r'data-anchor="Erfolgte_Vergaben-VOB"', r"</main>|<footer"), datum_eigenschaft=True),)),
+))
+
+# --- Welle 44 (01.12.2026): Städte und Kreise mit einzelnen vergebenen Aufträgen (Restposten der Lücken-Liste, an den Seiten geprüft)
+_W44_ENDE = r"</main>|<footer"
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    Stelle("rhein-pfalz-kreis.de", "Rhein-Pfalz-Kreis", "RP", (Liste(
+        "/verwaltung-region/aktuelles/ausschreibungen-und-auftraege/", r"^/verwaltung-region/aktuelles/ausschreibungen-und-auftraege/[^/]*vergebene-auftraege.*\.pdf$", _V,
+        titel_vorspann=r"Vergebene Aufträge\s+(?:VOB|UVgO)[_\s]+"),)),
+    Stelle("bitburg-pruem.de", "Eifelkreis Bitburg-Prüm", "RP", (Liste(
+        "/aktuell/ausschreibungen/vergebene-auftraege/", r"^/aktuell/ausschreibungen/vergebene-auftraege/[^/]+/$", _V, bereich=(r"<h1", _W44_ENDE),
+        titel_vorspann=r"Information\s+(?:gemäß\s+§\s*30\s+UVgO\s+)?über\s+(?:den\s+)?vergebenen\s+Auftrag(?:\s+(?:gemäß|nach)\s+(?:§\s*\d+\s+(?:Abs\.\s*\d+\s+)?)?(?:UVgO|VOB/A))?\s*[–-]\s*",
+        titel_nachspann=r"\s*Mehr lesen.*$"),)),
+    Stelle("speyer.de", "Stadt Speyer", "RP", (Liste(
+        "/de/rathaus/verwaltung/ausschreibungen-und-vergaben/bekanntmachung-ueber-vergebene-auftraege/", r"/bekanntmachung-ueber-vergebene-auftraege/.+\.pdf$", _V),)),
+    Stelle("vg-rhein-selz.de", "Verbandsgemeinde Rhein-Selz", "RP", (Liste(
+        "/rathaus-politik/aktuelles/ausschreibungen/bekanntmachung-vergebener-auftraege/", r"/bekanntmachung-vergebener-auftraege/.+\.pdf$", _V),)),
+))
+DVV_DOKUMENTE = replace(DVV_DOKUMENTE, stellen=DVV_DOKUMENTE.stellen + (
+    # Weingarten: nur die Einträge „Information über Au(f)tragserteilung“; „Veröffentlicht: 24. November 2026“
+    Stelle("stadt-weingarten.de", "Stadt Weingarten", "BW", (Liste(
+        "/service-und-verwaltung/verwaltung/ausschreibungen", r"^/site/Weingarten-2023/get/documents_E-?\d+/.+/Ausschreibungen/.+\.pdf$", _V,
+        titel_vorspann=r"Information über Auf?t?ragserteilung:?\s*"),)),
+    Stelle("rhein-neckar-kreis.de", "Rhein-Neckar-Kreis", "BW", (Liste(
+        "/aktuelles/ausschreibungen", r"^/site/[^/]+/get/documents_E-?\d+/rhein-neckar-kreis/Daten/Ausschreibungen/Auftragsvergabe/.+\.pdf$", _V),)),
+    Stelle("esslingen.de", "Stadt Esslingen am Neckar", "BW", (Liste(
+        "/buergerservice/ausschreibungen", r"^/site/[^/]+/get/params_E-?\d+/\d+/.+\.pdf$",
+        art_muster=((r"Geplant", _P), (r"Vergabe|vergeben", _V)), titel_vorspann=r"(?:Geplant,\s*)?(?:beschränkte Ausschreibung|freihändige Vergabe|Verhandlungsvergabe),\s*(?:VOB|UVgO),\s*"),)),
+))
+HIRSCH_WOELFL = replace(HIRSCH_WOELFL, stellen=HIRSCH_WOELFL.stellen + (
+    Stelle("leimen.de", "Stadt Leimen", "BW", (Liste(
+        "/bauen-wirtschaft/ausschreibungen/bekanntmachung-vergebener-auftraege-gem-20-abs-3-vob/a", r"^/fileadmin/.+/Bekanntmachung_vergebener_Aufträge_gem.+\.pdf$", _V,
+        titel_nachspann=r"\s*PDF-Dokument.*$"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    Stelle("westoverledingen.de", "Gemeinde Westoverledingen", "NI", (Liste(
+        "/gemeinde/ausschreibungen", r"^/fileadmin/.+/vergebene_Ausschreibungen/.+\.pdf$", _V),)),
+    Stelle("landkreis-waldshut.de", "Landkreis Waldshut", "BW", (Liste(
+        "/aktuelles/bekanntmachungen/", r"^/fileadmin/Bekanntmachungen/.*(?:vergebener_Auftrag|Auftragsvergabe).*\.pdf$", _V,
+        titel_vorspann=r"Auftragsvergabe nach (?:VOB-A|UVgO):\s*", titel_nachspann=r",\s*(?:\d{1,2}\.\s*\w+\s+20\d\d)?$"),)),
+    Stelle("schleswig.de", "Stadt Schleswig", "SH", (Liste(
+        "/aktuelles/ausschreibungen", r"^/aktuelles/details-12/news/information-nach-[^/]+$", art_muster=((r"beabsichtigte", _P), (r"erteilung", _V)),
+        bereich=(r"<main\b", _W44_ENDE), titel_quelle="//h1", titel_text=r"Vergabenummer:?\s*[^\n]*\n(.+?)\n(?:Information nach|a\)|Öffentlicher Auftraggeber|Auftraggeber)"),)),
+    Stelle("wedel.de", "Stadtentwässerung Wedel", "SH", (Liste(
+        "/rathaus-politik/kommunale-betriebe/stadtentwaesserung/ausschreibungen-und-vergaben",
+        r"^/rathaus-politik/kommunale-betriebe/stadtentwaesserung/newsdetail/[^/]*vergebenen-auftrag[^/]*$", _V, bereich=(r"<main\b", _W44_ENDE),
+        titel_vorspann=r"Information nach § \d+ Abs(?:atz|\.) \d (?:UVgO|VOB/A) über einen vergebenen Auftrag für\s+", titel_nachspann=r"\s+Die Stadtentwässerung.*$"),)),
+    Stelle("aurich.de", "Stadt Aurich", "NI", (Liste(
+        "/buergerinformation/ausschreibungen/ex-post-transparenz.html", r"^/fileadmin/.+/Ausschreibungen/.+\.pdf$", _V,
+        bindestrich=True, titel_vorspann=r"FD15 \d+ \d+[ -]+(?:EX Post Information\s+)?", titel_nachspann=r"[\s_-]*(?:TED)?\.pdf$"),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    Stelle("kreis-vg.de", "Landkreis Vorpommern-Greifswald", "MV", (replace(
+        _ik_detail("/Landkreis/%C3%96ffentliche-Bekanntmachungen/Bekanntmachungen-der-Zentralen-Vergabestelle/", dateien=False), art=_V,
+        gesperrt=r"object=tx,3079", ausschluss=r"Kriterien$",
+        bereich=(r"<h2[^>]*>\s*Informationen (?:ü|&uuml;)ber vergebene", _W44_ENDE)),)),
+    Stelle("kreis-oh.de", "Kreis Ostholstein", "SH", (replace(
+        _ik_detail("/B%C3%BCrger-Kreis-Verwaltung/B%C3%BCrgerservice/Ausschreibungen-Vergabeverfahren/", dateien=False), art=_V,
+        bereich=(r"<h3[^>]*>\s*Vergebene Auftr\S+ nach", r"<h3[^>]*>\s*Vorinformationen"), titel_quelle="liste", titel_vorspann=r"Veröffentlichung über einen erfolgten Direktauftrag für\s+(?:die\s+)?",
+        titel_nachspann=r"\s*©.*$"),)),
+    Stelle("landkreis-wuerzburg.de", "Landkreis Würzburg", "BY", (Liste(
+        "/B%C3%BCrger-Politik-Verwaltung/B%C3%BCrgerservice-A-bis-Z/Ausschreibungen/", r"^/output/download\.php\?file=", _V,
+        abfrage_behalten=r"^/output/download\.php$", bereich=(r"<h2[^>]*>\s*Vergebene Auftr", _W44_ENDE), titel_nachspann=r"\s*\(PDF.*$",
+        gesperrt=r"^/output/download\.php"),)),
+    # Salzwedel: nur „Bekanntmachungen von Auftragsvergaben“
+    Stelle("salzwedel.de", "Hansestadt Salzwedel", "ST", (Liste(
+        "/Stadt/Bekanntmachungen/?La=1", r"^/output/download\.php\?fid=[\d.]+PDF$", _V, abfrage_behalten=r"^/output/download\.php$", datum_eigenschaft=True,
+        bereich=(r"<h2[^>]*>\s*Bekanntmachungen von Auftragsvergaben", _W44_ENDE), titel_nachspann=r"\s*:?\s*PDF(?:-Datei)?[:,].*$"),)),
+))
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    Stelle("ilmenau.de", "Stadt Ilmenau", "TH", (Liste(
+        "/ausschreibungen", r"^/de/buergerservice/aktuelles/ausschreibungen/[^/]+/vergebene-leistungen/[^/]+/$", _V),)),
+    Stelle("saarbruecken.de", "Landeshauptstadt Saarbrücken", "SL", (Liste(
+        "/wirtschaft/ausschreibungen_vergaben/auftragsvergaben", r"^/wirtschaft/ausschreibungen_vergaben/auftragsvergaben/detail_vergebene_auftraege/article-\w+$", _V),)),
+    Stelle("geretsried.de", "Stadt Geretsried", "BY", (Liste(
+        "/oeffentliche-ausschreibungen-beschaffung", r"^/user_uploads/.+/zuschlagsbekanntmachung/.+\.pdf$", _V, kontext="p", ausschluss=r"^Nähere Information(?:en)? zur Auftragsvergabe finden|^finden Sie",
+        titel_vorspann=r"Nähere Information(?:en)? zur Auftragsvergabe\s+(?:der\s+)?", titel_nachspann=r"\s*finden Sie\s*(?:hier)?\.?.*$"),)),
+    Stelle("landkreis-heilbronn.de", "Landkreis Heilbronn", "BW", (Liste(
+        "/bekanntmachung-vergebener-auftraege-nach-ausschreibung.6437.htm", r"^/bekanntmachung-vergabe-.+-pdf\.\d+\.htm$", _V,
+        titel_vorspann=r"(?:\d\d\.\d\d\.\d{4}\s*-\s*)?Bekanntmachung Vergabe\s+", titel_nachspann=r"\s*\(pdf.*$"),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    Stelle("osterode.de", "Stadt Osterode am Harz", "NI", (Liste(
+        "/rathaus-politik-service/aktuelles-veroeffentlichungen/ausschreibungen-vergaben/erteilte-auftragsvergaben/", r"^/downloads/datei/[\w=%/+-]+$", _V,
+        titel_nachspann=r"\s*\(\d+ kB\)$"),)),
+    Stelle("springe.de", "Stadt Springe", "NI", (Liste(
+        "/wirtschaftinspringe/vergaben/veroeffentlichte-vergaben/", r"^/portal/meldungen/[^/]+-24600\.html$", _V, titel_vorspann=r"Vergabe:\s*", titel_quelle="liste",
+        bereich=(r'class="meldungsliste', r"</main>|<footer|id=\"foot"), folgeseiten=True),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

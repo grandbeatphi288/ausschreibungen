@@ -42,6 +42,7 @@ DTVP_KENNUNG = re.compile(r"Satellite/(?:public/company/project|notice)/(CX[A-Z0
 COSINEX = {"dtvp", "vergabe-niedersachsen", "vergabemarktplatz-brandenburg"} | set(COSINEX_INSTANZEN)
 ZIELE = {"deutsche-evergabe"} | COSINEX
 SERVICE_BUND = "service-bund"
+BI_MEDIEN = "bi-medien"
 LAENGER = 1.5  # so viel länger muss ein fremder Text sein, um den eigenen zu ersetzen
 RANG = {"pdf": 3, "eforms": 2, "seite": 1}
 DE_GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -280,20 +281,24 @@ def service_bund_fuellen(sitzung: Session) -> int:
     from ausschreibungen.importer.gruppen import fristtag, normalisieren, vergleichstitel
 
     B = BekanntmachungZeile
-    offen = sitzung.execute(select(B.id, B.gruppe_id, B.bekanntmachungsart, B.titel, B.angebotsfrist, func.length(B.volltext)).where(
+    offen = sitzung.execute(select(B.id, B.gruppe_id, B.bekanntmachungsart, B.titel, B.angebotsfrist, func.length(B.volltext), B.vergabeunterlagen_url).where(
         B.quelle == SERVICE_BUND, B.volltext_quelle == "seite", B.gruppe_id.is_not(None))).all()
     gruppen = sorted({z.gruppe_id for z in offen})
     kandidaten: dict[tuple, list] = {}
     for start in range(0, len(gruppen), 500):
         abfrage = select(
             B.id, B.gruppe_id, B.bekanntmachungsart, B.titel, B.quelle, B.volltext_quelle, B.referenznummer, B.angebotsfrist, B.felder["los_nr"].label("los"),
-            func.length(B.volltext).label("laenge"))
+            func.length(B.volltext).label("laenge"), B.vergabeunterlagen_url)
         for z in sitzung.execute(abfrage.where(B.gruppe_id.in_(gruppen[start : start + 500]), B.quelle != SERVICE_BUND, B.volltext.is_not(None))):
             kandidaten.setdefault((z.gruppe_id, z.bekanntmachungsart, normalisieren(vergleichstitel(z.quelle, z.titel))), []).append(z)
+            # B_I MEDIEN: dieselbe Kennung im Link, auch wenn der Titel anders lautet („Baumpflege: Totholz entfernen“)
+            if z.quelle == BI_MEDIEN:
+                kandidaten.setdefault((z.gruppe_id, z.bekanntmachungsart, z.vergabeunterlagen_url), []).append(z)
     zahl = 0
-    for zeilen_id, gruppe_id, art, titel, frist, laenge in offen:
+    for zeilen_id, gruppe_id, art, titel, frist, laenge, url in offen:
         je_quelle: dict[str, list] = {}
-        for k in kandidaten.get((gruppe_id, art, normalisieren(titel)), []):
+        gleiche = kandidaten.get((gruppe_id, art, normalisieren(titel)), [])
+        for k in gleiche + [x for x in kandidaten.get((gruppe_id, art, url), []) if x not in gleiche]:
             je_quelle.setdefault(k.quelle, []).append(k)
         wahl = [k for ks in je_quelle.values() if len({(k.referenznummer, str(k.los)) for k in ks}) == 1
                 for k in ks if k.laenge > LAENGER * (laenge or 0)

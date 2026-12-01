@@ -1200,6 +1200,54 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("traunstein.com", "Landkreis Traunstein", "BY", (Liste(
         "/aktuelles/ausschreibungen/ausschreibungen-tiefbau", r'<div class="accordion">', bereich=(r"<main\b", r"</main>|<footer"),
         titel_html=r'class="accordion__header__title">(.*?)</span>', pflicht=r"an\s+(?:die\s+)?(?:Firma|Fa\.)", ende=r"</section>", art=_V, auftraggeber=()),)),
+    # --- Welle 44 (01.12.2026): Restposten der Städte und Kreise ---
+    # St. Ingbert: nummerierte Liste (Auftraggeber, Unternehmen, Verfahren, Gegenstand, Ende der Veröffentlichung)
+    Stelle("st-ingbert.de", "Mittelstadt St. Ingbert", "SL", (Liste(
+        "/info-service/aktuelles/vergabestelle/", r"<p>(?:<[a-z]+[^>]*>)*Vergabe(?:</[a-z]+>)*</p>\s*<ol", bereich=(r"Vergabebekanntmachung nach", r"</main>|<footer"),
+        titel_html=r"(?:<li[^>]*>.*?</li>\s*){3}<li[^>]*>(.*?)</li>", pflicht=r"^Veröffentlichung bis", ende=r"</ol>", art=_V, auftraggeber=()),)),
+    Stelle("ludwigsfelde.de", "Stadt Ludwigsfelde", "BB", (Liste(
+        "/rathaus-und-buergerservice/rathaus/ausschreibungen/", r"<p><strong>Bauvorhaben", bereich=(r"Veröffentlichung vergebener Aufträge", r"</main>|<footer"),
+        titel_vorspann=r"Bauvorhaben\s+", pflicht=r"beauftragten Unternehmens", ende=r"<hr", art=_V, auftraggeber=()),)),
+    # Görlitz: laufende und vergebene Verfahren in einem Text; „(Bekanntmachung vom 27.10.2026 bis 27.04.2027)“
+    Stelle("goerlitz.de", "Stadt Görlitz", "SN", (Liste(
+        "/Ausschreibungen-1.html", r"<p><strong>Information (?:ü|&uuml;)ber einen vergebenen Auftrag", titel=(r"Leistung",), titel_zusatz=r"Maßnahme/ Ort der Ausführung",
+        zusatz_ohne_wiederholung=True, datum_muster=r"\(Bekanntmachung vom\s*\d{1,2}\.\d{1,2}\.\d{4}", pflicht=r"^Beauftragtes Unternehmen", ende=r"<p><strong>Vergabenummer|</main>|<footer",
+        art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    Stelle("celle.de", "Stadt Celle", "NI", (Liste(
+        "/Stadt/Stadtverwaltung/Auftragsvergaben-Ex-Post-Transparenz-/", r"<h[23][^>]*>", bereich=(r"<h2[^>]*>\s*Liste der vergebenen", r"</main>|<footer"),
+        pflicht=r"^Auftragnehmer", ende=r"</table>", art=_V, auftraggeber=()),)),
+    Stelle("lk-vr.de", "Landkreis Vorpommern-Rügen", "MV", (Liste(
+        "/Willkommen/Ausschreibungen/", r'<h2 class="toggler-title">', bereich=(r"IV\. Erteilte", r"</main>|<footer"), titel_vorspann=r"(?:VOB|UVgO|VgV|VOL|SL)\s+[\w./-]+\s+(?:-\s+)?(?:Ausschreibung\s+)?",
+        pflicht=r"beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    Stelle("vogtlandkreis.de", "Vogtlandkreis", "SN", (Liste(
+        "/Service-und-Verwaltung/Landratsamt/Ausschreibungen-Bau-Liefer-und-Dienstleistungen/", r'<h2 class="accordion-title"',
+        bereich=(r"<h2[^>]*>\s*Ver(?:ö|&ouml;)ffentlichung vergebener", r"Ver(?:ö|&ouml;)ffentlichung beabsichtigter|</main>|<footer"), pflicht=r"^Beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    Stelle("sonneberg.de", "Stadt Sonneberg", "TH", (Liste(
+        "/rathaus/ausschreibungen-und-vergabe/vergebene-auftraege.html", r'<section class="ce_accordionSingle', datum_muster=r"^Veröffentlichung ab:?\s*\d{1,2}\.\d{1,2}\.\d{4}",
+        pflicht=r"beauftragten Unternehmens", ende=r"</section>", art=_V, auftraggeber=()),), www=False),
+    Stelle("barsinghausen.de", "Stadt Barsinghausen", "NI", (Liste(
+        "/rathaus/buergerservice/veroeffentlichungen/vergaben-erteilte-auftraege/", r"<table[^>]*>\s*<tbody>\s*<tr>\s*<td[^>]*>\s*<p>Auftraggeber",
+        titel=(r"Auftragsgegenstand",), titel_zusatz=r"Art und Umfang der Leistung", zusatz_ohne_wiederholung=True, pflicht=r"beauftragten", ende=r"</table>", art=_V, auftraggeber=()),)),
+    Stelle("landkreis-stade.de", "Landkreis Stade", "NI", (Liste(
+        "/portal/seiten/vergaben-901000240-20350.html?rubrik=901000001", r"Auftragnehmer", tabelle=True, bereich=(r"Ex-Post-Transparenz", r"</main>|<footer"),
+        titel=(r"Ausschreibung",), titel_nachspann=r"\s+-\s+(?:Freihändige Vergabe|Beschränkte Ausschreibung|Verhandlungsvergabe).*$", art=_V, auftraggeber=()),)),
+    Stelle("bergkamen.de", "Stadt Bergkamen", "NW", (Liste(
+        "/rat-verwaltung-finanzen-stadtinfos/anliegen-von-a-z/anliegen-lebenslagen-a-b/beschaffung-ausschreibungen-vergabe/ausschreibungen-vergabe/", r'<table id="table_\d+"',
+        bereich=(r"Veröffentlichung durchgeführter Vergaben", r"</main>|<footer"), titel=(r"Art und Umfang der Leistung",), datum_muster=r"^Veröffentlicht:?\s*\d{1,2}\.\d{1,2}\.\d{4}",
+        pflicht=r"Beauftragtes Unternehmen", ende=r"</table>", art=_V, auftraggeber=()),)),
+    Stelle("hansestadt-uelzen.de", "Hansestadt Uelzen", "NI", (Liste(
+        "/aktuell/ausschreibungen/auftragsvergaben", r'<div class="Accordion-item ', titel_vorspann=r"Auftragsvergabe\s+(?:für|eines|einer|der|von)\s+",
+        pflicht=r"Auftragnehmers", ende=r"Begründung für die", art=_V, auftraggeber=()),)),
+    Stelle("vg-westerburg.de", "Verbandsgemeinde Westerburg", "RP", (Liste(
+        "/unsere-verbandsgemeinde/allgemeine-informationen/vergabeverfahren-bieterdatenbank/", r"Name des beauftragten", tabelle=True,
+        titel=(r"Art und Umfang der Leistung", r"Auftrags-?\s*gegenstand"), art=_V, auftraggeber=()),)),
+    Stelle("lehrte.de", "Stadt Lehrte", "NI", (Liste(
+        "/stadt-und-verwaltung/verwaltung/vergabeverfahren/", r"Auftragnehmer", tabelle=True, titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    Stelle("vg-nieder-olm.de", "Verbandsgemeinde Nieder-Olm", "RP", (Liste(
+        "/politik-verwaltung/zentrale-vergabestelle/beschraenkte-ausschreibungen/", r"Auftragnehmer", tabelle=True, titel=(r"Maßnahme",), art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    Stelle("vg-l.de", "Verbandsgemeinde Leiningerland", "RP", (Liste(
+        "/rathaus/vergabe/bekanntmachung-vergebener-auftraege/", r"Auftragnehmer", tabelle=True, titel=(r"Auftragsgegenstand",), titel_nachspann=r"\s*>\s*Information über.*$", art=_V,
+        auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

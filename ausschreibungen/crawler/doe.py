@@ -297,6 +297,7 @@ def _fabriken() -> dict:
         aok_ausschreibungen,
         aumass_websuche,
         bayvebe,
+        bi_medien,
         bsr_einkauf,
         dab_kommunal,
         deutsche_evergabe,
@@ -356,6 +357,7 @@ def _fabriken() -> dict:
         vergabe24_whitelabel.KENNUNG: vergabe24_whitelabel.Vergabe24WhitelabelAdapter,  # Welle 20
         dab_kommunal.KENNUNG: dab_kommunal.DabKommunalAdapter,  # Welle 21
         service_bund.KENNUNG: service_bund.ServiceBundAdapter,  # Welle 22
+        bi_medien.KENNUNG: bi_medien.BiMedienAdapter,  # Welle 43
         aok_ausschreibungen.KENNUNG: aok_ausschreibungen.AokAusschreibungenAdapter,  # Welle 23
         kommunal_cross7.KENNUNG: kommunal_cross7.KommunalCross7Adapter,  # Welle 31
         kommunal_sammelpdf.KENNUNG: kommunal_sammelpdf.KommunalSammelpdfAdapter,  # Welle 32

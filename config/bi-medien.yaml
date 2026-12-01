@@ -1,0 +1,20 @@
+# bi-medien: B_I MEDIEN, eigene Vergabeplattform „B_I eVergabe“ (Kennungen D…), Welle 43 (1.12.2026, crawler/bi_medien.py).
+# Hinweis des Nutzers. Öffentliche Seiten ohne Konto (Gatsby, Seitendaten als JSON); Länder- und Ortsseiten als Listen. Die
+# gesammelten Einträge anderer Plattformen (A…) und private Bauvorhaben (B…) liegen hinter einer Bezahlschranke und werden nicht
+# gelesen. robots.txt sperrt nur /upload. Nutzungsbedingungen nicht geprüft: Testphasen-Freigabe des Nutzers.
+kennung: bi-medien
+name: B_I MEDIEN – B_I eVergabe
+basis_url: https://bi-medien.de/ausschreibungsdienste/ausschreibungen
+land: DE
+region: bundesweit
+zugangsart: api
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 10.0
+prioritaet: 2
+welle: 43
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-12-01
+befund_quelle: https://bi-medien.de/robots.txt
+freigabe: testphase

@@ -37,7 +37,7 @@ set -a
 set +a
 : "${POSTGRES_USER:?}" "${POSTGRES_DB:?}"
 
-mkdir -p "$SERVER_WURZEL"/postgres "$SERVER_WURZEL"/raw/incoming "$SERVER_WURZEL"/raw/archive "$SERVER_WURZEL"/backups
+mkdir -p "$SERVER_WURZEL"/postgres "$SERVER_WURZEL"/raw/incoming "$SERVER_WURZEL"/raw/archive "$SERVER_WURZEL"/backups "$SERVER_WURZEL"/unterlagen/_listen
 
 dc() { docker compose -f "$COMPOSE" "$@"; }
 

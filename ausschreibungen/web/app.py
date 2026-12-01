@@ -32,7 +32,8 @@ from ausschreibungen.categories.katalog import Katalog, standard_katalog
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.ablage import datenverzeichnis
 from ausschreibungen.model import db
-from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, modell_aus_zeile
+from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, modell_aus_zeile, UnterlagenZeile
+from ausschreibungen.unterlagen.eintragen import zu_bekanntmachung
 from ausschreibungen.web import anzeige
 from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, optionen, suchen
 
@@ -306,8 +307,24 @@ def detail(request: Request, zeile_id: int) -> HTMLResponse:
             "verfahren": _verfahren(sitzung, zeile),
             "rohdatei_da": _rohdatei_pfad(zeile) is not None,
             "begleitdateien": _begleitdateien(zeile),
+            "unterlagen": zu_bekanntmachung(sitzung, zeile),
         }
         return vorlagen.TemplateResponse(request, "detail.html", kontext)
+
+
+@app.get("/unterlagen/{unterlagen_id}/{nr}")
+def unterlagen_datei(unterlagen_id: int, nr: int) -> Response:
+    """Vergabeunterlagen immer als Download, nie im Browser angezeigt (fremde Dateien)."""
+    from fastapi.responses import FileResponse
+
+    from ausschreibungen.unterlagen.eintragen import dateipfad
+
+    with _sitzung() as sitzung:
+        zeile = sitzung.get(UnterlagenZeile, unterlagen_id)
+        pfad = dateipfad(datenverzeichnis() / "unterlagen", zeile, nr) if zeile else None
+    if pfad is None:
+        raise HTTPException(404, "Datei nicht gefunden")
+    return FileResponse(pfad, media_type="application/octet-stream", filename=pfad.name, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/bekanntmachung/{zeile_id}/rohdatei")

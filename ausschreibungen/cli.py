@@ -246,6 +246,67 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_unterlagen(args: argparse.Namespace) -> int:
+    """Vergabeunterlagen (1.12.2026): ``auftraege`` und ``eintragen`` auf dem Server, ``lauf`` und ``stand`` auf dem Notebook."""
+    import json
+    import time
+    from dataclasses import asdict
+
+    if args.aktion in ("auftraege", "eintragen"):
+        import os
+
+        from sqlalchemy.orm import Session
+
+        from ausschreibungen.model import db
+        from ausschreibungen.unterlagen import auftraege, eintragen
+
+        engine = db.engine_fuer(args.url or os.environ["AUSSCHREIBUNGEN_DB_URL"])
+        with Session(engine) as sitzung:
+            if args.aktion == "auftraege":
+                for a in auftraege.auftraege(sitzung):
+                    print(json.dumps(asdict(a), ensure_ascii=False))
+            else:
+                wurzel = Path(os.environ.get("AUSSCHREIBUNGEN_DATEN", "/daten")) / "unterlagen"
+                print(f"{eintragen.eintragen(sitzung, wurzel)} Unterlagen eingetragen")
+        engine.dispose()
+        return 0
+
+    from ausschreibungen import server, sync
+    from ausschreibungen.crawler.ablage import Ablage
+    from ausschreibungen.unterlagen import lauf
+
+    ablage = Ablage(args.daten)
+    stand = lauf.Stand(ablage.state / "unterlagen.sqlite")
+    if args.aktion == "stand":
+        for (familie, zustand), n in sorted(stand.zaehlen().items()):
+            print(f"{familie:4} {zustand:10} {n}")
+        print(f"noch nicht übergeben: {len(stand.offen())}")
+        return 0
+    ziel, wurzel = sync.ziel_aus(args.ziel), ablage.wurzel / "unterlagen"
+    wurzel.mkdir(parents=True, exist_ok=True)
+
+    def melden(zeile: str) -> None:
+        print(zeile, flush=True)
+
+    sync.abbruch_bei_sigterm()
+    try:
+        if not args.nur_uebergabe:
+            if server.wecken() != 0:
+                raise sync.SyncFehler("Server nicht geweckt")
+            liste = lauf.auftraege_holen(ziel)
+            melden(f"{len(liste)} Aufträge")
+            ende = time.time() + args.minuten * 60
+            melden(f"Ergebnis: {dict(lauf.laden(liste, stand, wurzel, lade_alle_plattformen(args.verzeichnis), ende=ende, limit=args.limit, melden=melden))}")
+        if not args.nur_laden:
+            if server.wecken() != 0:
+                raise sync.SyncFehler("Server nicht geweckt")
+            melden(f"{lauf.uebergeben(stand, wurzel, ziel, melden=melden)} Verfahren übergeben")
+    except sync.SyncFehler as fehler:
+        print(f"Abbruch: {fehler}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _cmd_sync(args: argparse.Namespace) -> int:
     from ausschreibungen import sync
     from ausschreibungen.crawler.ablage import Ablage
@@ -498,6 +559,27 @@ def _cmd_geo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bi_codes(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model.bi_codes import codes_im_bestand
+    from ausschreibungen.model import db
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    engine = db.engine_fuer(url)
+    with Session(engine) as sitzung:
+        for code in codes_im_bestand(sitzung, datetime.now().year):
+            print(code)
+    engine.dispose()
+    return 0
+
+
 def _cmd_gruppen(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
@@ -737,11 +819,27 @@ def _parser() -> argparse.ArgumentParser:
     p_ueber.add_argument("--partner", type=int, default=5, help="so viele Plattformen mit den meisten gemeinsamen Texten je Zeile (Standard 5)")
     p_ueber.set_defaults(func=_cmd_ueberschneidung)
 
+    p_bi = sub.add_parser("bi-codes", help="Kennungen auf bi-medien.de, die Links und Texte anderer Quellen nennen (Server; für den Crawl)")
+    p_bi.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_bi.set_defaults(func=_cmd_bi_codes)
+
     p_gruppen = sub.add_parser("gruppen", help="Dubletten-Gruppen und Verfahren (Vorinformation → Ausschreibung → Vergabe) für den ganzen Bestand neu aufbauen (Server)")
     p_gruppen.add_argument("aktion", choices=("neu",))
     p_gruppen.add_argument("--probe", action="store_true", help="nur zählen, nichts speichern")
     p_gruppen.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_gruppen.set_defaults(func=_cmd_gruppen)
+
+    p_unt = sub.add_parser("unterlagen", help="Vergabeunterlagen offener Ausschreibungen laden und auf dem Server ablegen")
+    p_unt.add_argument("aktion", choices=("lauf", "stand", "auftraege", "eintragen"))
+    p_unt.add_argument("--url", help="Datenbank-URL (auftraege, eintragen)")
+    p_unt.add_argument("--ziel", help="wie bei sync")
+    p_unt.add_argument("--daten", type=Path)
+    p_unt.add_argument("--verzeichnis", type=Path, default=KONFIG_VERZEICHNIS)
+    p_unt.add_argument("--minuten", type=int, default=480, help="Zeitfenster für das Laden (Standard 480)")
+    p_unt.add_argument("--limit", type=int, help="höchstens so viele Verfahren je Familie (Probe)")
+    p_unt.add_argument("--nur-laden", action="store_true")
+    p_unt.add_argument("--nur-uebergabe", action="store_true")
+    p_unt.set_defaults(func=_cmd_unterlagen)
 
     p_db = sub.add_parser("db", help="Datenbank migrieren oder Stand prüfen (SQLite oder PostgreSQL)")
     p_db.add_argument("aktion", choices=("upgrade", "status"))
