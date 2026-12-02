@@ -3449,6 +3449,48 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
         ausschluss=r"Informationsblatt|Datenschutz"),), www=False),
 ))
 
+# --- Welle 50 (02.12.2026): öffentliche Einrichtungen (Hochschulen, Forschungsinstitute) mit eigener Liste vergebener Aufträge ---
+_MPG_EXPOST = dict(abfrage_behalten=r"/expost$", abfrage_weg=r"seite=\d+", folgeseiten=True, art=_V,
+                   folgeseite_muster=r'<a class="next_page"[^>]*\shref="([^"]+)"',
+                   bereich=(r'<div class="teaser-list">', r'<nav aria-label="Paginierung"'))
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Max-Planck-Gesellschaft, Beschafferprofil „Ex Post“: alle Institute, Vergaben der letzten vier Wochen, getrennt nach Bau (vob) und
+    # Liefer-/Dienstleistungen (vol), je zehn auf einer Seite mit Folgeseiten; die Detailseite nennt Institut, Auftragnehmer und
+    # Vergabeart. Der Seitenparameter fällt aus der Adresse, weil die Einträge beim Nachrücken die Seite wechseln. Ohne die Ausschlüsse
+    # der Welle 18 („Sanierung Wohnung“ ist hier eine Bauleistung, kein Wohnungsangebot)
+    Stelle("mpg.de", "Max-Planck-Gesellschaft zur Förderung der Wissenschaften e. V.", "BY", (
+        Liste("/de/einkauf/beschafferprofil/expost?seite=1&type=vob", r"^/de/einkauf/beschafferprofil/expost\?aid=\d+(?:&|$)", **_MPG_EXPOST),
+        Liste("/de/einkauf/beschafferprofil/expost?seite=1&type=vol", r"^/de/einkauf/beschafferprofil/expost\?aid=\d+(?:&|$)", **_MPG_EXPOST))),
+    # fem Forschungsinstitut Edelmetalle + Metallchemie „Vergabeveröffentlichungen“: Bekanntmachungen vergebener Aufträge als Datei
+    Stelle("fem-online.de", "fem Forschungsinstitut Edelmetalle + Metallchemie", "BW", (_so18(
+        "/aktuelle-ausschreibungen-und-vergabeveroeffentlichungen/", r"^/storage/\d{4}/\d\d/[^/]+\.pdf$", art=_V),), www=False),
+    # Deutsches Institut für Kautschuktechnologie „Auftragsvergaben“: Gegenstand im Listenpunkt, Datei „Information Auftragsvergabe …“
+    # (die „Öffentliche Bekanntmachung …“-Dateien derselben Liste sind Ausschreibungen)
+    Stelle("dikautschuk.de", "Deutsches Institut für Kautschuktechnologie e. V.", "NI", (_so18(
+        "/institut/auftragsvergaben/", r"^/fileadmin/files/ausschreibungen/Information[ _]Auftragsvergabe[^/]*\.pdf$", art=_V,
+        titel_nachspann=r"\s*\(\s*PDF", bereich=(r"<main\b|<body\b", r"</main>|<footer")),)),
+    # Musikhochschule Mannheim „Vergabeverfahren“: „<Jahr>_<Gegenstand>_Bekanntmachung vergebener Aufträge“
+    Stelle("muho-mannheim.de", "Staatliche Hochschule für Musik und Darstellende Kunst Mannheim", "BW", (_so18(
+        "/service/ausschreibungen/vergabeverfahren/", r"^/fileadmin/user_upload/Upload/Dokumente/[^/]+/[^/]*[Bb]ekanntmachung[^/]*\.pdf$", art=_V,
+        titel_vorspann=r"\d{4}_", titel_nachspann=r"_\s*Bekanntmachung vergebene|\s+-\s+Bekanntmachung vergebene"),)),
+    # Max-Planck-Institut für Psychiatrie „Beschafferprofil“: Vergabebekanntmachungen nach § 30 UVgO als Datei
+    Stelle("psych.mpg.de", "Max-Planck-Institut für Psychiatrie", "BY", (_so18(
+        "/2286860/beschafferprofil", r"^/\d+/bekanntmachung_(?:der_)?vergabe_[^/]+\.pdf$", art=_V),)),
+    # IMMS Ilmenau „Öffentliche Vergabe“: Vergabebekanntmachungen als Datei
+    Stelle("imms.de", "IMMS Institut für Mikroelektronik- und Mechatronik-Systeme gemeinnützige GmbH", "TH", (_so18(
+        "/ueber-uns/regularien/oeffentliche-vergabe.html", r"^/fileadmin/redaktion/institut/vergabe/Vergabebekanntmachung_[^/]+\.pdf$", art=_V),)),
+    # Bad Langensalza „Vergebene Aufträge“: Formblätter 341 als Datei (Kommune aus derselben Suche)
+    Stelle("badlangensalza.de", "Stadt Bad Langensalza", "TH", (_so18(
+        "/rathaus/ausschreibungen/vergebene-auftraege/", r"^/wp-content/uploads/sites/2/\d{4}/\d\d/[^/]+\.pdf$", art=_V,
+        ausschluss=r"Netzbetreiber"),), www=False),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    # Amt Mecklenburgische Schweiz „Bekanntgabe über die Zuschlagserteilungen“: davor eine NOLIS-Hinweisseite (Freigabe des Nutzers
+    # 02.12.2026 für alle solchen Zwischenseiten)
+    Stelle("amt-mecklenburgische-schweiz.de", "Amt Mecklenburgische Schweiz", "MV", (_no18(
+        "/bekanntmachungen/ausschreibungen-vergaben/bekanntgabe-ueber-die-zuschlagserteilungen/", art=_V, hinweisseite=True),)),
+))
+
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
 
 FAMILIEN: dict[str, Familie] = {f.kennung: f for f in (IES, IONAS, CONTENTXXL, WORDPRESS, CONTAO, TYPO3, PIXELPIONIERE, VOGELSBERG, ZWECKVERBAENDE,

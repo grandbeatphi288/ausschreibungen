@@ -1421,6 +1421,62 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("ottenbach.de", "Gemeinde Ottenbach", "BW", (Liste(
         "/rathaus-gemeinderat/ausschreibungen/vergebene-auftraege", r'<div id="c\d+" class="contentelement"><h3',
         bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), pflicht=r"Beauftragte Firma", art=_V, auftraggeber=()),)),
+    # --- Welle 50 (02.12.2026): öffentliche Einrichtungen (Hochschulen, Forschungsinstitute) mit eigener Liste vergebener Aufträge ---
+    # DZNE „Vergebene Aufträge“ (§ 30 UVgO): Tabelle mit Datum, Unternehmen, Vergabeart, Leistung und Zeitraum
+    Stelle("dzne.de", "Deutsches Zentrum für Neurodegenerative Erkrankungen e. V. (DZNE)", "NW", (Liste(
+        "/ueber-uns/ausschreibungen-veroeffentlichungen/vergebene-auftraege/", r"Name des Unternehmens", tabelle=True,
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # Universität Bonn „Veröffentlichung von bereits durchgeführten Vergaben“ (§ 30 UVgO, § 20 VOB/A): Absätze „Am <Datum>“ mit Angaben
+    Stelle("uni-bonn.de", "Rheinische Friedrich-Wilhelms-Universität Bonn", "NW", (Liste(
+        "/de/universitaet/organisation/universitaetsverwaltung/dezernat-5-finanzen/ausschreibungen",
+        r'<span style="text-decoration(?:-line)?: underline;">Am \d', bereich=(r"Folgende Aufträge wurden vergeben", r"</main>|<footer"),
+        titel=(r"Auftragsgegenstand",), pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # Hochschule Hof „Öffentliche Ausschreibungen“: Aufklappliste „MM_JJJJ Bekanntmachung über einen vergebenen Auftrag: …“
+    Stelle("hof-university.de", "Hochschule für angewandte Wissenschaften Hof", "BY", (Liste(
+        "/hochschule/aktuelles/oeffentliche-ausschreibungen.html", r'<div class="accordion-item">',
+        titel_vorspann=r"\d\d_\d{4}\s*Bekanntmachung über einen vergebenen Auftrag:\s*", pflicht=r"beauftragten Unternehmens", art=_V,
+        auftraggeber=()),)),
+    # OTH Regensburg „aktuelle Vergabebekanntmachungen“: Tabelle (Unternehmen, Verfahren, Leistung, Datum der Zuschlagerteilung)
+    Stelle("oth-regensburg.de", "Ostbayerische Technische Hochschule Regensburg", "BY", (Liste(
+        "/die-oth/organisation/hochschulverwaltung/abteilung-finanzen/vergabeveroeffentlichungen", r"Name des beauftragten", tabelle=True,
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # TH Aschaffenburg „Vergaberechtliche Veröffentlichungen“ (§ 30 UVgO): Tabelle mit „Datum der Veröffentlichung“
+    Stelle("th-ab.de", "Technische Hochschule Aschaffenburg", "BY", (Liste(
+        "/hochschule/aktuelles/amtliche-veroeffentlichungen/vergaberechtliche-veroeffentlichtungen/", r"Auftragnehmerin", tabelle=True,
+        titel=(r"Art und Umfang der Leistung",), datum_muster=r"^Datum der Veröffentlichung:\s*\d\d\.\d\d\.\d{4}", art=_V, auftraggeber=()),)),
+    # Hochschule Offenburg „Ausschreibungen“ (§ 30 UVgO): je Vergabe eine eigene Tabelle ohne Spaltenköpfe, Leistung in der vierten Spalte
+    Stelle("hs-offenburg.de", "Hochschule Offenburg", "BW", (Liste(
+        "/hochschule/ausschreibungen", r'<table style="width: 1550px;" class="contenttable">',
+        bereich=(r"nach Zuschlagserteilung über Auftragsvergaben", r"</main>|<footer"),
+        titel_html=r"(?:<td\b[^>]*>(?:(?!</td>).)*</td>\s*){6}<td\b[^>]*>(.*?)</td>", ende=r"</table>", art=_V, auftraggeber=()),)),
+    # Hochschule Trier (mit Umwelt-Campus Birkenfeld) „Bekanntmachung vergebener Aufträge“: Aufklappliste je Vergabenummer
+    Stelle("hochschule-trier.de", "Hochschule Trier", "RP", (Liste(
+        "/hochschule/aktuelles/bekanntmachung-vergebener-auftraege", r"<a class=accordion__header[^>]*>\s*20\d\d-", titel=(r"Auftragsgegenstand",),
+        pflicht=r"^Auftragnehmer", art=_V),)),
+    # Bayerische Akademie der Wissenschaften „Vergabebekanntmachungen“: Absätze „Vergabebekanntmachung gem. § 30 UVgO <Datum>“
+    Stelle("badw.de", "Bayerische Akademie der Wissenschaften", "BY", (Liste(
+        "/akademie/vergabebekanntmachungen", r"<p>Vergabebekanntmachung gem\. § 30 UVgO<br>", titel=(r"Art und Umfang der Leistungen",),
+        datum_muster=r"^\d\d\.\d\d\.\d{4}$", pflicht=r"beauftragtes Unternehmen", ende=r"</div>", art=_V, auftraggeber=()),), www=False),
+    # Leibniz-Institut für Plasmaforschung (INP) „Vergebene Verträge“: Absätze „Datum: …“, „Leistung: …“, „Bezuschlagtes Unternehmen“
+    Stelle("inp-greifswald.de", "Leibniz-Institut für Plasmaforschung und Technologie e. V. (INP)", "MV", (Liste(
+        "/aktuelles/vergabeverfahren/vergebene-vertraege", r"<hr>\s*<p>Datum:", titel=(r"Leistung",), datum_muster=r"^Datum:\s*\d\d\.\d\d\.\d{4}",
+        pflicht=r"Bezuschlagtes Unternehmen", ende=r"</div>", art=_V, auftraggeber=()),)),
+    # Leibniz-Institut für Atmosphärenphysik „Vergebene Aufträge“ (§ 20 VOB/A): „… hat für die Leistung „…“ am … einen Zuschlag erteilt“
+    Stelle("iap-kborn.de", "Leibniz-Institut für Atmosphärenphysik e. V. an der Universität Rostock", "MV", (Liste(
+        "/organisationsstruktur/verwaltung/vergabe/vergebene-auftraege", r"<p><strong>Vergabenummer:", titel_html=r"für die Leistung\s*„(.*?)“",
+        pflicht=r"Bezuschlagtes Unternehmen", ende=r"</div>", art=_V, auftraggeber=()),)),
+    # Leibniz-Gemeinschaft, Geschäftsstelle „Vergaben“ (§ 30 UVgO): Aufklappliste mit Auftraggeber, Vorgangsnummer und Auftragnehmer
+    Stelle("leibniz-gemeinschaft.de", "Leibniz-Gemeinschaft", "BE", (Liste(
+        "/ueber-uns/organisation/geschaeftsstelle/vergaben", r'<button class="js-collapse-trigger', pflicht=r"^Auftragnehmer", art=_V,
+        auftraggeber=()),)),
+    # Leibniz-Institut für Wissensmedien (Stiftung Medien in der Bildung) „Vergebene Aufträge“: Tabelle (dieselben Angaben darunter als Karten)
+    Stelle("iwm-tuebingen.de", "Leibniz-Institut für Wissensmedien (IWM)", "BW", (Liste(
+        "/de/ausschreibungen", r"Name des beauftragten Unternehmens", tabelle=True, bereich=(r">Vergebene Aufträge<", r"</main>|<footer"),
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),), www=False),
+    # DHBW Lörrach „Auftragsvergaben“ (§ 30 UVgO): Tabelle (Auftrag, Unternehmen, Verfahren, Art und Umfang, Zeitraum)
+    Stelle("dhbw-loerrach.de", "Duale Hochschule Baden-Württemberg Lörrach", "BW", (Liste(
+        "/dhbw-loerrach/aktuelles/auftragsvergaben", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftrag",),
+        titel_zusatz=r"Art und Umfang", art=_V, auftraggeber=()),), www=False),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
