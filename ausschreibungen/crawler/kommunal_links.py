@@ -3406,6 +3406,49 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     Stelle("weser-aue.de", "Samtgemeinde Weser-Aue", "NI", (_no18("/rathaus-politik/vergaben/ex-post-transparenz/", art="vergabebekanntmachung"),)),
 ))
 
+# --- Welle 49 (02.12.2026): restliche kleine Kommunen (Datei- und Detaillisten) ---
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Wiesmoor „Auftragsvergaben (Ex-post-Transparenz)“: city_info-Dokumente, teils „(veröffentlicht: …)“ im Linktext
+    Stelle("wiesmoor.de", "Stadt Wiesmoor", "NI", (_so18(
+        "/Aktuelles/Ausschreibungen.htm/Bekanntmachungen/Auftragsvergaben-Ex-post-Transparenz-der-Stadt-Wiesmoor.html",
+        r"^/city_info/display/dokument/show\.cfm\?region_id=\d+&id=\d+$", abfrage_behalten=r"/show\.cfm$", art=_V,
+        bereich=(r"Es liegen zurzeit folgende Auftragsvergaben vor", r"</main>|<footer"),
+        datum_text=r"\(veröffentlicht:\s*(\d{1,2}\.\d{1,2}\.\d{4})\)", titel_nachspann=r"\s*\(veröffentlicht:[^)]*\)\s*$"),)),
+    # VG Westerwald-Obereichsfeld „Bauamt“: Dateitabellen je Gemeinde, gemischt mit Plänen; nur die Zuschlagserteilungen
+    Stelle("westerwald-obereichsfeld.de", "Verwaltungsgemeinschaft Westerwald-Obereichsfeld", "TH", (_so18(
+        "/verwaltungsgemeinschaft/bauamt/", r"^/wp-content/uploads/.+\.pdf$", art=_V, ausschluss=r"^(?!(?s:.)*zuschlagserteilung)|^Download\b"),)),
+    # Berghaupten „Vergebene Aufträge bei beschränkten Ausschreibungen“: Zuschlagserteilungen als Datei
+    Stelle("berghaupten.de", "Gemeinde Berghaupten", "BW", (_so18(
+        "/gemeinde--politik/gemeindeverwaltung/ausschreibungen", r"\.(?:pdf|PDF)$", art=_V,
+        bereich=(r"Vergebene Aufträge bei beschränkten Ausschreibungen", r"</main>|<footer"), titel_vorspann=r"Zuschlagserteilung\s+"),)),
+    # Schellerten „Ex Post-Bekanntmachungen“: Dateien mit Vergabenummer im Linktext
+    Stelle("schellerten.info", "Gemeinde Schellerten", "NI", (_so18(
+        "/Wirtschaft/Auftragsvergabe/", r"^/media/custom/\d+_\d+_\d+\.PDF$", art=_V, bereich=(r"Ex Post-Bekanntmachungen", r"</main>|<footer")),)),
+    # Wagenfeld „Ausschreibungen“: Abschnitt „Ex-post-Transparenz“ mit Meldungen (das Datum ist die letzte Änderung)
+    Stelle("wagenfeld.de", "Gemeinde Wagenfeld", "NI", (_so18(
+        "/rathaus-und-politik/aktuelles/ausschreibungen/", r"^/portal/pressemitteilungen/[^/]+-\d+-\d+\.html$", art=_V,
+        bereich=(r"hat folgende Aufträge vergeben", r"Ex-ante-Transparenz")),)),
+    # Dörentrup „Vergabestelle“: Abschnitt „Zuschlagserteilung“ mit Dateien
+    Stelle("doerentrup-lippe.de", "Gemeinde Dörentrup", "NW", (_so18(
+        "/Rathaus-Politik/B%C3%BCrgerservice-Rathaus/Vergabestelle/", r"^/media/custom/\d+_\d+_\d+\.PDF$", art=_V,
+        bereich=(r"Zuschlagserteilung:", r"</main>|<footer")),)),
+    # Sexau „Ausschreibungen gemäß § 20 (3) VOB/A“: Meldungen, der Gegenstand steht in der Überschrift neben „Mehr erfahren“
+    Stelle("sexau.de", "Gemeinde Sexau", "BW", (_so18(
+        "/rathaus-service/neuigkeiten/ausschreibungen/seite-1/suche", r"^/rathaus-service/neuigkeiten/ausschreibungen/\d+/[^/]+$", art=_V,
+        titel_modul=(r"<h3\b", r"<h3\b[^>]*>(.*?)</h3>")),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    # Samtgemeinde Meinersen „Auftragsvergaben (Ex-post-Transparenz)“: Meldungen mit Datum
+    Stelle("sg-meinersen.de", "Samtgemeinde Meinersen", "NI", (_ik18(
+        "/Wirtschaft-Bauen/Ausschreibungen-Vergaben/Auftragsvergaben-Ex-post-Transparenz-/", art=_V, titel_nachspann=r"\s+Die Samtgemeinde Meinersen\b.*$"),)),
+))
+WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
+    # Brake „Vergabe von Aufträgen“: Abschnitt „Ex-post-Transparenz“ mit Dateien seit 2018
+    Stelle("brake.de", "Stadt Brake (Unterweser)", "NI", (_wp18(
+        "/politik-verwaltung/rathaus/vergabe-von-auftraegen/", art=_V, titel_vorspann=r"Ex[-_ ]?[Pp]ost[- ](?:Veröffentlichung|Transparenz)\s*[–-]\s*",
+        ausschluss=r"Informationsblatt|Datenschutz"),), www=False),
+))
+
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
 
 FAMILIEN: dict[str, Familie] = {f.kennung: f for f in (IES, IONAS, CONTENTXXL, WORDPRESS, CONTAO, TYPO3, PIXELPIONIERE, VOGELSBERG, ZWECKVERBAENDE,

@@ -1317,6 +1317,110 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("bietigheim.de", "Gemeinde Bietigheim", "BW", (Liste(
         "/web/wirtschaft_ausschreibungen_vergeben.html", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
         rubrik=r'<div class="listrow-headline">.*?</div>', titel_rubrik=True, rubrik_vorspann=r"Vergaben für die\s+", art=_V, auftraggeber=()),)),
+    # --- Welle 49 (02.12.2026): restliche kleine Kommunen mit vergebenen Aufträgen als Text oder Tabelle ---
+    # Buchen „Vergebene Aufträge“: Tabelle (Verfahren, Gegenstand, Ort, Unternehmen, Zeitraum)
+    Stelle("buchen.de", "Stadt Buchen (Odenwald)", "BW", (Liste(
+        "/buergerservice/ausschreibungen-und-vergaben/vergebene-auftraege.html", r"Beauftragtes Unternehmen", tabelle=True, titel=(r"Auftragsgegenstand",),
+        art=_V, auftraggeber=()),)),
+    # Neukieritzsch „Vergabeinformation gemäß § 20 VOB/A“: je Maßnahme eine Überschrift und eine Tabelle der Lose
+    Stelle("neukieritzsch.de", "Gemeinde Neukieritzsch", "SN", (Liste(
+        "/vergabeinformation-gemaess-%C2%A7-20-vob/a", r"beauftragten", tabelle=True, titel=(r"Auftrags-?\s*gegenstand",), rubrik=r"<h5\b.*?</h5>",
+        titel_rubrik=True, art=_V, auftraggeber=()),)),
+    # Samtgemeinde Spelle: je Mitgliedsgemeinde eine Tabelle (Ort, Gegenstand, Unternehmen, Verfahren)
+    Stelle("spelle.de", "Samtgemeinde Spelle", "NI", (Liste(
+        "/rathaus-politik/aktuelles/ausschreibungen/", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        titel_zusatz=r"Ort der Ausführung", art=_V, auftraggeber=()),)),
+    # Bissendorf „ex-post-Transparenz“: Vergabeübersicht als Tabelle
+    Stelle("bissendorf.de", "Gemeinde Bissendorf", "NI", (Liste(
+        "/Wirtschaft/Vergabeportal/ex-post-Transparenz.htm", r"Name des beauftragten Unternehmens", tabelle=True,
+        titel=(r"Auftragsgegenstand \(VOB\) bzw\. Art und Umfang der Leistung \(VOL\)",), pflicht=r"^Name des beauftragten Unternehmens:\s*\S", art=_V,
+        auftraggeber=()),)),
+    # Markt Reisbach „VOB – Vergebene Aufträge“: Tabelle (Gegenstand, Ort, Leistung, Fachfirma)
+    Stelle("reisbach.de", "Markt Reisbach", "BY", (Liste(
+        "/vob-vergebene-auftraege", r"beauftragte Fachfirma", tabelle=True, titel=(r"Auftragsgegenstand",), titel_zusatz=r"Art und Umfang der Leistung",
+        art=_V, auftraggeber=()),)),
+    # Ribnitz-Damgarten „Vergaben“: je Auftrag eine kleine Tabelle mit „Datum der Veröffentlichung“ und der Bekanntmachung als Datei
+    Stelle("ribnitz-damgarten.de", "Stadt Ribnitz-Damgarten", "MV", (Liste(
+        "/politik-verwaltung/stadtverwaltung/ausschreibungen-vergaben/vergaben", r'<div class="table-wrapper">',
+        titel_html=r"<tbody>\s*<tr>\s*<td>\s*<strong>(.*?)</strong>", datum_muster=r"Datum der Veröffentlichung\s*\d\d\.\d\d\.\d{4}", ende=r"</table>",
+        art=_V, auftraggeber=()),)),
+    # Heiligenhafen „Erteilte Aufträge“ (Reiter): Tabelle mit Vergabenummer, Gegenstand (Spalte „Vergabeverfahren“), Verfahren und Formblatt
+    Stelle("heiligenhafen.de", "Stadt Heiligenhafen", "SH", (Liste(
+        "/stadtverwaltung-politik/auftragsvergaben/", r"Vergabenummer", tabelle=True, bereich=(r"Erteilte Aufträge", r"</main>|<footer"),
+        titel=(r"Vergabeverfahren",), art=_V, auftraggeber=()),)),
+    # Bad Lauchstädt „Übersicht über vergebene Aufträge“: Tabelle mit „Erschienen am“
+    Stelle("goethestadt-bad-lauchstaedt.de", "Stadt Bad Lauchstädt", "ST", (Liste(
+        "/seite/690419/vergabeinformationen.html", r"Erschienen am", tabelle=True, titel=(r"Ausschreibung",),
+        datum_muster=r"^Erschienen am:\s*\d\d\.\d\d\.\d{4}", art=_V, auftraggeber=()),)),
+    # Amt Schrevenborn „Vergebene Aufträge“: Aufklappliste je Auftrag der amtsangehörigen Gemeinden; einmal steht „Vergabe“ als Auftraggeber
+    Stelle("amt-schrevenborn.de", "Amt Schrevenborn", "SH", (Liste(
+        "/Amt-Gemeinden/Amt-Schrevenborn/Ausschreibungen/Vergebene-Auftr%C3%A4ge/", r'<h2 class="accordion-title"', pflicht=r"beauftragten Unternehmens",
+        art=_V, auftraggeber=(r"Auftraggeber",), auftraggeber_text=((r"^Vergabe$", "Amt Schrevenborn"),)),)),
+    # Calau „Auftragsvergabe“: „Mitteilung über die Auftragsvergabe gemäß …“, darunter der Gegenstand fett, im Text „… der Auftrag erteilt“
+    Stelle("calau.de", "Stadt Calau", "BB", (Liste(
+        "/seite/372457/auftragsvergabe.html", r'<p class="tiny_p" style="text-align:center;">(?:<span[^>]*>)+<strong>Mitteilung über die Auftragsvergabe',
+        titel_html=r"Mitteilung über die Auftragsvergabe.*?</p>.*?<strong>(.*?)</strong>", pflicht=r"(?:Zuschlag|Auftrag) erteilt", art=_V, auftraggeber=()),)),
+    # Brakel „Auftragsbekanntmachungen“: je Maßnahme eine Aufklappliste, je Gewerk eine Überschrift mit den Angaben darunter
+    Stelle("brakel.de", "Stadt Brakel", "NW", (Liste(
+        "/Bauen-Wohnen/Bauen/%C3%96ffentliche-Ausschreibungen/", r"<h3>", bereich=(r"<h3>Auftragsbekanntmachungen</h3>", r"</main>|<footer"),
+        titel_zusatz=r"Ort der Ausführung", zusatz_ohne_wiederholung=True, pflicht=r"^Name des beauftragten Unternehmens:[ \t\xa0]*\S", ende=r"</p>",
+        art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    # Lügde „Ausschreibungen“: Aufklappliste je vergebenem Auftrag mit Angaben als Aufzählung
+    Stelle("luegde.de", "Stadt Lügde", "NW", (Liste(
+        "/Service-Verwaltung/Ausschreibungen/", r'<h2 class="accordion-title"', titel=(r"Auftragsgegenstand",), pflicht=r"[Bb]eauftragte", art=_V,
+        auftraggeber=()),), www=False),
+    # Bendorf „Vergebene Aufträge (Subreport)“: Listenpunkte „Verfahren, Gegenstand, beauftragtes Unternehmen: …“
+    Stelle("bendorf.de", "Stadt Bendorf", "RP", (Liste(
+        "/verwaltung-rat/ausschreibungen/", r'<li class="list-item unordered-list-item">', bereich=(r"Vergebene Aufträge \(Subreport\)", r"</ul>"),
+        titel_html=r"<li[^>]*>[^,<]*,\s*([^<]*?),\s*beauftragtes Unternehmen", pflicht=r"beauftragtes Unternehmen", ende=r"</li>", art=_V, auftraggeber=()),)),
+    # Heusweiler „Vergabebekanntmachung nach § 20 Abs. 3 VOB/A“: Aufklappliste mit Baumaßnahme, Leistung und Auftragnehmer
+    Stelle("heusweiler.de", "Gemeinde Heusweiler", "SL", (Liste(
+        "/bauen-umwelt/ausschreibungen/", r'<div class="panel-heading" role="tab"', bereich=(r"Vergabebekanntmachung nach &sect; 20 Abs\. 3 VOB/A<br>", r"</main>|<footer"),
+        titel=(r"Leistung",), titel_zusatz=r"Baumaßnahme", pflicht=r"Auftragnehmer", art=_V, auftraggeber=()),)),
+    # Zeuthen „„ex-Post“ Bekanntmachungen“: Artikel mit unterstrichenen Beschriftungen
+    Stelle("zeuthen.de", "Gemeinde Zeuthen", "BB", (Liste(
+        "/Ausschreibungen-617888.html", r'<div id="article_\d+" class="article', bereich=(r"„ex-Post“ Bekanntmachungen", r"</main>|<footer"),
+        titel=(r"Auftragsgegenstand",), pflicht=r"Beauftragten Unternehmens", art=_V, auftraggeber=()),)),
+    # Markdorf „Veröffentlichung vergebener Aufträge“: eine Vergabe mit fett beschrifteten Absätzen
+    Stelle("markdorf.de", "Stadt Markdorf", "BW", (Liste(
+        "/stadt-buerger/service-information/ausschreibungen/veroeffentlichung-vergebener-auftraege",
+        r'<h2 class="element-header text-left"><span>Veröffentlichung vergebener', titel=(r"Auftragsgegenstand",), pflicht=r"beauftragten Unternehmens",
+        art=_V, auftraggeber=()),)),
+    # Bexbach „Bekanntmachung erfolgter Vergaben oberhalb von 25.000 €“: „Bekanntmachung über die erfolgte Vergabe (Ex-post-Transparenz)“
+    Stelle("bexbach.de", "Stadt Bexbach", "SL", (Liste(
+        "/aktuelles/service-info/bekanntmachung-erfolgter-vergaben-oberhalb-von-25000-eur", r"<h2>\s*Bekanntmachung über die erfolgte Vergabe",
+        titel=(r"Auftragsgegenstand",), pflicht=r"beauftragten Unternehmens", art=_V, auftraggeber=()),)),
+    # Samtgemeinde Sickte „Ex-post-Transparenz“: je Auftrag ein Absatz (Auftraggeber, Ort, Gegenstand, Auftragnehmer, Volumen)
+    Stelle("sickte.de", "Samtgemeinde Sickte", "NI", (Liste(
+        "/Bauen-und-Umwelt/Bauen/Ver%C3%B6ffentlichung-von-Auftragsvergaben-Ex-post-Transparenz-/", r"<p>Auftraggeber:",
+        bereich=(r"<h6>[^<]*gibt folgende Auftragsverfahren bekannt", r'<div class="randspalte|</main>|<footer'), titel=(r"Auftragsgegenstand",),
+        pflicht=r"^Auftragnehmer", ende=r"</p>", art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    # Hessisch Oldendorf „Info Vergabe“: Absätze je Auftrag, durch Linien getrennt, Gegenstand fett (2020–2026)
+    Stelle("hessisch-oldendorf.de", "Stadt Hessisch Oldendorf", "NI", (Liste(
+        "/rathaus-politik/aktuelles/info-vergabe/", r"<hr\s*/?>\s*<p><strong>", bereich=(r'id="nolis_content_site"', r"</main>|<footer"),
+        pflicht=r"Beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    # Bad Belzig „Vergabe“: Zuschlagserteilungen je Halbjahr, je Auftrag „Auftragsgegenstand: …“ fett mit Aufzählung darunter
+    Stelle("bad-belzig.de", "Stadt Bad Belzig", "BB", (Liste(
+        "/seite/622992/vergabe.html", r"<strong>Auftragsgegenstand:", titel=(r"Auftragsgegenstand",), pflicht=r"beauftragten Unternehmens", ende=r"</p>",
+        art=_V, auftraggeber=()),)),
+    # Harztor „Bekanntmachungen zu Vergaben“: Kacheln „Information gemäß § 20 (3) VOB/A über die Zuschlagserteilung“ mit dem Gegenstand
+    # (die Beiträge verlinken nur per Skript)
+    Stelle("harztor.de", "Gemeinde Harztor", "TH", (Liste(
+        "/bauamt/vergaben/", r'<div data-elementor-type="loop-item"',
+        titel_html=r'Zuschlagserteilung</h2>.*?<h2 class="elementor-heading-title[^"]*">(.*?)</h2>', pflicht=r"Zuschlagserteilung", art=_V,
+        auftraggeber=()),)),
+    # Samtgemeinde Eilsen „Bekanntmachungen“: Reiter je Gemeinde, „Bekanntmachung Vergabe …“ mit nummerierten Angaben
+    Stelle("samtgemeinde-eilsen.de", "Samtgemeinde Eilsen", "NI", (Liste(
+        "/content/aktuelles/bekanntmachungen/", r"<h2>Bekanntmachung Vergabe\b", titel_html=r"<h2>Bekanntmachung Vergabe\s*(.*?)</h2>",
+        pflicht=r"beauftragten Unternehmens", ende=r'<div class="clearfix">', art=_V, auftraggeber=()),)),
+    # Dettingen unter Teck „Informationen über beschränkte Ausschreibungen nach Zuschlagserteilung gemäß § 20 Abs. 3 VOB/A“
+    Stelle("dettingen-teck.de", "Gemeinde Dettingen unter Teck", "BW", (Liste(
+        "/ausschreibungen.html", r"<h2[^>]*>\s*Informationen über beschränkte Ausschreibungen nach Zuschlagserteilung", titel=(r"Maßnahme",),
+        titel_zusatz=r"Leistung", pflicht=r"Beauftragter Unternehmer", ende=r"</main>|<footer|<ul\b", art=_V, auftraggeber=()),)),
+    # Ottenbach „Vergebene Aufträge“: „Bekanntgabe der Vergabeentscheidungen“ je Inhaltselement, Gegenstand als Überschrift
+    Stelle("ottenbach.de", "Gemeinde Ottenbach", "BW", (Liste(
+        "/rathaus-gemeinderat/ausschreibungen/vergebene-auftraege", r'<div id="c\d+" class="contentelement"><h3',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), pflicht=r"Beauftragte Firma", art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
