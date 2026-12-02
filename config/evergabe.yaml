@@ -4,6 +4,8 @@
 # selbst braucht ein Konto (nicht genutzt). Jeder Lauf liest alle Stellen (~673 Abrufe ≈ 56 min), Details nur für neue
 # Vergabe-IDs. robots.txt erlaubt /auftraege (nur einzelne Bots gesperrt); die AGB untersagen automatisierten Abruf ohne
 # Vereinbarung: nur Testphase mit Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), 5 s Abstand, Heimnetz.
+# Pausiert (Nutzerentscheidung 02.12.2026): seit dem 26.11. antwortet das Verzeichnis jede Nacht mit HTTP 418 der CloudWAF
+# (Bot-Sperre, docs/sperren.md), 27 Abrufe ohne Ergebnis. Bestand und Adapter bleiben; zurück auf „aktiv“ nur auf Wunsch des Nutzers.
 kennung: evergabe
 name: evergabe.de – Ausschreibungsverzeichnis
 basis_url: https://www.evergabe.de/auftraege/suche-ueber-vergabestellen
@@ -13,7 +15,7 @@ produktfamilie: AI Vergabe@Net / evergabe.de
 rate_limit_sekunden: 5.0
 prioritaet: 1
 welle: 19
-status: aktiv
+status: pausiert
 befund_nutzung: verbot
 befund_robots: erlaubt
 befund_datum: 2026-11-21
