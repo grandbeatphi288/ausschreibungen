@@ -5,6 +5,9 @@
 # Bekanntes nur als Fundstelle. Seit 22.11.2026 ist plattform-aumass pausiert (Nutzerentscheidung): die Websuche läuft
 # allein in eigener Kette; wird plattform-aumass wieder aktiv, läuft sie wieder in dessen Kette danach. Der Host sperrte unsere IP vom 13. bis 20.11. nach 30–53
 # Abrufen: 30 s Abstand, der erste Fehler beendet den Lauf, keine Umgehung. EU-weite Verfahren (-EU) übergangen.
+# Pausiert (Nutzerentscheidung 02.12.2026): der Host nimmt seit dem 27.11. jede Nacht nach 20–25 Abrufen keine Verbindung
+# mehr an, am 02.12. auch nicht im Browser des Nutzers; der nächtliche Abruf hielt die Sperre am Leben (docs/sperren.md). Bestand und
+# Adapter bleiben; zurück auf „aktiv“ nur auf Wunsch des Nutzers und nicht aus einer neuen IP-Adresse ohne Zustimmung des Betreibers.
 # robots.txt „Disallow: /“: Testphasen-Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), Daten nur im Heimnetz.
 kennung: aumass-websuche
 name: aumass – öffentliche Suche www.aumass.de
@@ -16,7 +19,7 @@ produktfamilie: aumass
 rate_limit_sekunden: 30.0
 prioritaet: 2
 welle: 19
-status: aktiv
+status: pausiert
 befund_nutzung: eingeschraenkt
 befund_robots: verbot
 befund_datum: 2026-11-21
