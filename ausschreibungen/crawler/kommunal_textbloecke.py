@@ -1248,6 +1248,55 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("vg-l.de", "Verbandsgemeinde Leiningerland", "RP", (Liste(
         "/rathaus/vergabe/bekanntmachung-vergebener-auftraege/", r"Auftragnehmer", tabelle=True, titel=(r"Auftragsgegenstand",), titel_nachspann=r"\s*>\s*Information über.*$", art=_V,
         auftraggeber=()),)),
+    # --- Welle 46 (02.12.2026): kleine Kommunen mit vergebenen Aufträgen als Text oder Tabelle (Lesung der Recherche 01.12., an den Seiten geprüft) ---
+    # Werlte: je Auftrag ein Block „Information nach § 20 Abs. 2 VOB/A über einen vergebenen Auftrag (ex post)“, nummerierte Angaben
+    Stelle("sgwerlte.de", "Samtgemeinde Werlte", "NI", (Liste(
+        "/unsere-samtgemeinde/aktuelles/ausschreibungen/ex-post-transparenz/", r"<p><strong>Information nach § 20 Abs\. 2 VOB/A über einen vergebenen Auftrag",
+        titel=(r"(?:\d\s*)?Maßnahme",), titel_zusatz=r"(?:\d\s*)?Auftragsgegenstand", zusatz_ohne_wiederholung=True, pflicht=r"Beauftragtes Unternehmen",
+        ende=r"<hr", art=_V, auftraggeber=(r"(?:\d\s*)?Auftraggeber",)),)),
+    # Beverungen „Auftragsvergabe – aktuelles Jahr“: Weblication-Aufklappblöcke, Überschrift = Objekt und Gewerk
+    Stelle("beverungen.de", "Stadt Beverungen", "NW", (Liste(
+        "/de/stadt/bauen-wohnen/auftragsvergabe.php", r'<h3 class="accordionHeader ', titel_html=r'class="accordionHeaderCaption"[^>]*>(.*?)</span>',
+        pflicht=r"beauftragtes Unternehmen", art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    # Amt Brüssow „abgeschlossene Vergabeverfahren“ (letzte 6 Monate): eine Tabelle, Jahreszeilen als Gruppen
+    Stelle("amt-bruessow.de", "Amt Brüssow (Uckermark)", "BB", (Liste(
+        "/seite/742561/abgeschlossene-vergabeverfahren.html", r"beauftragten", tabelle=True, titel=(r"Auftrag",), art=_V, auftraggeber=()),)),
+    # Molbergen: drei Tabellen (ex ante, ex post VOB, UVgO); nur die mit „Beauftragte Firma“
+    Stelle("molbergen.de", "Gemeinde Molbergen", "NI", (Liste(
+        "/buergerservice/infopoint/auftragsvergaben/", r"Beauftragte Firma", tabelle=True, titel=(r"Auftragsgegenstand",),
+        titel_zusatz=r"Art und voraus\S*\s*sichtlicher Umfang\s*der Leistungen", art=_V, auftraggeber=()),)),
+    Stelle("bad-gandersheim.de", "Stadt Bad Gandersheim", "NI", (Liste(
+        "/buergerservice-rat/virtuelles-rathaus/ausschreibungen/", r"Ausführende Firma", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    Stelle("gleichen.de", "Gemeinde Gleichen", "NI", (Liste(
+        "/politik-verwaltung/ausschreibungen/beschraenkte-ausschreibungen-und-vergebene-auftraege/", r"Ausführende Firma", tabelle=True, titel=(r"Auftragsgegenstand",),
+        art=_V, auftraggeber=()),)),
+    # Visselhövede: Blöcke „Auftraggeber: … Veröffentlicht: <Datum>“ (das Datum steht in der Zeile darunter und bleibt deshalb leer)
+    Stelle("visselhoevede.de", "Stadt Visselhövede", "NI", (Liste(
+        "/rathaus-verwaltung/verwaltung/vergaben-und-ausschreibungen/", r"<div><strong>Auftraggeber:", titel=(r"Auftragsgegenstand",),
+        pflicht=r"beauftragten Unternehmens", ende=r"<hr", art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    # VG Aar-Einrich: Monatsüberschriften „Submissionstermine <Monat> <Jahr>“, je Auftrag Absätze bis zur Unterstrich-Linie
+    Stelle("vg-aar-einrich.de", "Verbandsgemeinde Aar-Einrich", "RP", (Liste(
+        "/aktuelles/ausschreibungen/vergebene-auftraege/", r'<p class="paragraph">(?:<[a-z]+>)*\s*(?:Bauvorhaben|Leistung):', titel=(r"Bauvorhaben", r"Leistung"),
+        pflicht=r"^Auftragnehmer", ende=r'<p class="paragraph">_{10}|<hr', art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    # Nachrodt-Wiblingwerde: je Monat eine Tabelle
+    Stelle("nachrodt-wiblingwerde.de", "Gemeinde Nachrodt-Wiblingwerde", "NW", (Liste(
+        "/Vergaben-und-Auftraege.htm", r"Name des beauftragten", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    Stelle("eschershausen-stadtoldendorf.de", "Samtgemeinde Eschershausen-Stadtoldendorf", "NI", (Liste(
+        "/auftragserteilung-vob/", r"Name des beauftragten", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),), www=False),
+    # Amt Burg (Spreewald) „Vergebene Aufträge“: je Auftrag ein Artikel „01/BV/1-2026: …“ mit Verweis auf den Vergabemarktplatz Brandenburg,
+    # dort steht davon nur ein Los
+    Stelle("amt-burg-spreewald.de", "Amt Burg (Spreewald)", "BB", (Liste(
+        "/de/aktuelles/ausschreibungen/vergebene-auftraege.html", r'<article id="article_', titel_vorspann=r"\d+/BV/[\d-]+:\s*",
+        ausschluss=r"^Vergebene Aufträge(?: Vergebene Aufträge)?$", art=_V, auftraggeber=()),), www=False),
+    # Ladenburg „Vergaben“: Projekt und Gewerk als Überschriften, „Veröffentlichungszeitraum: <von> – <bis>“
+    Stelle("ladenburg.de", "Stadt Ladenburg", "BW", (Liste(
+        "/de/Aktuelles/Ausschreibungen-Vergaben/Vergaben", r"<h2\b", titel=(r"Projekt",), titel_zusatz=r"Gewerk",
+        datum_muster=r"^Veröffentlichungszeitraum:?\s*\d{1,2}\.\d{1,2}\.\d{4}", pflicht=r"^Beauftragte Firma", art=_V, auftraggeber=(r"Auftraggeber",)),)),
+    Stelle("ilmtal-weinstrasse.de", "Gemeinde Ilmtal-Weinstraße", "TH", (Liste(
+        "/seite/172494/informationspflichten-zu-vergaben-nach-vob-uvgo.html", r"Eingestellt am", tabelle=True, titel=(r"Auftragsgegenstand",),
+        datum_muster=r"^Eingestellt am:?\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),)),
+    Stelle("prenzlau.eu", "Stadt Prenzlau", "BB", (Liste(
+        "/cms/detail.php/land_bb_boa_01.c.411214.de", r"Name des beauftragten", tabelle=True, titel=(r"Maßnahmen in Prenzlau",), art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

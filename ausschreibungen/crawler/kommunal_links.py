@@ -3289,6 +3289,57 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
         bereich=(r'class="meldungsliste', r"</main>|<footer|id=\"foot"), folgeseiten=True),)),
 ))
 
+# --- Welle 46 (02.12.2026): kleine Kommunen (Lesung der Recherche vom 01.12., an den Seiten geprüft) ---
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    # Elbtalaue „Ex-post-Veröffentlichung“: Hinweisseite davor (``?vs=1``), Dateien je Auftrag mit Datum
+    Stelle("elbtalaue.de", "Samtgemeinde Elbtalaue", "NI", (_no18("/bauen-wohnen/vergabe-von-auftraegen/ex-post-veroeffentlichung/", hinweisseite=True,
+        ausschluss=r"Richtlinie"),)),
+    # Barsbüttel: Ausschreibungen und Vergaben auf einer Seite (Hinweisseite davor), dazu Monatslisten „Erteilte Aufträge – Stand …“
+    Stelle("barsbuettel.de", "Gemeinde Barsbüttel", "SH", (_no18("/buergerservice-politik/verwaltung/ausschreibungen/", hinweisseite=True),)),
+    # Amt Hagenow-Land „Erfolgte Auftragsvergaben“: Meldungen je Gemeinde; der Inhalt der Meldung steht in ``nolis_content_site``
+    Stelle("amt-hagenow-land.de", "Amt Hagenow-Land", "MV", (_no18("/verwaltung-service/vergabewesen/erfolgte-auftragsvergaben/",
+        ausschluss=r"^\d{4}$|jahresansicht", inhalt="//*[@id='nolis_content_site']"),)),
+    # Amt Gadebusch „Abgeschlossene Vergaben“: Überschrift allgemein, der Gegenstand steht im Text („Hier: …“ bzw. bei EU-Vergaben in der
+    # Zeile nach der Rechtsgrundlage)
+    Stelle("gadebusch.de", "Amt Gadebusch", "MV", (_no18("/verwaltung/vergaben/abgeschlosse-vergaben/", art="vergabebekanntmachung",
+        titel_text=r"(?:\nHier:\s*|Richtlinie 2014/24/EU\n)(.+?)\n"),)),
+    # Fredenbeck: je Maßnahme eine Meldung mit mehreren Gewerken („Datum der Beauftragung“)
+    Stelle("fredenbeck.de", "Samtgemeinde Fredenbeck", "NI", (_no18("/buerger-service/amtliche-bekanntmachungen/vergabe-bekanntmachung/",
+        art="vergabebekanntmachung", bereich=_OHNE_KAESTEN, ausschluss=r"Struktur der Arbeitsweise"),)),
+))
+
+_W46_DOK = ('<div class="wrap_dokument', r'<span class="titel">(.*?)</span>')  # WordPress-Dokumentenblock: Titel über dem Download
+WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
+    # Amt Uecker-Randow-Tal (Pasewalk): Akkordeon „Vergebene Aufträge und Ankündigung beabsichtigte Ausschreibungen“; die Art folgt dem Titel bzw.
+    # dem Dateinamen, nicht der gemeinsamen Überschrift
+    Stelle("pasewalk.de", "Amt Uecker-Randow-Tal", "MV", (_wp18("/aktuelles/ausschreibungen/", titel_modul=_W46_DOK, kontext=None,
+        titel_vorspann=r".*?(?:Auftrages|VgV|VOB/A)\s*:\s*",
+        art_muster=((r"Erteilung|vergebene[rn]?[ -]Auftrag", "vergabebekanntmachung"), (r"beabsichtigt|Ankündigung|§\s*20\s*Abs(?:atz|\.)?\s*4", "vorinformation"))),)),
+    # Amt Stargarder Land: Ausschreibungstexte (Bekanntmachung_E…) und Formblätter 341 in einer Liste
+    Stelle("burg-stargard.de", "Amt Stargarder Land", "MV", (_wp18("/aktuelles/ausschreibungen/", titel_modul=_W46_DOK),)),
+    Stelle("morbach.de", "Gemeinde Morbach", "RP", (_wp18("/leben-arbeiten/rathaus-verwaltung/oeffentliche-ausschreibungen/"),)),
+))
+# VG Selters (Westerwald) bleibt zurückgestellt (Welle 30: die Maßnahme steht nur in der ersten Zeile einer Gruppe)
+VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
+    # Amt Carbäk „Infos zu vergebenen Aufträgen“: Formblätter 341 ab 2022
+    Stelle("amtcarbaek.de", "Amt Carbäk", "MV", (_vp18("/seite/567924/infos-zu-vergebenen-auftr%C3%A4gen.html", art="vergabebekanntmachung"),)),
+    # Amt Röbel-Müritz: Datum, Art und „hier: <Gegenstand>“ als Absätze über dem Link „Bekanntmachung“
+    Stelle("amt-roebel-mueritz.de", "Amt Röbel-Müritz", "MV", (_vp18("/seite/399886/%C3%B6ffentliche-ausschreibungen.html", kontext="absatz_davor",
+        titel_vorspann=r"hier:\s*"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    Stelle("bad-laer.de", "Gemeinde Bad Laer", "NI", (_t313("/leben/rathaus/vergabeverfahren.html", kontext="ueberschrift_art",
+        art_muster=((r"Auftragsvergaben|Erteilung|Auftragsvergabe", "vergabebekanntmachung"),)),)),
+    Stelle("vg-arzfeld.de", "Verbandsgemeinde Arzfeld", "RP", (_t313("/infos/vergabe", art="vergabebekanntmachung"),)),
+    Stelle("olsberg.de", "Stadt Olsberg", "NW", (_t313("/politik-verwaltung/ausschreibungen-und-auftraege", kontext="ueberschrift_art",
+        art_muster=((r"erteilte_Auftr|Information_erteilte|341_", "vergabebekanntmachung"), (r"Vorinformation", "vorinformation"))),)),
+    Stelle("neudenau.de", "Stadt Neudenau", "BW", (_t313("/de/rathaus-gemeinderat/ausschreibungen/auftragsvergaben", art="vergabebekanntmachung", bindestrich=True,
+        titel_vorspann=r"Beschraenkte Ausschreibung ohne Teilnehmerwettbewerb Stadt Neudenau\s*"),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    Stelle("stadt-bad-harzburg.de", "Stadt Bad Harzburg", "NI", (_ik18("/B%C3%BCrgerservice/Ver%C3%B6ffentlichung-von-Auftr%C3%A4gen/", art="vergabebekanntmachung"),)),
+))
+
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
 
 FAMILIEN: dict[str, Familie] = {f.kennung: f for f in (IES, IONAS, CONTENTXXL, WORDPRESS, CONTAO, TYPO3, PIXELPIONIERE, VOGELSBERG, ZWECKVERBAENDE,
