@@ -111,6 +111,21 @@ class Zuordnung(StatusBasis):
     ermittelt_am: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class Listenstand(StatusBasis):
+    """Wächter (02.12.2026): wie viele Einträge eine Liste zuletzt lieferte. Güstrow lieferte nach dem Umbau der Website zwei Wochen
+    lang 0 Einträge ohne Fehler; die Warnung erscheint, sobald eine Liste mit früheren Einträgen leer ist, einmal je Ausfall."""
+
+    __tablename__ = "listenstand"
+    __table_args__ = (UniqueConstraint("quelle", "liste", name="uq_listenstand"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quelle: Mapped[str] = mapped_column(String(63), nullable=False, index=True)
+    liste: Mapped[str] = mapped_column(Text, nullable=False, comment="Adresse der Vergabeseite")
+    anzahl: Mapped[int] = mapped_column(Integer, nullable=False, comment="Einträge, als die Liste zuletzt nicht leer war")
+    zuletzt_am: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, comment="zuletzt nicht leer")
+    leer_seit: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Warnung(StatusBasis):
     """Warnungen für das Dashboard (GOAL.md Abschnitt 11): Übergabe dreimal fehlgeschlagen, Platz über 80 %."""
 
@@ -211,6 +226,28 @@ class Status:
     def fundstellen_ids(self, quelle: str) -> set[str]:
         with self.sitzung() as s:
             return set(s.scalars(select(Fundstelle.quell_id).where(Fundstelle.quelle == quelle)))
+
+    def liste_merken(self, quelle: str, liste: str, anzahl: int) -> str | None:
+        """Stand einer Liste fortschreiben; ein Hinweistext, wenn sie leer ist und früher Einträge hatte. Beim ersten Mal kommt
+        zusätzlich eine Warnung für das Dashboard dazu."""
+        zeit = jetzt()
+        with self.sitzung() as s:
+            zeile = s.scalar(select(Listenstand).where(Listenstand.quelle == quelle, Listenstand.liste == liste))
+            if anzahl:
+                if zeile is None:
+                    s.add(Listenstand(quelle=quelle, liste=liste, anzahl=anzahl, zuletzt_am=zeit))
+                else:
+                    zeile.anzahl, zeile.zuletzt_am, zeile.leer_seit = anzahl, zeit, None
+                s.commit()
+                return None
+            if zeile is None:
+                return None
+            text = f"0 Einträge, zuletzt {zeile.anzahl} am {zeile.zuletzt_am:%d.%m.%Y}"
+            if zeile.leer_seit is None:
+                zeile.leer_seit = zeit
+                s.add(Warnung(zeitpunkt=zeit, art="leere_liste", quelle=quelle, text=f"{liste}: {text}"))
+                s.commit()
+            return text
 
     def fundstellen_merken(self, quelle: str, eintraege: list[tuple[str, str, str | None, datetime | None]]) -> int:
         """(quell_id, bekannt_bei, titel, veröffentlicht) eintragen bzw. ``zuletzt_am`` fortschreiben, in

@@ -363,6 +363,10 @@ class ListenAdapter:
     # nächsten weiter. ``lauf_ausfuehren`` wertet das aus. Ohne diese Einstellung beendet der Fehler den Lauf.
     abschnitte_einzeln = False
     abschnitt_fehler: list[str] = []  # je Lauf neu gesetzt von ``list``
+    # 02.12.2026 (Wächter, Befund Güstrow): Abschnitte, die ohne Fehler keinen Eintrag liefern, früher aber welche hatten (Umbau der
+    # Seite, neue Dateinamen, Wartungsseite). Je Lauf neu gesetzt; ``lauf_ausfuehren`` meldet sie und schreibt die Warnung
+    listen_waechter = False  # Adapter vieler Stellen (Kommunal-Bausteine) setzen True
+    leere_listen: list[str] = []
     abschnitte_gelesen = 0  # begonnene Abschnitte des Laufs
     frist_abbruch = False  # die Liste endete am Zeitbudget (je Lauf neu gesetzt von ``list``)
 
@@ -417,9 +421,11 @@ class ListenAdapter:
         self.abschnitt_fehler = []
         self.abschnitte_gelesen = 0
         self.frist_abbruch = False
+        self.leere_listen = []
         for abschnitt in self.abschnitte():
             self.abschnitte_gelesen += 1  # begonnen; gescheiterte stehen zusätzlich in abschnitt_fehler
             seiten = self.seiten(abschnitt, modus, seit)
+            gelistet, gescheitert = 0, False
             while True:
                 try:
                     seite = next(seiten)
@@ -429,7 +435,9 @@ class ListenAdapter:
                     if not self.abschnitte_einzeln:
                         raise
                     self.abschnitt_fehler.append(f"{abschnitt}: {type(fehler).__name__}: {str(fehler)[:300]}")
+                    gescheitert = True
                     break
+                gelistet += len(seite)
                 neu = 0
                 alle_aelter = bool(seite) and seit is not None
                 fundstellen: list[tuple[str, str, str | None, datetime | None]] = []
@@ -481,6 +489,8 @@ class ListenAdapter:
                     break
                 if modus == "incremental" and neu == 0 and seite:
                     break
+            if self.listen_waechter and abschnitt and not gescheitert and (hinweis := status.liste_merken(self.kennung, abschnitt, gelistet)):
+                self.leere_listen.append(f"{abschnitt}: {hinweis}")
 
     def fetch(self, auftrag: Auftrag) -> list[Rohdatei]:
         daten = dict(auftrag.daten)
@@ -512,6 +522,17 @@ def hinweisseite_ziel(antwort: Any) -> str | None:
 def antwort_pruefen(antwort: Any, was: str) -> None:
     if antwort.status_code != 200 or not antwort.content:
         raise RuntimeError(f"{was}: HTTP {antwort.status_code} für {antwort.url}")
+
+
+WARTUNG = re.compile(r"vor(?:ü|&uuml;)bergehend nicht (?:erreichbar|verf(?:ü|&uuml;)gbar)|derzeit (?:gewartet|im Wartungsmodus)|Wartungsarbeiten durchgef(?:ü|&uuml;)hrt", re.I)
+
+
+def wartung_pruefen(antwort: Any, was: str) -> None:
+    """02.12.2026 (Amt Züssow): die Seite meldet mit HTTP 200, sie sei vorübergehend nicht erreichbar – kein leerer Bestand. Nur kurze
+    Seiten: dieselben Worte stehen auf gewöhnlichen Seiten auch in Meldungen."""
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>|<[^>]+>", " ", antwort.content.decode("utf-8", "replace"))
+    if len(text.split()) < 400 and WARTUNG.search(text):
+        raise RuntimeError(f"{was}: vorübergehend nicht erreichbar (HTTP 200)")
 
 
 def jetzt_utc() -> datetime:

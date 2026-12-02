@@ -126,6 +126,12 @@ class DoeAdapter:
     # speichert daraus nur Unbekanntes (Schlüssel ``monat-<JJJJ-MM>``); Dateien ohne Ausgabedatum gehören zum
     # verdächtigen Tag.
     _status: Status | None = None
+    # 2.12.2026 (Entscheidung des Nutzers „nur offene“): Unser Bestand beginnt am 1.10.2026; ältere Bekanntmachungen mit
+    # noch laufender Frist fehlten (z. B. alle Open-House-Rabattverträge der AOKs Bayern, PLUS, Sachsen-Anhalt aus
+    # Juni bis September, Fristen bis 2028). ``offene_monate`` (CLI ``crawl doe --offene-aus-monaten 2026-06,2026-07``)
+    # holt je Monat den Monatsexport (Schlüssel ``offen-<JJJJ-MM>#<heute>``) und speichert davon nur Unbekanntes aus
+    # Verfahren, in denen eine Bekanntmachung dieses Monats eine Angebots- oder Teilnahmefrist ab heute hat.
+    offene_monate: tuple[str, ...] = ()
 
     def _verdaechtige_tage(self, status: Status, vor: date) -> dict[str, date]:
         """Monat → erster Tag vor ``vor``, dessen Export (alle Abrufe des Tages) höchstens ein Vielfaches von
@@ -189,6 +195,9 @@ class DoeAdapter:
                     gelistet.add(tag)
                     yield self._auftrag(tag, f"{tag.isoformat()}#pruefung-{self.heute.isoformat()}", " (Nachprüfung)")
                 tag += timedelta(days=1)
+        for monat in self.offene_monate:
+            yield Auftrag(schluessel=f"offen-{monat}#{self.heute.isoformat()}", beschreibung=f"Monatsexport eForms {monat}, nur Verfahren mit offener Frist",
+                          daten={"monat": monat, "tag": f"{monat}-01", "offen": True})
 
     # --- fetch ---
 
@@ -210,7 +219,8 @@ class DoeAdapter:
                 raise RuntimeError(f"Monatsexport {auftrag.daten['monat']}: HTTP {antwort.status_code} {antwort.text[:200]}")
             status = self._status
             bekannt = (lambda q, v: status.gesehen(self.kennung, q, v) is not None) if status else (lambda q, v: False)
-            return rohdateien_aus_zip(antwort.content, tag, self.basis_url, nur_unbekannt=bekannt, tag_aus_datei=True)
+            rohdateien = rohdateien_aus_zip(antwort.content, tag, self.basis_url, nur_unbekannt=bekannt, tag_aus_datei=True)
+            return nur_offene_verfahren(rohdateien, self.heute) if auftrag.daten.get("offen") else rohdateien
         antwort = self.abrufer.get(self.export_url(tag))
         if antwort.status_code != 200:
             raise RuntimeError(f"Tagesexport {tag}: HTTP {antwort.status_code} {antwort.text[:200]}")
@@ -281,6 +291,25 @@ def rohdateien_aus_zip(inhalt: bytes, tag: date, basis_url: str = BASIS_URL, nur
             )
     ergebnis.sort(key=lambda r: (r.quell_id, r.version))
     return ergebnis
+
+
+def nur_offene_verfahren(rohdateien: list[Rohdatei], heute: date) -> list[Rohdatei]:
+    """Rohdateien der Verfahren (``ContractFolderID``), in denen mindestens eine Datei eine Angebots- oder Teilnahmefrist
+    ab ``heute`` (Europe/Berlin) nennt; die übrigen Dateien dieser Verfahren (Änderungen, Ergebnisse) bleiben dabei.
+    Nicht lesbare Dateien fallen weg."""
+    verfahren: dict[int, str | None] = {}
+    offen: set[str] = set()
+    for i, r in enumerate(rohdateien):
+        try:
+            b = bekanntmachung_aus_datei(r.inhalt, datetime.now(timezone.utc))
+        except Exception:
+            verfahren[i] = None
+            continue
+        verfahren[i] = b.verfahrenskennung or r.quell_id
+        fristen = [f for f in (b.angebotsfrist, b.teilnahmefrist) if f]
+        if any(f.astimezone(BERLIN).date() >= heute for f in fristen):
+            offen.add(verfahren[i])
+    return [r for i, r in enumerate(rohdateien) if verfahren[i] in offen]
 
 
 def _issue(daten: bytes) -> tuple[str | None, str | None]:

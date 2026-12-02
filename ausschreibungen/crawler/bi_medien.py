@@ -89,7 +89,8 @@ def eintraege_der_liste(rohdaten: bytes) -> list[dict]:
             for wert in x:
                 suchen(wert)
 
-    if not isinstance(daten.get("landingpageData"), dict):
+    # Länderseiten „landingpageData“, Ortsseiten „cityLandingpageData“
+    if not isinstance(daten.get("landingpageData") or daten.get("cityLandingpageData"), dict):
         raise RuntimeError("Länder-/Ortsseite ohne landingpageData (umgebaut?)")
     suchen(daten)
     return list(aus.values())

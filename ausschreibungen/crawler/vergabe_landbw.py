@@ -258,9 +258,9 @@ def bekanntmachung_aus_html(
                 return h.text(eintraege[n])
         return None
 
-    def abschnitt_text(merkmal: str) -> str | None:
+    def abschnitt_text(merkmal: str, ohne: tuple[str, ...] = ()) -> str | None:
         for kopf, zeilen in abschnitte:
-            if merkmal in kopf:
+            if merkmal in kopf and not any(o in kopf for o in ohne):
                 texte = [h.text(z) for name, z in zeilen if name is None]
                 return h.norm(" ".join(t for t in texte if t)) or None
         return None
@@ -340,7 +340,9 @@ def bekanntmachung_aus_html(
             anschrift = next((z for n, z in eintraege.items() if n.startswith("Name, Adresse")), None)
         anschrift_zeilen = h.zeilen(anschrift)
         # UVgO-Formulare anderer Instanzen (Befund 11.11.2026): „Verfahrensart:“ und „Vergabenr.“
-        verfahren_text = wert("Vergabeverfahren") or abschnitt_text("Vergabeverfahren") or wert("Verfahrensart")
+        # Wupperverband auf vergabe-brw-haan (Befund 2.12.2026, Importfehler „value too long“): Die Überschrift „Angaben zum
+        # elektronischen Vergabeverfahren und zur Ver- und Entschlüsselung …“ ist kein Abschnitt zur Verfahrensart
+        verfahren_text = wert("Vergabeverfahren") or abschnitt_text("Vergabeverfahren", ohne=("elektronischen Vergabeverfahren",)) or wert("Verfahrensart")
         verfahren, _, ordnung_text = (verfahren_text or "").partition(",")
         nummer = wert("Vergabenummer", "Vergabenr.", "Vergabe-Nr.", "Aktenzeichen")
         titel, nummer = _titel_und_nummer(h2, nummer, h1_titel)

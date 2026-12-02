@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import io
+import itertools
 import zipfile
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime
@@ -54,10 +55,15 @@ def mit_textbloecken(klasse: type) -> type:
 
     class MitTextbloecken(klasse):
         def abschnitte(self) -> Iterable[str | None]:
-            return [*super().abschnitte(), *_seiten(kennung)]
+            return list(dict.fromkeys([*super().abschnitte(), *_seiten(kennung)]))
 
         def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-            return block.seiten(self, abschnitt, modus, seit) if abschnitt in _seiten(kennung) else super().seiten(abschnitt, modus, seit)
+            if abschnitt not in _seiten(kennung):
+                return super().seiten(abschnitt, modus, seit)
+            bloecke = block.seiten(self, abschnitt, modus, seit)
+            if abschnitt in super().abschnitte():  # Welle 45 (Dörpen, Malsch): Dateiliste und Textblöcke auf derselben Seite
+                return itertools.chain(super().seiten(abschnitt, modus, seit), bloecke)
+            return bloecke
 
         def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
             return block.detail(self, eintrag) if "block" in eintrag.daten else super().detail(eintrag)

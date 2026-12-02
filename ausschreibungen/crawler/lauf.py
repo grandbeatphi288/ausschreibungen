@@ -148,6 +148,9 @@ def lauf_ausfuehren(
         ergebnis.abschnittsfehler = list(getattr(adapter, "abschnitt_fehler", None) or [])
         for text in ergebnis.abschnittsfehler:
             melden(f"Liste nicht abrufbar, weiter mit den übrigen: {text}")
+        leere_listen = list(getattr(adapter, "leere_listen", None) or [])
+        for text in leere_listen:
+            melden(f"Liste leer: {text}")
         begonnen = getattr(adapter, "abschnitte_gelesen", 0)
         if ergebnis.abschnittsfehler and not ergebnis.listenfehler and len(ergebnis.abschnittsfehler) >= begonnen and not ergebnis.abgebrochen:
             ergebnis.listenfehler = f"alle {begonnen} Listen nicht abrufbar"
@@ -166,6 +169,7 @@ def lauf_ausfuehren(
                      "zeitbudget_s": zeitbudget_s, "last": messer.ergebnis(),
                      **({"listenfehler": ergebnis.listenfehler} if ergebnis.listenfehler else {}),
                      **({"abschnittsfehler": ergebnis.abschnittsfehler} if ergebnis.abschnittsfehler else {}),
+                     **({"leere_listen": leere_listen} if leere_listen else {}),
                      **({"fundstellen": {"gesehen": ergebnis.fundstellen_gesehen, "neu": ergebnis.fundstellen_neu}} if ergebnis.fundstellen_gesehen is not None else {})},
         )
     return ergebnis

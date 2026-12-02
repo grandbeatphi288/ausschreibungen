@@ -353,6 +353,7 @@ class KommunalWeblicationAdapter(h.ListenAdapter):
     kennung = KENNUNG
     datei_endung = "zip"
     liste_sortiert = False  # Listen nach Redaktion sortiert (Mühlacker, Mainz-Bingen), nicht nach Datum
+    listen_waechter = True
     abschnitte_einzeln = True  # eine gescheiterte Vergabeseite hält die übrigen Stellen nicht auf
 
     def abschnitte(self) -> Iterable[str | None]:

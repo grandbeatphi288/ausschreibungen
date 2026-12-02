@@ -129,6 +129,7 @@ class KommunalRssAdapter(h.ListenAdapter):
     kennung = KENNUNG
     datei_endung = "xml"
     liste_sortiert = False
+    listen_waechter = True
     abschnitte_einzeln = True
 
     def abschnitte(self) -> Iterable[str | None]:

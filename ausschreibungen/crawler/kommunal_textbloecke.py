@@ -1315,6 +1315,17 @@ ZUSATZ: dict[str, tuple[Stelle, ...]] = {
             "/rathaus-buergerservice/buergerservice/veroeffentlichungen/vergaben/ex-post-transparenz/", r"Vergabenummer", tabelle=True,
             titel=(r"Auftragsgegenstand",), titel_zusatz=r"Ort der Bauausführung", pflicht=r"^Name und Ort des Auftragnehmers", art=_V, auftraggeber=()),)),
     ),
+    "kommunal-sonstige": (
+        # Welle 45 (02.12.2026): Dörpen „Ex-Post-Transparenz“, je Auftrag ein Absatz mit Bauort und Maßnahme und eine Tabelle darunter
+        # (die Ex-ante-Dateien derselben Seite liest die Dateiliste)
+        Stelle("doerpen.de", "Samtgemeinde Dörpen", "NI", (Liste(
+            "/Aktuelles/Oeffentliche-Ausschreibungen/Ex-Post-Transparenz.htm", r"<p>Auftraggeber:", bereich=(r'class="pagetitle">Ex-Post', r"<h1>Ex-Ante"),
+            titel=(r"Baumaßnahme",), pflicht=r"Auftragnehmers", art=_V, auftraggeber=(r"Auftraggeber",)),)),
+        # Malsch „Bekanntmachung vergebener Aufträge“ (Reiter): Überschrift je Auftrag, darunter Auftraggeber, Verfahren, Auftragnehmer
+        Stelle("malsch.de", "Gemeinde Malsch", "BW", (Liste(
+            "/bauen-und-umwelt/ausschreibungen", r"<h2 class=\"c-h2 basecontent-sub-heading", bereich=(r"Bekanntmachung vergebener Auftr", r"</main>|<footer"),
+            ende=r"</table>", pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    ),
     "kommunal-ceasy-bw": (
         # Reutlingen „Vergebene Aufträge“ (Ausschreibungen dort sind Artikel, diese Seite trägt den Text in Aufklapplisten): Datum des
         # Artikels, Maßnahme und Gewerk kursiv, Auftraggeber Stadt oder SER
@@ -1371,6 +1382,7 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
     kennung = KENNUNG
     datei_endung = "zip"
     liste_sortiert = False
+    listen_waechter = True
     abschnitte_einzeln = True
 
     def abschnitte(self) -> Iterable[str | None]:

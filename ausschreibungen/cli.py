@@ -11,6 +11,7 @@ Abschnitt 13, Punkt 8).
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -116,6 +117,12 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
                 print(f"{args.kennung}: --nachpruefen-seit gibt es nur für Tagesexporte (doe)", file=sys.stderr)
                 return 2
             adapter.nachpruefen_seit = date.fromisoformat(args.nachpruefen_seit)
+        if args.offene_aus_monaten:
+            monate = tuple(m.strip() for m in args.offene_aus_monaten.split(",") if m.strip())
+            if not hasattr(adapter, "offene_monate") or not all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", m) for m in monate):
+                print(f"{args.kennung}: --offene-aus-monaten gibt es nur für doe, Monate als JJJJ-MM", file=sys.stderr)
+                return 2
+            adapter.offene_monate = monate
         from ausschreibungen.config import lade_alle_plattformen, spiegelgruppe
 
         gruppe = spiegelgruppe(args.kennung, lade_alle_plattformen(args.verzeichnis))
@@ -692,6 +699,7 @@ def _parser() -> argparse.ArgumentParser:
     p_crawl.add_argument("--hoechstens-minuten", type=float, help="nach so vielen Minuten keinen neuen Auftrag mehr beginnen (Rest im nächsten Lauf)")
     p_crawl.add_argument("--seit", help="Startdatum JJJJ-MM-TT (überschreibt den gespeicherten Stand)")
     p_crawl.add_argument("--nachpruefen-seit", help="nur doe: alle Tagesexporte ab JJJJ-MM-TT erneut holen; nur Fehlendes wird gespeichert (26.11.2026)")
+    p_crawl.add_argument("--offene-aus-monaten", help="nur doe: Monatsexporte JJJJ-MM[,JJJJ-MM…] holen, davon nur Unbekanntes aus Verfahren mit Frist ab heute (2.12.2026)")
     p_crawl.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
     p_crawl.add_argument("--verzeichnis", type=Path, default=KONFIG_VERZEICHNIS, help="Ordner mit <kennung>.yaml")
     p_crawl.set_defaults(func=_cmd_crawl)

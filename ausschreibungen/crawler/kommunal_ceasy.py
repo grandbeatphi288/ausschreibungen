@@ -138,7 +138,7 @@ EX_POST_BELEG = re.compile(
 # öffentlichen Auftrages“ für Ankündigung und Vergabe, nur die Vergabe nennt „Name des beauftragten Unternehmens: …“);
 # ein leeres Feld (gleich die nächste Beschriftung) zählt nicht
 BEAUFTRAGTES_UNTERNEHMEN = re.compile(
-    r"(?i:beauftragte[ns]?\s+Unternehmens?)\s*:\s*(?!Ort\b|Anschrift|PLZ|Stra(?:ss|ß)e|Name\b|Sitz\b|[-–])[A-ZÄÖÜ0-9]")
+    r"(?i:beauftragte[ns]?\s+Unternehme(?:n|ns|rs))\s*:\s*(?!Ort\b|Anschrift|PLZ|Stra(?:ss|ß)e|Name\b|Sitz\b|[-–])[A-ZÄÖÜ0-9]")
 EX_POST_GEGEN = re.compile(
     r"beabsichtigte[nr]?\s+(?:\w+\s+){0,2}(?:Vergabe|Ausschreibung)|§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4|Ex[-\s]?ante"
     r"|zur\s+Angebotsabgabe\s+auffordernde|über\s+die\s+Angebotsabgabe|geplanten?\s+Auftragsvergabe",
@@ -146,9 +146,17 @@ EX_POST_GEGEN = re.compile(
 )
 
 
+# 02.12.2026 (Amt Lubmin): die Vorlage „Beabsichtigte Vergabe“ dient auch als Vergabemeldung, dann mit „Auftragsvergabe: <Tag bzw.
+# Firma>“; Algermissen und Wietmarschen führen die Vergaben als Tabelle mit „Name und Anschrift des Auftragnehmers“
+LUBMIN = re.compile(r"^\s*(?:\S[^\n]{0,120}\n)?\s*Beabsichtigte Vergabe\b.{0,600}?\bAuftragsvergabe:\s*(?:\d{1,2}\.\d{1,2}\.\d{4}|[A-ZÄÖÜ][^\n]*(?:GmbH|GbR|KG|AG|e\.\s?K\.))", re.S)
+AUFTRAGNEHMER_SPALTE = re.compile(r"Name und Anschrift des Auftragnehmers", re.I)
+
+
 def ex_post_beleg(titel: str | None, text: str | None) -> bool:
     """Titel oder Anfang des Dokuments nennen einen vergebenen Auftrag, ohne Gegenbeleg einer Ankündigung."""
     titel, kopf = titel or "", (text or "")[:400]
+    if LUBMIN.search(text or "") or AUFTRAGNEHMER_SPALTE.search((text or "")[:1200]):
+        return True
     if not (EX_POST_BELEG.search(titel) or EX_POST_BELEG.search(kopf) or BEAUFTRAGTES_UNTERNEHMEN.search(text or "")):
         return False
     return not (EX_POST_GEGEN.search(titel) or EX_POST_GEGEN.search(kopf[:300]))
@@ -163,7 +171,9 @@ ANKUENDIGUNG_BELEG = re.compile(
     r"|§\s*19\s*(?:Abs(?:atz|\.)?\s*)?\(?5\)?|§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4\)?(?!\d)|\b20\s+Abs\.\s*4\s+VOB"
     r"|VOB\s*[-/]\s*A\s*,?\s*§\s*20\s*(?:Abs(?:atz|\.)?\s*)?\(?4\)?"
     r"|Ankündigung\s+(?:einer|der|von)\s+(?:\w+\s+){0,2}Ausschreibung|\bEx[-\s]?ante\b|Vorab-?bekanntmachung|Vorabinformation"
-    r"|Vorinformation\s+Diese\s+Bekanntmachung\s+dient\s+der\s+Verkürzung",
+    r"|Vorinformation\s+Diese\s+Bekanntmachung\s+dient\s+der\s+Verkürzung"
+    # 02.12.2026: Herdecke „Information über eine Beschaffungsabsicht“, Jägerswald „Die Gemeinde Bergen beabsichtigt die Vergabe von …“
+    r"|\bBeschaffungsabsicht\b|^Die Gemeinde \w+ beabsichtigt die Vergabe von\b",
     re.I,
 )
 ANKUENDIGUNG_TITEL = re.compile(r"Vorab-\s?Bekanntmachung|über\s+eine\s+beabsichtigte", re.I)
@@ -292,6 +302,7 @@ def trefferliste(inhalt: bytes, seiten_url: str) -> list[h.Eintrag]:
 
 class KommunalCeasyAdapter(h.ListenAdapter):
     kennung = KENNUNG
+    listen_waechter = True
     abschnitte_einzeln = True  # eine gescheiterte Vergabeseite hält die übrigen Stellen nicht auf
 
     def abschnitte(self) -> Iterable[str | None]:

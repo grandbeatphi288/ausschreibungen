@@ -161,6 +161,7 @@ def naechste_seite(inhalt: bytes, seiten_url: str) -> str | None:
 class KommunalDvvAdapter(h.ListenAdapter):
     kennung = KENNUNG
     max_seiten = 20
+    listen_waechter = True
     abschnitte_einzeln = True  # jede Rubrik gehört einer anderen Stelle (Baden-Baden HTTP 503 am 16.11.2026)
 
     def abschnitte(self) -> Iterable[str | None]:

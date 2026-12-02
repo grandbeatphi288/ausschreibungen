@@ -77,6 +77,7 @@ PRESSEMITTEILUNG = re.compile(r"Pressemitteilung\s+vom\s*:?\s*(\d{1,2}\.\d{1,2}\
 AUFTRAG_ERTEILT = re.compile(r"Auftragserteilung|Zuschlagserteilung|Erteilung eines Auftrag|vergebene[rn]? Auftr[äa]g", re.I)
 AUFTRAG_ERTEILT_TEXT = re.compile(r"über die Erteilung eines Auftrag|Information über Zuschlagserteilung", re.I)
 AUSSCHREIBENDE = re.compile(r"(?:^|[.!:]\s*|\n)(?:Die|Der|Das)\s+([A-ZÄÖÜ][^.\n]{2,90}?)\s+(?:schreibt|schreiben|beabsichtigt|beabsichtigen)\b")
+BILD = re.compile(r"\.(?:png|jpe?g|tiff?)$", re.I)  # 02.12.2026 (AZV Region Heide): die Bekanntmachung ist ein Bild, keine Seite
 LEERER_LINKTEXT = re.compile(r"^(?:Bekanntmachung|Download|herunterladen|hier|mehr|weitere Informationen|anzeigen"
                              r"|(?:Ausführliche Informationen:\s*)?Hier zum Download|Details anzeigen"  # Welle 12: Winnweiler, Überlingen
                              r"|Bekanntmachung der Auftragsvergabe"  # Welle 15, Rust: Gegenstand in der Überschrift
@@ -308,10 +309,38 @@ def host_kurz(url: str) -> str:
     return urlsplit(url).netloc.lower().removeprefix("www.")
 
 
+# 02.12.2026 (Güstrow): die Seite ist auf Neos umgestellt. Die Adresse einer Datei enthält jetzt ihre SHA-1-Prüfsumme
+# (``/_Resources/Persistent/3/2/d/1/<Prüfsumme>/<Name>.pdf``). Für die Dateien, die vor dem Umzug schon angebunden waren (17 mit
+# gleicher Prüfsumme wie die gespeicherte Rohdatei, 2 neu gespeicherte Ausschreibungstexte), gilt die alte Quell-ID weiter.
+UMGEZOGEN = {pruefsumme: f"guestrow.de/fileadmin/downloads/{datei}.pdf" for pruefsumme, datei in (
+    ("32d1b73a2c181e439b051919c22bdfe1e8dc8762", "Raupe"), ("bab28eeb6222e5c754a000b0c30f09b744c848a7", "Glasreinigung__PDF_"),
+    ("dcc5548d8fa8e83a07a7469bc85f8de8933ff5c8", "Radlader__PDF_"),
+    ("5f88d5043aca27147947bbaa165d650665be2544", "IT"),
+    ("d7e380433e7486c4684b32d074dbefcb4a576084", "Rosengarten"),
+    ("1ad3fe5b4c2224e1d7876d71af2e74cf8be1ffe1", "Kon"),
+    ("927f8d40bb15dc9baebac8492fa0f378c490a147", "Pachen"),
+    ("a9925bf8d01fb44ce7383670475c8aab7bd61141", "Dach_Bibo"),
+    ("9f859af4d936021c0731e860de4a3bfb3d274d90", "Riss"),
+    ("6ab598e9d527f12ad1dc195c03f5cfbc603e0f0e", "Bekanntmachung_Holzeinschlag_22.9.26"),
+    ("ec9f9a9893c362ed192191e86718fa5f4db97afe", "Brink"),
+    ("6b632297fe5c5bab33cc633d12269c155278e409", "Ger%C3%BCstbau"),
+    ("33facf9c8549744353ef93123b93f46f3985692f", "Bekanntmachung_05.10.26"),
+    ("26a58d3fc91c9c78ece39661e4aa380486c81b9d", "Bekanntmachung_Autohaus_05.10.26"),
+    ("e68b2e584f07383085a89d5d3359fa2d50f0d11a", "Bekanntmachung_Rettungsboot"),
+    ("2258fc4183a18e07adcb2f31f97dc65c657fc262", "Bekanntmachung_Mietw%C3%A4sche"),
+    ("def3047c71c30e918b630daca776640d71f351bf", "Markierungsarbeiten"),
+    ("02b513222de385c0a35e6678ee9b5e11ee87083c", "Abwasserdruckrohrleitung_G%C3%BCstrow_bis_Kl%C3%A4ranlage_Parum__3._Bauabschnitt_Industriegel%C3%A4nde"),
+    ("ca565800a074c954b8fab2b6c48418e0e3da7063", "Niklotstra%C3%9Fe_1._BA_Igelweg_bis_Alt-G%C3%BCstrower_Stra%C3%9Fe"),
+)}
+_NEOS = re.compile(r"/_Resources/Persistent/(?:[0-9a-f]/){4}([0-9a-f]{40})/")
+
+
 def quell_id(url: str, seiten_url: str | None = None) -> str:
     """``<host><Pfad>[?Abfrage]``; liegt die Datei auf einem fremden Host (``Liste.datei_host``), führt der Host der
     Vergabeseite: ``<host>/@<Dateihost><Pfad>``."""
     teile = urlsplit(url)
+    if (m := _NEOS.search(teile.path)) and m.group(1) in UMGEZOGEN:
+        return UMGEZOGEN[m.group(1)]
     ziel = f"{host_kurz(url)}{teile.path}" + (f"?{teile.query}" if teile.query else "")
     if seiten_url and host_kurz(url) != host_kurz(seiten_url):
         return f"{host_kurz(seiten_url)}/@{ziel}"
@@ -849,6 +878,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
     familie: Familie
     datei_endung = "zip"
     liste_sortiert = False  # Listen nach Redaktion bzw. Rubrik, nicht nach Veröffentlichung
+    listen_waechter = True
     abschnitte_einzeln = True  # eine gescheiterte Vergabeseite hält die übrigen Stellen nicht auf
 
     def abschnitte(self) -> Iterable[str | None]:
@@ -860,6 +890,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
             antwort = self.abrufer.get(ziel)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
+        h.wartung_pruefen(antwort, f"Vergabeseite {abschnitt}")
         gelesen = {abschnitt}
         while True:
             yield [h.Eintrag(schluessel=e.qid, veroeffentlicht_am=kd._berlin(e.datum),
@@ -903,7 +934,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         d = eintrag.daten
         fragment = d["li"].encode("utf-8", "surrogateescape")
         seite, datei = None, None
-        if not d["pdf"] and not d.get("ohne_detail"):  # ``Liste.zeilen``: die Tabellenzeile ist die Bekanntmachung
+        if not d["pdf"] and not d.get("ohne_detail") and not BILD.search(urlsplit(d["url"]).path):  # ``Liste.zeilen``: die Tabellenzeile ist die Bekanntmachung
             antwort = self._abruf(d["url"])
             if antwort.status_code in (404, 410):
                 raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
@@ -1247,9 +1278,13 @@ IONAS = Familie(
         Stelle("lengerich-emsland.de", "Samtgemeinde Lengerich", "NI", (Liste("/buergerservice-politik/veroeffentlichungen/ausschreibungen/",
                                                                            r"^/buergerservice-politik/veroeffentlichungen/ausschreibungen/[^/]+/$"),)),
         Stelle("bad-kreuznach.de", "Stadt Bad Kreuznach", "RP", (Liste("/buergerservice/wirtschaft-bauen-wohnen/ausschreibungen-und-auftragsvergabe/",
-                                                                      r"^/buergerservice/wirtschaft-bauen-wohnen/ausschreibungen-und-auftragsvergabe/[^{]+$"),)),
+                                                                      r"^/buergerservice/wirtschaft-bauen-wohnen/ausschreibungen-und-auftragsvergabe/[^{]+$",
+                                                                      # 02.12.2026: „auftragsvergabe“ steht in jeder Adresse; die Vergaben
+                                                                      # sind Dateien, die Ausschreibungen Unterseiten
+                                                                      art_muster=((r"^\S+\.pdf\s", "vergabebekanntmachung"), (r".", "auftragsbekanntmachung")),
+                                                                      ausschluss=r"Informationen zur elektronischen Vergabe"),)),
         Stelle("parchim.de", "Stadt Parchim", "MV", (Liste("/de/politik-verwaltung/ausschreibungen-und-vergaben/",
-                                                          r"^/de/bekanntmachungen/\d{4}/[^/]+\.pdf$",
+                                                          r"^/de/(?:bekanntmachungen/\d{4}|politik-verwaltung/ausschreibungen-und-vergaben)/[^/]+\.pdf$",
                                                           ausschluss=r"^Nationale Klimaschutzinitiative"),)),
         Stelle("trier-land.de", "Verbandsgemeinde Trier-Land", "RP", (Liste("/bauen-wirtschaft/ausschreibungen-vergaben/",
                                                                            r"^/bauen-wirtschaft/ausschreibungen-vergaben/[^/{]+\.pdf$"),)),
@@ -1333,19 +1368,24 @@ TYPO3 = Familie(
         Stelle("malente.de", "Gemeinde Malente", "SH", (Liste("/buergerservice-politik/bekanntmachungen-wahlen/ausschreibungen-vergaben",
                                                              r"^/buergerservice-politik/bekanntmachungen-wahlen/ausschreibungen-vergaben/(?!seite-\d)[^/]+$"),)),
         Stelle("azv-region-heide.de", "Abwasserzweckverband Region Heide", "SH", (Liste(
-            "/ausschreibungen-/-vergaben.html", r"^/fileadmin/inhalte/ausschreibungen_vergaben/.+\.pdf$",
-            art_muster=((r"beabsichtigt", "vorinformation"), (r"Information Vergabe|VOB-Vergabe|Informationspflicht", "vergabebekanntmachung"))),)),
+            "/ausschreibungen-/-vergaben.html", r"^/fileadmin/inhalte/ausschreibungen_vergaben/.+\.(?:pdf|png)$",
+            art_muster=((r"beabsichtigt", "vorinformation"), (r"Auftragserteilung", "vergabebekanntmachung"), (r"Information Vergabe|VOB-Vergabe|Informationspflicht", "vergabebekanntmachung"))),)),
         # Welle 12 (17.11.2026): weitere TYPO3-Stellen aus dem Vorlagen-Abgleich (Dateilisten bzw. Detailseiten)
         # 25.11.2026: die Art kommt aus der Zwischenüberschrift („Bekanntmachungen über vergebene Aufträge nach § 30 Abs. 1
         # UVgO und § 20 Abs. 3 VOB/A“, „… beabsichtigte Beschränkte Ausschreibungen …“) bzw. dem Dateinamen
         # („Endgeräte_vergebener_Auftrag.pdf“ unter „Europaweite Ausschreibungen“); Grundstücke, Stellen und der
         # Datenschutzhinweis derselben Seite sind keine Beschaffungen
-        Stelle("guestrow.de", "Barlachstadt Güstrow", "MV", (Liste("/buergerservice/oeffentliche-ausschreibungen", r"^/fileadmin/downloads/.+\.pdf$",
-                                                                  kontext="ueberschrift_art",
+        Stelle("guestrow.de", "Barlachstadt Güstrow", "MV", (Liste("/buergerservice/oeffentliche-ausschreibungen", r"^/(?:fileadmin/downloads|_Resources/Persistent)/.+\.pdf$",
+                                                                  kontext="ueberschrift_art", bereich=(r">\s*Zentrale Vergabestelle", r"<footer"),
+                                                                  # 02.12.2026: „… (zur Verfügung gestellt am 01.09.2026)“ neben dem Link
+                                                                  datum_text=r"zur Verfügung gestellt am\s+(\d{1,2}\.\d{1,2}\.\d{4})",
+                                                                  titel_nachspann=r"\s*\(\s*(?:im Internet )?zur Verfügung gestellt.*$",
                                                                   art_muster=((r"vergebene[rn]?[ _]Auftr", "vergabebekanntmachung"),
                                                                               (r"beabsichtigte", "vorinformation")),
                                                                   ausschluss=r"Verkauf|Exposé|Expose|Grundstück|Immobilie|Stellenausschreibung"
-                                                                             r"|Datenschutz|DS-GVO|Plakat"),)),
+                                                                             r"|Datenschutz|DS-GVO|Plakat|Eventkompass"
+                                                                             # zeigt auf die Datei der Gerüstbauarbeiten (Fehler der Stadt)
+                                                                             r"|^Hort .SchulKinderHaus-Mitte. - Dacharbeiten.*/_Resources/Persistent/"),)),
         Stelle("amt-eider.de", "Amt Kirchspielslandgemeinden Eider", "SH", (Liste("/aktuelles/ausschreibungen-vergaben",
                                                                                  r"^/fileadmin/download/Aktuelles/Ausschreibungen_Vergaben/.+\.pdf$"),)),
         Stelle("amt-oldenburg-land.de", "Amt Oldenburg-Land", "SH", (Liste("/buergerservice-politik/informations-und-serviceangeote/vergaben",
@@ -1478,7 +1518,7 @@ IKISS = Familie(
                                                                    ausschluss=r"Linienverkehre|\bKontakt\b"),)),
         Stelle("buetzow.de", "Stadt Bützow", "MV", (_ik_detail("/Dienste-und-Leistungen/Aktuelles/Ausschreibungen-und-Auftragsvergaben/", nur_vergaben=True,
                                                               ausschluss=r"Verkauf|Pacht|Immobilie|Objekt Am|Grundst[üu]ck",
-                                                              art_muster=((r"vergebene Auftr|über die Auftragsvergabe", "vergabebekanntmachung"), (r"Beabsichtigt", "vorinformation"),
+                                                              art_muster=((r"vergebene Auftr|über die Auftragsvergabe|^\S+ Bekanntmachung Vergabe\b", "vergabebekanntmachung"), (r"Beabsichtigt", "vorinformation"),
                                                                           (r".", "auftragsbekanntmachung"))),)),
         Stelle("damme.de", "Stadt Damme", "NI", (_ik_detail("/B%C3%BCrger-Stadt/Stadt/Auftragsvergaben/", kontext="p", art="vergabebekanntmachung"),)),
         Stelle("amt-burg-st-michaelisdonn.de", "Amt Burg-St. Michaelisdonn", "SH", (_ik_detail(
@@ -1521,7 +1561,9 @@ NOLIS = Familie(
         Stelle("auetal.de", "Gemeinde Auetal", "NI", (_no("/aktuelles/ausschreibungen-und-vergaben/"),)),
         Stelle("bassum.de", "Stadt Bassum", "NI", (_no("/rathaus-politik/aktuelles/auftragsvergaben/", "vergabebekanntmachung", ausschluss=r"Flyer|fyler"),)),
         Stelle("harsefeld.de", "Samtgemeinde Harsefeld", "NI", (_no("/rathaus-politik/aktuelles/ausschreibungen-auftragsvergabe/"),)),
-        Stelle("wedemark.de", "Gemeinde Wedemark", "NI", (_no("/gemeinde/rathaus-und-verwaltung/ausschreibungen/", folgeseiten=True),)),
+        Stelle("wedemark.de", "Gemeinde Wedemark", "NI", (_no("/gemeinde/rathaus-und-verwaltung/ausschreibungen/", folgeseiten=True,
+            # 02.12.2026: der öffentliche Teilnahmewettbewerb ist die Ausschreibung, keine Ankündigung
+            art_muster=((r"(?:mit|nach|öffentlich\w*)\s+(?:öffentlich\w*\s+)?Teilnahmewettbewerb", "auftragsbekanntmachung"),)),)),
         Stelle("badlauterberg.de", "Stadt Bad Lauterberg im Harz", "NI", (_no("/rathaus-politik/aktuelles/oeffentliche-ausschreibungen/", "auftragsbekanntmachung"),)),
         Stelle("rethem.de", "Samtgemeinde Rethem (Aller)", "NI", (_no("/rathaus-politik/amtliches/ausschreibungen-ex-post-transparenz/",
                                                                       ausschluss=r"^Bekanntmachungen\b|Ex-Post-Transparenz \d{4}"),)),
@@ -1551,9 +1593,10 @@ VERWALTUNGSPORTAL = Familie(
         Stelle("amt-miltzow.de", "Amt Miltzow", "MV", (_vp("/seite/349768/vergebene-auftr%C3%A4ge.html", art="vergabebekanntmachung",
                                                                          ausschluss=r"Ruhestörung"),)),
         Stelle("kaulsdorf-saale.de", "Gemeinde Kaulsdorf", "TH", (_vp("/seite/821899/auftragsvergaben.html", art="vergabebekanntmachung", kontext="p"),)),
-        # Dolmar-Salzbrücke: Seite „Erfolgte Vergabe von Leistungen gemäß VOB/VOL“, Linktexte „Information beschränkte
-        # Ausschreibung - …“ sind Informationen über vergebene Aufträge
-        Stelle("vg-dolmar-salzbruecke.de", "Verwaltungsgemeinschaft Dolmar-Salzbrücke", "TH", (_vp("/seite/635530/leistungsvergabe-vob-vol.html", art="vergabebekanntmachung"),)),
+        # Dolmar-Salzbrücke: Seite „Erfolgte Vergabe von Leistungen gemäß VOB/VOL“
+        Stelle("vg-dolmar-salzbruecke.de", "Verwaltungsgemeinschaft Dolmar-Salzbrücke", "TH", (_vp("/seite/635530/leistungsvergabe-vob-vol.html",
+            # 02.12.2026: die drei Scans „Information beschränkte Ausschreibung“ sind VHB 113 (§ 19 Abs. 5 VOB/A, beabsichtigt)
+            art_muster=((r"Information[ _]beschr(?:ä|ae)nkte", "vorinformation"), (r".", "vergabebekanntmachung"))),)),
         Stelle("amt-mittelangeln.de", "Amt Mittelangeln", "SH", (_vp("/seite/467327/ausschreibungen.html", ausschluss=r"Leistungsbeschreibung|Lastenheft|Anlage|Formblatt|Teilnahmeantrag"),
                                                                  # 24.11.2026 (Ex-post): Seite „Auftragsbekanntmachungen“, Vergaben als
                                                                  # „Vergabebekanntmachung“ verlinkt, der Gegenstand fett darüber; ältere
@@ -1721,7 +1764,7 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
     Stelle("amt-slw.de", "Amt Seenlandschaft Waren", "MV", (_vp("/seite/271504/ausschreibungen-vergaben.html", ausschluss=_W13_WEG),)),
     # Mulda: „Information über Vergaben … beauftragtes Unternehmen“ (PDF gelesen 17.11.2026)
     Stelle("gemeinde-mulda.de", "Gemeinde Mulda/Sa.", "SN", (_vp("/seite/292714/vergabeinformation.html", art="vergabebekanntmachung", ausschluss=_W13_WEG),)),
-    Stelle("hoerselberg-hainich.de", "Gemeinde Hörselberg-Hainich", "TH", (_vp("/seite/641884/ausschreibungen-vergaben.html", ausschluss=_W13_WEG),)),
+    Stelle("hoerselberg-hainich.de", "Gemeinde Hörselberg-Hainich", "TH", (_vp("/seite/641884/ausschreibungen-vergaben.html", ausschluss=_W13_WEG.replace("Wärmeplanung|", "")),)),  # 02.12.2026: Vergabe der Wärmeplanung
     Stelle("remptendorf.de", "Gemeinde Remptendorf", "TH", (_vp("/seite/325880/ausschreibungen.html", ausschluss=_W13_WEG + r"|MVZ"),)),
 ))
 
@@ -1745,7 +1788,7 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
 
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     Stelle("amteggebek.de", "Amt Eggebek", "SH", (_t313("/verwaltung/ausschreibungen-und-bekanntmachungen/erfolgte-vergaben", art="vergabebekanntmachung"),)),
-    Stelle("schoeningen.de", "Stadt Schöningen", "NI", (_t313("/wirtschaft/vergaben"),)),
+    Stelle("schoeningen.de", "Stadt Schöningen", "NI", (_t313("/wirtschaft/vergaben", art="vergabebekanntmachung"),)),  # 02.12.2026: alle Scans nennen das beauftragte Unternehmen
     Stelle("stuetzengruen.de", "Gemeinde Stützengrün", "SN", (_t313("/deutsch/buergerservice/aktuelles/ausschreibungen",
         # 29.11.2026: Amtsblätter und Formulare der Seitenleiste
         ausschluss=r"Gemeindeanzeiger|/GA_|Antrag_Umtausch|Hilfsangebot|OEffentlicher_Hinweis|Stuetzengruen_Flst"),)),
@@ -2087,7 +2130,8 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
 ))
 
 VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
-    Stelle("amtlubmin.de", "Amt Lubmin", "MV", (_vp("/seite/368208/bk-ausschreibungen-vergaben.html", ausschluss=_W13_WEG),)),
+    Stelle("amtlubmin.de", "Amt Lubmin", "MV", (replace(_vp("/seite/368208/bk-ausschreibungen-vergaben.html", ausschluss=_W13_WEG),
+        links=_VP.replace("pdf", "(?:pdf|docx)")),)),  # 02.12.2026: eine Vergabe als DOCX
     Stelle("eschede.de", "Gemeinde Eschede", "NI", (_vp("/seite/419032/ex-post-ver%C3%B6ffentlichungen.html", art=_V),)),
 ))
 
@@ -2234,7 +2278,8 @@ IONAS = replace(IONAS, stellen=IONAS.stellen + (
 
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     Stelle("gwnk.de", "Gemeinde Wurster Nordseeküste", "NI", (_no18("/rathaus-buergerservice/buergerservice/veroeffentlichungen/vergaben/oeffentliche-ausschreibungen/"),)),
-    Stelle("amtdoemitz-malliss.de", "Amt Dömitz-Malliß", "MV", (_no18("/oeffentliche-auslegungen-bauleitplanung/ausschreibungen-vergaben/auftraege-mit-binnenmarktrelevanz/"),)),
+    Stelle("amtdoemitz-malliss.de", "Amt Dömitz-Malliß", "MV", (_no18("/oeffentliche-auslegungen-bauleitplanung/ausschreibungen-vergaben/auftraege-mit-binnenmarktrelevanz/",
+        art=_P),)),  # 02.12.2026: „beabsichtigt, … zu vergeben“
     Stelle("lemwerder.de", "Gemeinde Lemwerder", "NI", (_no18("/rathaus-politik/mitteilungen-amtsblaetter/auftragsbekanntmachung/",
                                                              art_muster=((r"^\S+ Beabsichtigte", _P), (r"^\S+ Erteilte", _V))),)),
     Stelle("fassberg.de", "Gemeinde Faßberg", "NI", (_no18("/bauen-wirtschaft/bauen/vergabe-von-auftraegen/"),)),
@@ -2281,7 +2326,7 @@ KOMMUNAL_SONSTIGE = Familie(
         # 125 Karlsdorf-Neuthard: Abschnitte „Vorabbekanntmachungen“ (§ 19 Abs. 5 VOB/A, beabsichtigt) und „Bekanntmachung erfolgter
         # Vergaben“ (§ 20 Abs. 3); PDFs /resources/ecics_<n>.pdf; subreport-ELViS-Teil per JS (ignoriert)
         Stelle("karlsdorf-neuthard.de", "Gemeinde Karlsdorf-Neuthard", "BW", (_so18(
-            "/website/de/wirtschaft-und-bauen/ausschreibungen", r"^/resources/ecics_\d+\.pdf$",
+            "/website/de/wirtschaft-und-bauen/ausschreibungen", r"^/resources/ecics_\d+(?:_[0-9a-z]+)?\.pdf$",  # seit 11/2026 „ecics_811_hw3hnq6c.pdf“
             art_muster=((r"Vorabbekanntmachung", _P), (r"erfolgte[rn]? Vergabe", _V)) + _W18_ART),)),
         # 144 Hirschberg: Plone, Abschnitt „Informationen zu Vergaben“ mit Link /…/@@getlink?id=<n> (die Kennung steht in der Abfrage)
         Stelle("stadt-hirschberg-saale.de", "Stadt Hirschberg", "TH", (_so18(
@@ -2371,7 +2416,7 @@ KOMMUNAL_SONSTIGE = Familie(
         Stelle("jaegerswald.de", "Verwaltungsverband Jägerswald", "SN", (_so18(
             "/inhalte/jaegerswald/_inhalt/aktuelle_ausschreibungen/bergen/bergen", r"/@@getlink\?id=\d+$",
             abfrage_behalten=r"/@@getlink$", bereich=(r"document_view_heading", r"content_footer"),
-            art_muster=((r"Information zur Vergabe", _V),)),)),
+            ),)),  # 02.12.2026: „Information zur Vergabe von …“ ist die Ankündigung („beabsichtigt die Vergabe“)
         # 280 Pielenhofen (VG Pielenhofen-Wolfsegg): Seite „Aktuelle Vergabeverfahren Ex-Ante“, eine PDF (Entdeckerpfade, Lose) -> _P
         Stelle("pielenhofen.de", "Gemeinde Pielenhofen", "BY", (_so18(
             "/bauen-gewerbe/ausschreibungen-vobvol/aktuelle-vergabeverfahren/", r"^/media/\d+/.+\.pdf$", art=_P,
@@ -2455,7 +2500,8 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end")),)),
     Stelle("sulz.de", "Stadt Sulz am Neckar", "BW", (_so18(
         "/stadt-wirtschaft/aktuelles/ausschreibungen-1/seite-1/suche", _hwd("/stadt-wirtschaft/aktuelles/ausschreibungen-1"), kontext="ueberschrift",
-        titel_nachspann=_W18R_MEHR, bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end")),)),
+        titel_nachspann=_W18R_MEHR, bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        art_text=((r"Auftrag Status:\s*vergeben", _V),)),)),  # 02.12.2026
     # cEasy-Ressourcen (Kennung in der Abfrage)
     Stelle("pfaffenweiler.de", "Gemeinde Pfaffenweiler", "BW", (_so18(
         "/de/Rathaus/Bekanntmachungen/Ausschreibungen", r"^/ceasy/resource/\?id=\d+", art=_A, **_W18R_CE),)),
@@ -2912,8 +2958,8 @@ IONAS = replace(IONAS, stellen=IONAS.stellen + (
     # Handewitt „Auftragsvergaben – Veröffentlichung“: Dateiname „(Vorlage) UVgO u. VOB Veröffentlichung Gegenstand.pdf“
     Stelle("gemeinde-handewitt.de", "Gemeinde Handewitt", "SH", (Liste(
         "/de/wirtschaft-bauen-umwelt/bauen-und-wohnen/wohnbebauung/auftragsvergaben-veroeffentlichung/",
-        r"^/de/wirtschaft-bauen-umwelt/bauen-und-wohnen/wohnbebauung/auftragsvergaben-veroeffentlichung/" + _IO_PDF, _V,
-        titel_vorspann=r"(?:Vorlage\s+)?UVgO u\. VOB Veröffentlichung\s*", titel_nachspann=r"\s*\.pdf\b.*$"),)),
+        r"^/de/wirtschaft-bauen-umwelt/bauen-und-wohnen/wohnbebauung/auftragsvergaben-veroeffentlichung/[^/]+\.(?:pdf|docx)$", _V,
+        titel_vorspann=r"(?:Vorlage\s+)?UVgO (?:u\. VOB )?Veröffentlichung\s*", titel_nachspann=r"\s*\.(?:pdf|docx)\b.*$"),)),
     Stelle("otterbach-otterberg.de", "Verbandsgemeinde Otterbach-Otterberg", "RP", (Liste(
         "/service/ausschreibungen/vergebene-auftraege/", r"^/service/ausschreibungen/vergebene-auftraege/" + _IO_PDF, _V,
         titel_nachspann=r"\s*\.pdf\b.*$"),)),
@@ -2944,8 +2990,9 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     # unserem User-Agent mit HTTP 403 (Abruf 27.11.2026), die Listenseite ist frei – Sperre, nur Listenangaben (docs/sperren.md)
     Stelle("kastellaun.de", "Verbandsgemeinde Kastellaun", "RP", (Liste(
         "/rathaus/verwaltung/oeffentliche-ausschreibungen/",
-        r"^/fileadmin/user_upload/downloads/2019/Rathaus/Öffentl\. Ausschreibung/Erfolge_Ausschreibungen/[^/]+\.pdf$", _V,
-        gesperrt=r"^/fileadmin/"),)),
+        r"^/fileadmin/user_upload/downloads/2019/Rathaus/Öffentl\. Ausschreibung/(?:Erfolge|Beschraenkte)_Ausschreibungen/[^/]+\.pdf$", _V,
+        # 02.12.2026: vier Vergaben liegen im Ordner der beschränkten Ausschreibungen, maßgeblich ist der Abschnitt der Seite
+        bereich=(r"<h2[^>]*>\s*Erfolgte Ausschreibungen", r"</main>|<footer"), gesperrt=r"^/fileadmin/"),)),
     # Bad Friedrichshall „Vergebene Aufträge“: Maßnahme als Überschrift, Linktext „Hier finden Sie die Informationen“
     Stelle("friedrichshall.de", "Stadt Bad Friedrichshall", "BW", (Liste(
         "/de/unser-bfh/ausschreibungen/vergebene-auftraege", r"^/fileadmin/Dateien/Ausschreibungen/Vergabe_Informationen/[^/]+\.pdf$", _V,
@@ -2963,11 +3010,13 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
 # der ersten Tabellenzeile einer Gruppe, die übrigen Zeilen nennen nur das Los – eine Zuordnung über Zeilen hinweg wäre
 # geraten).
 KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
-    # Amt Gnoien „Bekanntmachung über zu vergebene Aufträge“ (Text: „Zu folgenden Maßnahmen wurden Aufträge erteilt“):
+    # Amt Gnoien: zwei Tabellen mit demselben Vorspann („… wurden Aufträge erteilt“); „Bekanntmachung über zu vergebene Aufträge“
+    # sind Ankündigungen (VHB 113, angesehen 02.12.2026), „Bekanntmachung über vergebene Aufträge“ die Vergaben (L 341):
     # Tabelle Maßnahme | Vergabe-Nr. | veröffentlicht am, Linktext „Gemeinde … - Gegenstand“, das Amt vergibt für seine
     # Gemeinden. Die Zeile liefert das Datum der Veröffentlichung; Nummer und Datum fallen aus dem Titel
     Stelle("amt-gnoien.de", "Amt Gnoien", "MV", (Liste(
-        "/Auftraege.cfm", r"^/fckresources/File/Ausschreibungen/Vergabeauftr_ge/[^/]+\.pdf$", _V, kontext="tr",
+        "/Auftraege.cfm", r"^/fckresources/File/Ausschreibungen/(?:Vergabeauftr_ge|vergebene_Auftr_ge/Neu)/[^/]+\.pdf$", kontext="tr",
+        art_muster=((r"/vergebene_Auftr_ge/", _V), (r".", _P)),
         datum_text=r"(\d{2}\.\d{2}\.\d{4})\s*$", titel_nachspann=r"\s+\S+/\S+/\d{4}\s+\d{2}\.\d{2}\.\d{4}\s*$",
         auftraggeber_titel=r"^((?:Gemeinde|Amt|Stadt|Warbelstadt)\s.+?)\s+[-–]\s"),)),
     # Samtgemeinde Geestequelle (Jimdo): „Auftragsvergaben nach VOB/A und UVGO“, je Maßnahme eine Überschrift, je Gewerk

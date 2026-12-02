@@ -476,6 +476,7 @@ class KommunalSammelpdfAdapter(h.ListenAdapter):
     kennung = KENNUNG
     datei_endung = "zip"
     liste_sortiert = False
+    listen_waechter = True
     abschnitte_einzeln = True
 
     def __init__(self, konfiguration, abrufer) -> None:
