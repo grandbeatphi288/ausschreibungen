@@ -1297,6 +1297,26 @@ STELLEN: tuple[Stelle, ...] = (
         datum_muster=r"^Eingestellt am:?\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),)),
     Stelle("prenzlau.eu", "Stadt Prenzlau", "BB", (Liste(
         "/cms/detail.php/land_bb_boa_01.c.411214.de", r"Name des beauftragten", tabelle=True, titel=(r"Maßnahmen in Prenzlau",), art=_V, auftraggeber=()),)),
+    # --- Welle 48 (02.12.2026): weitere kleine Kommunen mit vergebenen Aufträgen als Text oder Tabelle ---
+    # Kamenz: je Auftrag ein Kasten aus „- …“-Zeilen (Auftraggeber, Unternehmen, Verfahren, Gegenstand, Ausführung), „Veröffentlichungszeitraum bis …“
+    Stelle("kamenz.de", "Stadt Kamenz", "SN", (Liste(
+        "/ausschreibungen.html", r"<div>-\s*&nbsp;Stadtverwaltung Kamenz", bereich=(r"<h2>Vergebene Aufträge", r"</main>|<footer"),
+        titel_html=r"(?:<div>-\s*&nbsp;(?:(?!</div>).)*</div>\s*){3}<div>-\s*&nbsp;(.*?)</div>", ende=r"Veröffentlichungszeitraum", art=_V, auftraggeber=()),)),
+    # Herbrechtingen „Vergebene Aufträge“: Gegenstand fett, darunter „Name des Beauftragten: …“
+    Stelle("herbrechtingen.de", "Stadt Herbrechtingen", "BW", (Liste(
+        "/21480707.html", r'<p class="basecontent-line-break-text[^"]*" id="anker\d+"><strong>(?!Gemäß)', pflicht=r"Name des Beauftragten", ende=r"</p>",
+        art=_V, auftraggeber=()),)),
+    # VG Mansfelder Grund-Helbra „Informationspflicht nach UVgO“: Kasten mit Verfahren und Gegenstand, darunter eine Tabelle (Auftraggeber … Unternehmen)
+    Stelle("verwaltungsamt-helbra.de", "Verbandsgemeinde Mansfelder Grund-Helbra", "ST", (Liste(
+        "/informationspflicht-nach-uvgo/", r'<article class="iconbox', titel_html=r"<p><strong>(.*?)</strong></p>", pflicht=r"^Unternehmen", ende=r"</table>",
+        art=_V, auftraggeber=(r"Auftraggeber",)),), www=False),
+    # Scheeßel: Tabelle der Auftragsvergaben mit Beschlussdatum (kein Datum der Veröffentlichung), 2024–2026
+    Stelle("scheessel.de", "Gemeinde Scheeßel", "NI", (Liste(
+        "/rathaus-service/gemeindeverwaltung/auftragsvergaben", r"Auftragnehmer", tabelle=True, titel=(r"Baumaßnahme/\s*Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    # Bietigheim: Meldung je Maßnahme mit einer Tabelle (Verfahren, Gegenstand, Unternehmen); die Maßnahme steht vor dem Gewerk
+    Stelle("bietigheim.de", "Gemeinde Bietigheim", "BW", (Liste(
+        "/web/wirtschaft_ausschreibungen_vergeben.html", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        rubrik=r'<div class="listrow-headline">.*?</div>', titel_rubrik=True, rubrik_vorspann=r"Vergaben für die\s+", art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

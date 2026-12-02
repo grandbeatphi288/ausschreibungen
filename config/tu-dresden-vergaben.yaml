@@ -1,0 +1,22 @@
+# tu-dresden-vergaben: Vergebene Aufträge der TU Dresden (Ex-post-Information nach § 19 Abs. 2 VOL/A der Zentralen
+# Beschaffung, SG 1.2), Welle 47 (2.12.2026, crawler/tu_dresden.py). Fundort: Auswertung der Lücken bei evergabe.de
+# (1.12.2026), Nutzerentscheidung „Ja, anbinden“ (2.12.2026). Liste mit neun Nachrichten je Seite (Plone, b_start),
+# Detailseite je Vergabe; 208 Einträge 2025/26, 205 davon fehlten in der Datenbank.
+# robots.txt (geprüft 1.12.2026): sperrt nur Suche, RSS und Atom, die Seiten sind erlaubt. Nutzungsbedingungen nicht
+# einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+kennung: tu-dresden-vergaben
+name: TU Dresden – Vergebene Aufträge (Zentrale Beschaffung)
+basis_url: https://tu-dresden.de/tu-dresden/organisation/zentrale-universitaetsverwaltung/dezernat-1-finanzen-und-beschaffung/sachgebiet-1-2-zentrale-beschaffung/vergebener-auftrag
+land: DE
+region: Sachsen
+zugangsart: html
+produktfamilie: Website (keine Plattform)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 47
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt
+befund_datum: 2026-12-01
+befund_quelle: https://tu-dresden.de/robots.txt
+freigabe: testphase

@@ -101,9 +101,10 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
           jetzt: Callable[[], datetime] = lambda: datetime.now(timezone.utc), melden: Melden = print) -> Counter:
     ergebnis: Counter = Counter()
     sperre = threading.Lock()
+    # Mindestabstand je Host gilt über alle Plattformen und Ketten: Verweisseiten führen auf Hosts anderer Familien
+    letzte: dict[str, float] = {}
 
     def kette(familie: str) -> None:
-        letzte: dict[str, float] = {}  # Mindestabstand je Host gilt über alle Plattformen der Kette
         abrufer: dict[str, Abrufer] = {}
         gesperrt, n = Counter(), 0
         try:

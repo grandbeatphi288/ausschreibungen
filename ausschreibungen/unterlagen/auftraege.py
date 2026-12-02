@@ -47,7 +47,7 @@ def erkennen(url: str | None) -> tuple[str, str, str] | None:
     if m := _CX.search(teile.path):
         return "cx", m.group(1).upper(), f"https://{teile.netloc}{teile.path[: m.end()]}"
     if "/NetServer" in teile.path:
-        oid = (werte.get("TOID") or werte.get("TenderOID") or [""])[0]
+        oid = (werte.get("TOID") or werte.get("TenderOID") or werte.get("TWOID") or [""])[0]
         if m := _NS.match(oid):
             basis = f"https://{teile.netloc}{teile.path[: teile.path.index('/NetServer')]}/NetServer/"
             return "ns", m.group(1).lower(), f"{basis}TenderingProcedureDetails?function=_Details&TenderOID={oid}&thContext=publications"

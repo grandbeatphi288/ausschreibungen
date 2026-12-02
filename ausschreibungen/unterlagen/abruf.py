@@ -6,14 +6,14 @@ import hashlib
 import html
 import re
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
 from ausschreibungen.crawler.http import Abrufer, BotSperre, RobotsVerbot
-from ausschreibungen.unterlagen.auftraege import Auftrag
+from ausschreibungen.unterlagen.auftraege import Auftrag, erkennen
 
 MAX_VERFAHREN = 300_000_000
 MAX_DATEIEN = 150
@@ -109,6 +109,16 @@ def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str,
 # --- Adressen je Familie: (Dateilinks, Referer) ------------------------------------------------
 
 
+@dataclass
+class Fund:
+    """Ergebnis der Suche nach Dateilinks; ohne Links sagt ``seite``, warum (siehe ``grund``)."""
+
+    links: list[str]
+    referer: str
+    seite: httpx.Response | None = None
+    extern: str = ""  # Host der fremden Plattform, wenn die Seite nur auf sie verweist
+
+
 def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
     antwort = abrufer.get(url)
     if antwort.status_code in (401, 403, 418):
@@ -118,15 +128,41 @@ def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
     return antwort
 
 
-def _eo(abrufer: Abrufer, auftrag: Auftrag) -> tuple[list[str], str]:
+def _weiter(abrufer: Abrufer, auftrag: Auftrag, seite: httpx.Response, tiefe: int) -> Fund | None:
+    """Verweis- oder Rahmenseite (2.12.2026): cosinex „externe Projekte“ nennen die Plattform, auf der das Verfahren
+    läuft, had.de bettet vergabe.had.de per iframe ein. Führt das Ziel zu einer bekannten Familie, wird dort gesucht."""
+    if tiefe > 0:
+        return None
+    for roh in re.findall(r'(?:href|src)="(https?://[^"]+)"', seite.text):
+        url = html.unescape(roh)
+        if (urlsplit(url).hostname or "") == (seite.url.host or ""):
+            continue
+        if gefunden := erkennen(url):
+            familie, schluessel, start = gefunden
+            return WEGE[familie](abrufer, replace(auftrag, familie=familie, schluessel=schluessel, url=start), tiefe + 1)
+    return None
+
+
+def _extern_host(seite: httpx.Response) -> str:
+    """Bei cosinex-Verweisseiten der Host hinter „Internetadresse zu weiteren Informationen“."""
+    for roh in re.findall(r'href="(https?://[^"]+)"', seite.text):
+        host = (urlsplit(html.unescape(roh)).hostname or "").removeprefix("www.")
+        if host and host != (seite.url.host or "").removeprefix("www.") and not re.search(r"cosinex|service\.brandenburg|vergabe\.nrw\.de|land\.nrw|d-nrw", host):
+            return host
+    return ""
+
+
+def _eo(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     seite = _seite(abrufer, auftrag.url)
     m = re.search(r'href="([^"]*zipDownloadButton[^"]*)"', seite.text)
-    return ([urljoin(str(seite.url), html.unescape(m.group(1)))] if m else []), str(seite.url)
+    return Fund([urljoin(str(seite.url), html.unescape(m.group(1)))] if m else [], str(seite.url), seite)
 
 
-def _cx(abrufer: Abrufer, auftrag: Auftrag) -> tuple[list[str], str]:
+def _cx(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     seite = _seite(abrufer, auftrag.url)
     ziel = re.sub(r";jsessionid=[^?]*|\?.*", "", str(seite.url))
+    if "externalProject.do" in str(seite.url):
+        return _weiter(abrufer, auftrag, seite, tiefe) or Fund([], str(seite.url), seite, _extern_host(seite) or "unbekannt")
     if "/overview" in ziel:
         seite = _seite(abrufer, ziel.replace("/overview", "/documents"))
     elif re.search(r"/(?:Center|VMPCenter|Satellite|VMPSatellite)/notice/", ziel):
@@ -134,17 +170,34 @@ def _cx(abrufer: Abrufer, auftrag: Auftrag) -> tuple[list[str], str]:
         satellit = "/VMPSatellite" if "/VMP" in teile.path else "/Satellite"
         seite = _seite(abrufer, f"https://{teile.netloc}{satellit}/notice/{auftrag.schluessel}/documents")
     m = re.search(r'href="(\./documents/archive/[^"]+)"', seite.text)
-    return ([urljoin(str(seite.url), html.unescape(m.group(1)))] if m else []), str(seite.url)
+    return Fund([urljoin(str(seite.url), html.unescape(m.group(1)))] if m else [], str(seite.url), seite)
 
 
-def _ns(abrufer: Abrufer, auftrag: Auftrag) -> tuple[list[str], str]:
-    seite = _seite(abrufer, auftrag.url)
-    links = list(dict.fromkeys(re.findall(r'href="(TenderingProcedureDetails\?function=_DownloadTenderDocument[^"]+)"', seite.text)))
+def _ns_links(text: str) -> list[str]:
+    links = list(dict.fromkeys(re.findall(r'href="(TenderingProcedureDetails\?function=_DownloadTenderDocument[^"]+)"', text)))
     if not links:
         # so baut das Seitenskript die Adresse für „alles herunterladen“; die oberste Version ist die gültige
-        oids = re.findall(r'zipFileContents"[^>]*data-oid="([\w-]+)"', seite.text)
+        # Hessen: „zipFileContents linkArea“, Hamburg Wasser: Kennung in href=…_ShowDocuments&documentOID= statt data-oid
+        oids = [m.group(1) or m.group(2) for tag in re.findall(r"<a\b[^>]*\bzipFileContents\b[^>]*>", text)
+                if (m := re.search(r'data-oid="([\w-]+)"|documentOID=([\w-]+)', tag))]
         links = [f"TenderingProcedureDetails?function=_DownloadTenderDocuments&documentOID={o}" for o in oids]
-    return [urljoin(str(seite.url), html.unescape(x)) for x in links[:1]], str(seite.url)
+    return links
+
+
+def _ns(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
+    seite = _seite(abrufer, auftrag.url)
+    links = _ns_links(seite.text)
+    if not links and re.search(r"<iframe[^>]+/NetServer/", seite.text) and (weiter := _weiter(abrufer, auftrag, seite, tiefe)):
+        return weiter
+    if not links and (seite.status_code == 404 or "Ein interner Fehler ist aufgetreten" in seite.text):
+        # Befund 2.12.2026: je nach Verfahren kennt NetServer nur „Tender-“ oder nur „NetTender-“; die andere Schreibweise
+        # endet in „HTTP-Fehler: 500“ (Hessen, Berlin, München, Hamburg Wasser)
+        anders = re.sub(r"(TenderOID=54321-)(Net)?Tender-", lambda m: m.group(1) + ("Tender-" if m.group(2) else "NetTender-"), auftrag.url)
+        if anders != auftrag.url:
+            zweite = _seite(abrufer, anders)
+            if zweite.status_code == 200 and "Ein interner Fehler ist aufgetreten" not in zweite.text:
+                seite, links = zweite, _ns_links(zweite.text)
+    return Fund([urljoin(str(seite.url), html.unescape(x)) for x in links[:1]], str(seite.url), seite)
 
 
 def rib_links(text: str) -> list[str]:
@@ -158,12 +211,44 @@ def rib_links(text: str) -> list[str]:
     return list(links)
 
 
-def _rib(abrufer: Abrufer, auftrag: Auftrag) -> tuple[list[str], str]:
+def _rib(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     seite = _seite(abrufer, auftrag.url)
-    return rib_links(seite.text), str(seite.url)
+    return Fund(rib_links(seite.text), str(seite.url), seite)
 
 
 WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib}
+
+_GRUENDE = (  # Reihenfolge zählt: das Genauere zuerst
+    (r"Ein interner Fehler ist aufgetreten|HTTP-Fehler: 5\d\d", "Fehlerseite der Plattform"),
+    (r"müssen Sie am Vergabeverfahren teilnehmen|nur für registrierte", "nur nach Anmeldung oder Teilnahme"),
+    (r"Vergabeunterlagen nicht unentgeltlich, uneingeschränkt, vollständig und direkt abrufbar", "nicht frei abrufbar, nur über die Vergabestelle"),
+    (r"Unterlagen befinden sich momentan noch nicht auf der Vergabeplattform", "Unterlagen noch nicht veröffentlicht"),
+    (r"Diese Information steht aktuell nicht zur Verfügung", "Plattform zeigt die Unterlagen derzeit nicht an"),
+    (r"Verfahren wurde aufgehoben", "Verfahren aufgehoben"),
+    (r"können nicht mehr eingesehen werden|Teilnahmefrist des Verfahrens abgelaufen|Sichtbarkeitszeitraum dieser Vergabe ist abgelaufen",
+     "nicht mehr einsehbar (Frist abgelaufen)"),
+    (r"Bekanntmachung nicht gefunden|nicht (mehr )?gefunden werden|Seite konnte .{0,40}nicht gefunden", "Verfahren nicht mehr vorhanden"),
+)
+
+
+def grund(fund: Fund) -> str:
+    """Warum keine Unterlagen: für die Auswertung und die Anzeige, nicht für die Steuerung."""
+    if fund.extern:
+        return f"nur Bekanntmachung, Verfahren auf {fund.extern}"
+    seite = fund.seite
+    if seite is None:
+        return "keine offen abrufbaren Unterlagen"
+    if seite.status_code in (404, 410):
+        return "Verfahren nicht mehr vorhanden"
+    if "/awardProcedure/" in str(seite.url):
+        return "neue Oberfläche von xvergabe.de, noch nicht unterstützt"
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>", " ", seite.text, flags=re.S)))
+    for muster, wort in _GRUENDE:
+        if re.search(muster, text, re.I):
+            return wort
+    if "var documentsNotices" in seite.text:
+        return "nur Bekanntmachung öffentlich"
+    return "keine offen abrufbaren Unterlagen"
 
 
 def signatur(ordner: Path, dateien: list[Datei]) -> str:
@@ -183,9 +268,10 @@ def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_
     ordner.mkdir(parents=True, exist_ok=True)
     dateien: list[Datei] = []
     try:
-        links, referer = WEGE[auftrag.familie](abrufer, auftrag)
+        fund = WEGE[auftrag.familie](abrufer, auftrag)
+        links, referer = fund.links, fund.referer
         if not links:
-            ergebnis = Abruf("keine", hinweis="keine offen abrufbaren Unterlagen")
+            ergebnis = Abruf("keine", hinweis=grund(fund))
         elif len(links) > MAX_DATEIEN:
             ergebnis = Abruf("zu_gross", hinweis=f"{len(links)} Dateien")
         else:

@@ -3340,6 +3340,72 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("stadt-bad-harzburg.de", "Stadt Bad Harzburg", "NI", (_ik18("/B%C3%BCrgerservice/Ver%C3%B6ffentlichung-von-Auftr%C3%A4gen/", art="vergabebekanntmachung"),)),
 ))
 
+# --- Welle 48 (02.12.2026): weitere kleine Kommunen ---
+_W48_CE = r"^/ceasy/resource/\?id=\d+"  # cEasy-Ressourcen ``/ceasy/resource/?id=<n>&download=1``
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Gaggenau „Vergebene Aufträge“: je Auftrag eine Unterseite (mit der Bekanntmachung als Datei)
+    Stelle("gaggenau.de", "Stadt Gaggenau", "BW", (_so18("/vergebene-auftraege.9612.htm", r"^/[^/]+\.\d+\.htm$", art="vergabebekanntmachung",
+        bereich=(r"Vergebene Aufträge:", r"</main>|<footer")),)),
+    # Amt Peitz „Zuschlagserteilungen“: Drupal-Detailseiten mit „Zuschlag erteilt an“
+    Stelle("peitz.de", "Amt Peitz", "BB", (_so18("/zuschlaege", r"^/node/\d+$", art="vergabebekanntmachung", bereich=(r"<h1", r"</main>|<footer")),), www=False),
+    # cEasy-Seiten mit Abschnitten für Ausschreibungen und vergebene Aufträge (Art aus der Akkordeon-Überschrift)
+    Stelle("bueckeburg.de", "Stadt Bückeburg", "NI", (_so18("/de/Rathaus-Service/Ausschreibungen-Vergaben", _W48_CE, **_W18R_CE, akkordeon=True,
+        art_muster=((r"Vergebene Auftr|Ex-post|Ex post", "vergabebekanntmachung"), (r"beabsichtigt|Ex-ante|Ex ante", "vorinformation")),
+        ausschluss=r"Informationen für Bieter|Tipps zur Angebotsabgabe|Informationen zur e-Vergabe"),)),
+    Stelle("uhldingen-muehlhofen.de", "Gemeinde Uhldingen-Mühlhofen", "BW", (_so18("/1842", _W48_CE, **_W18R_CE, akkordeon=True,
+        art_muster=((r"Vergebene Auftr", "vergabebekanntmachung"), (r"beabsichtigt", "vorinformation")), ausschluss=r"Objektive Kriterien"),)),
+    Stelle("hechingen.de", "Stadt Hechingen", "BW", (_so18("/de/Rathaus/Ausschreibungen", _W48_CE, **_W18R_CE, akkordeon=True,
+        art_muster=((r"Information über Beauftragung", "vergabebekanntmachung"), (r"beabsichtigt|§\s*20\s*Abs\.\s*4|Planerauswahl", "vorinformation")),
+        ausschluss=r"Bauplätze"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    # Bad Segeberg „Vergaben“ (bisher nur über das DAB): Nachrichten je vergebenem Auftrag
+    Stelle("bad-segeberg.de", "Stadt Bad Segeberg", "SH", (_t313("/rathaus-politik/informations-und-serviceangebote/vergaben", art="vergabebekanntmachung"),)),
+    # Glinde: Nachrichten „Vergabe eines Auftrags“, der Gegenstand steht im Einleitungssatz
+    Stelle("glinde.de", "Stadt Glinde", "SH", (_t313("/rathaus-politik/bekanntmachungen-wahlen/ausschreibungen-vergaben",
+        titel_text=r"gibt die Vergabe eines Auftrags über (?:das |die |den |eine[nr]? )?(.+?) bekannt"),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    # Amt Rehna „durchgeführte Vergaben“: je Gemeinde ein Kasten, der Gegenstand als Listenpunkt über dem Link „Information über die Erteilung …“
+    Stelle("rehna.de", "Amt Rehna", "MV", (_no18("/verwaltung/vergaben/durchgefuehrte-vergaben/", art="vergabebekanntmachung",
+        titel_modul=(r"<ul>\s*<li>", r"<ul>\s*<li>(.*?)</li>")),)),
+))
+
+# Welle 48, Paket 2: Stellen mit wenigen vergebenen Aufträgen (1–4 fehlende Einträge laut Recherche)
+_W48_PDF = r"\.(?:pdf|PDF)$"
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    Stelle("offenbach-queich.de", "Verbandsgemeinde Offenbach an der Queich", "RP", (_so18("/rathaus/oeffentliche-bekanntmachungen/ausschreibungen/",
+        r"^/rathaus/oeffentliche-bekanntmachungen/ausschreibungen/[^/]+\.pdf$"),)),
+    Stelle("harsum.de", "Gemeinde Harsum", "NI", (_so18("/rathaus-service/auftragsvergaben/", _W48_PDF, ausschluss=r"elektronischen Rechnungen",
+        titel_vorspann=r"Ex Post Bekanntmachung\s+", titel_nachspann=r"\s*~$"),)),
+    Stelle("hatten.de", "Gemeinde Hatten", "NI", (_so18("/rathaus-politik/gemeindeverwaltung/ausschreibungen", _W48_PDF),), www=False),
+    Stelle("weiskirchen.de", "Gemeinde Weiskirchen", "SL", (_so18("/bauen-umwelt/bauen/zuschlagserteilung", _W48_PDF, art="vergabebekanntmachung"),)),
+    Stelle("walzbachtal.de", "Gemeinde Walzbachtal", "BW", (_so18("/Rathaus-und-Service/Ausschreibungen/Vergebene-beschraenkte-Ausschreibungen", _W48_PDF,
+        art="vergabebekanntmachung", linktext_ohne_endung=True),)),
+    # Zehdenick: Linktext „PDF“, der Gegenstand steht im Dateinamen („Ex-Post_Baumpflegemassnahmen.pdf“)
+    Stelle("zehdenick.de", "Stadt Zehdenick", "BB", (_so18("/ausschreibungen.html", r"/Ex-?Post_[^/]+\.pdf$", art="vergabebekanntmachung",
+        titel_aus_datei=r"^Ex[-_ ]?Post[-_ ]*"),)),
+    # Wallerfangen: Übersichten der vergebenen Aufträge je Zeitraum (Hochbau, Tiefbau, Lieferungen) als Sammeldateien
+    Stelle("wallerfangen.de", "Gemeinde Wallerfangen", "SL", (_so18("/rathaus/ausschreibungen/vergebene-auftraege/", _W48_PDF, art="vergabebekanntmachung"),)),
+    Stelle("landau-land.de", "Verbandsgemeinde Landau-Land", "RP", (_so18("/politik-verwaltung/ausschreibungen/", _W48_PDF),)),
+    Stelle("braunsbedra.de", "Stadt Braunsbedra", "ST", (_so18("/de/vergebene-auftraege.html", _W48_PDF, art="vergabebekanntmachung"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    Stelle("amt-moenchgut-granitz.de", "Amt Mönchgut-Granitz", "MV", (_t313("/de/kacheln/vergaben/", art="vergabebekanntmachung",
+        titel_vorspann=r"ex-post\s+[^-]+-\s*"),)),
+    Stelle("moelln.de", "Stadt Mölln", "SH", (_t313("/buergerservice-politik/bekanntmachungen/auftragsvergaben", art="vergabebekanntmachung"),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    Stelle("haldensleben.de", "Stadt Haldensleben", "ST", (_ik18("/Kurzmen%C3%BC/Informationen-%C3%BCber-vergebene-Auftr%C3%A4ge/", art="vergabebekanntmachung",
+        ausschluss=r"Gastgeberverzeichnis|Bauturbo"),)),
+    Stelle("xn--nordpflzerland-bib.de", "Verbandsgemeinde Nordpfälzer Land", "RP", (_ik18("/rathaus/ausschreibungen/", ausschluss=r"^hier$|Bieterverzeichnis",
+        titel_vorspann=r"Vergabebekanntmachung:\s*", titel_nachspann=r"\s+\d{1,2}\.\d{1,2}\.\d{4}\s+Mehr$"),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    Stelle("boerde-lamstedt.de", "Samtgemeinde Börde Lamstedt", "NI", (_no18("/rathaus-politik/aktuelles/auftragsvergaben/", art="vergabebekanntmachung"),)),
+    Stelle("weser-aue.de", "Samtgemeinde Weser-Aue", "NI", (_no18("/rathaus-politik/vergaben/ex-post-transparenz/", art="vergabebekanntmachung"),)),
+))
+
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)
 
 FAMILIEN: dict[str, Familie] = {f.kennung: f for f in (IES, IONAS, CONTENTXXL, WORDPRESS, CONTAO, TYPO3, PIXELPIONIERE, VOGELSBERG, ZWECKVERBAENDE,
