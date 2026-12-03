@@ -94,7 +94,7 @@ class DoeAdapter:
     @property
     def begleit_abrufer(self) -> Abrufer:
         if self._begleit_abrufer is None:
-            self._begleit_abrufer = Abrufer(SUBREPORT)
+            self._begleit_abrufer = Abrufer(SUBREPORT, gedaechtnis=getattr(self.abrufer, "gedaechtnis", None), melden=getattr(self.abrufer, "melden", None))
         return self._begleit_abrufer
 
     def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:

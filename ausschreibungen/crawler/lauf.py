@@ -155,6 +155,8 @@ def lauf_ausfuehren(
         if ergebnis.abschnittsfehler and not ergebnis.listenfehler and len(ergebnis.abschnittsfehler) >= begonnen and not ergebnis.abgebrochen:
             ergebnis.listenfehler = f"alle {begonnen} Listen nicht abrufbar"
             melden(f"Liste nicht abrufbar, Lauf beendet: {ergebnis.listenfehler}")
+        # Sperrgedächtnis (03.12.2026): neu gesperrte, schon gesperrte und wieder freie Hosts dieses Laufs → Warnung im Dashboard
+        sperren = {k: v for k, v in (getattr(getattr(adapter, "abrufer", None), "sperren_bericht", None) or {}).items() if v}
         if getattr(adapter, "spiegel_gruppe", ()):
             ergebnis.fundstellen_neu = adapter.fundstellen_neu
             ergebnis.fundstellen_gesehen = adapter.fundstellen_gesehen
@@ -170,6 +172,7 @@ def lauf_ausfuehren(
                      **({"listenfehler": ergebnis.listenfehler} if ergebnis.listenfehler else {}),
                      **({"abschnittsfehler": ergebnis.abschnittsfehler} if ergebnis.abschnittsfehler else {}),
                      **({"leere_listen": leere_listen} if leere_listen else {}),
+                     **({"sperren": sperren} if sperren else {}),
                      **({"fundstellen": {"gesehen": ergebnis.fundstellen_gesehen, "neu": ergebnis.fundstellen_neu}} if ergebnis.fundstellen_gesehen is not None else {})},
         )
     return ergebnis

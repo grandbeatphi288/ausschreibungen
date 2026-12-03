@@ -129,6 +129,9 @@ while read -r gruppe; do
 done <<<"$gruppen"
 while [ "${#kette_von[@]}" -gt 0 ]; do fertig_melden; done
 echo "== alle Ketten fertig ($(date '+%T'))"
+# Sperrgedächtnis (03.12.2026): welche Hosts uns sperren und bis zur nächsten Probe ausgelassen werden
+echo "== sperren"
+cli sperren || echo "sperren mit Fehler beendet"
 
 echo "== sync ($(date '+%T'))"
 cli sync --modus zeitplan

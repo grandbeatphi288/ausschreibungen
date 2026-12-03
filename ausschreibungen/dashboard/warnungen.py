@@ -7,6 +7,8 @@ Befunde für die Prüftage (``pruef_tage`` bis einschließlich gestern, Europe/B
 * **ausfall**: crawlbare Plattform ohne Crawl-Lauf an einem Tag, obwohl sie davor schon lief
 * **uebergabe**: die letzten ``uebergabe_fehlschlaege`` Übergaben alle fehlgeschlagen
 * **platz**: Notebook (aus der letzten Übergabe) oder Server (Datenverzeichnis) ≥ ``platz_schwelle_prozent``
+* **sperre**: ein Host sperrt uns (Sperrgedächtnis des Crawlers, 03.12.2026); bis zur nächsten Probe kein
+  Abruf. Gibt die Probe ihn wieder frei, entsteht ein Hinweis
 * **validierung**: Validierungslauf abgebrochen (unterschrittene Schwellen und Golden-Abweichungen
   meldet ``validate`` selbst als Warnung bzw. Hinweis)
 
@@ -138,6 +140,7 @@ def _befunde(sitzung: Session, konfig: DashboardKonfig, plattformen: list[str], 
         for tag in tage:
             if tag > erster_tag and tag not in zahlen.get(quelle, {}):
                 befunde.append(Befund("ausfall", quelle, tag, "mindestens 1 Crawl-Lauf", "0", "kein Laufeintrag der Plattform an diesem Tag", f"ausfall|{quelle}|{tag}"))
+    befunde.extend(_sperr_befunde(sitzung, tage))
     uebergaben = list(sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.art == "uebergabe").order_by(LaufprotokollZeile.gestartet_am.desc()).limit(konfig.uebergabe_fehlschlaege)))
     n = konfig.uebergabe_fehlschlaege
     if len(uebergaben) >= n and all(u.status == "fehler" for u in uebergaben):
@@ -157,6 +160,26 @@ def _befunde(sitzung: Session, konfig: DashboardKonfig, plattformen: list[str], 
     beginn = datetime.combine(min(tage), datetime.min.time(), tzinfo=timezone.utc)
     for lauf in sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.art == "validierung", LaufprotokollZeile.status == "abgebrochen", LaufprotokollZeile.gestartet_am >= beginn)):
         befunde.append(Befund("validierung", lauf.quelle, berliner_tag(lauf.gestartet_am), "abgeschlossene Validierung", "abgebrochen", f"Validierung #{lauf.id} ohne Ergebnis abgebrochen", f"validierung|{lauf.id}"))
+    return befunde
+
+
+def _sperr_befunde(sitzung: Session, tage: list[date]) -> list[Befund]:
+    """Sperrgedächtnis (03.12.2026): neu gesperrte Hosts als Warnung, wieder freie als Hinweis – aus den Crawl-Läufen der Prüftage."""
+    beginn = datetime.combine(min(tage), datetime.min.time(), tzinfo=timezone.utc)
+    befunde: list[Befund] = []
+    for lauf in sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.art == "crawl", LaufprotokollZeile.gestartet_am >= beginn)
+                                .order_by(LaufprotokollZeile.gestartet_am)):
+        sperren = (lauf.details or {}).get("sperren") or {}
+        tag = berliner_tag(lauf.gestartet_am)
+        if tag not in tage:
+            continue
+        for e in sperren.get("neu") or ():
+            befunde.append(Befund("sperre", lauf.quelle, tag, "Abruf möglich", "gesperrt",
+                                  f"{e['host']} sperrt uns ({e['grund']}); bis zur nächsten Probe (eine je Nacht) kein Abruf, keine Umgehung",
+                                  f"sperre|{e['host']}|{tag}"))
+        for e in sperren.get("frei") or ():
+            befunde.append(Befund("sperre", lauf.quelle, tag, "Abruf möglich", "wieder frei", f"{e['host']} wieder frei ({e['grund']})",
+                                  f"sperre-frei|{e['host']}|{tag}", "info"))
     return befunde
 
 

@@ -21,6 +21,7 @@ import httpx
 
 from ausschreibungen import __version__
 from ausschreibungen.config import PlattformKonfiguration
+from ausschreibungen.crawler.sperren import SPERRE_403_FOLGE, Sperrgedaechtnis, host_schluessel
 
 STANDARD_USER_AGENT = f"ausschreibungen-crawler/{__version__} (Testphase; nicht-kommerziell; Heimnetz)"
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
@@ -46,6 +47,10 @@ class AbrufFehler(RuntimeError):
     """Nach allen Wiederholungen keine brauchbare Antwort."""
 
 
+class HostGesperrt(BotSperre):
+    """Der Host sperrt uns (Sperrgedächtnis, ``sperren.py``): bis zur nächsten Probe keine Anfrage."""
+
+
 class Abrufer:
     def __init__(
         self,
@@ -54,8 +59,20 @@ class Abrufer:
         schlafen: Callable[[float], None] = time.sleep,
         uhr: Callable[[], float] = time.monotonic,
         zeitlimit: float = 60.0,
+        gedaechtnis: Sperrgedaechtnis | None = None,
+        melden: Callable[[str], None] | None = None,
     ) -> None:
         self.konfiguration = konfiguration
+        # Sperrgedächtnis (03.12.2026): ohne Gedächtnis (Tests, Validierung) gilt die Sperre nur in diesem Abrufer
+        self.gedaechtnis = gedaechtnis
+        self.melden = melden or (lambda _: None)
+        self._gesperrt: dict[str, str] = {}  # Host-Schlüssel → Grund (keine Anfrage mehr)
+        self._entschieden: set[str] = set()  # Hosts, für die das Gedächtnis schon gefragt wurde
+        self._probe_offen: set[str] = set()  # die nächste Anfrage an diesen Host ist die Probe
+        self._antwortet: set[str] = set()  # Hosts mit mindestens einer regulären Antwort in diesem Abrufer
+        self._folge_403: dict[str, int] = {}
+        self._abrufe_je_host: dict[str, int] = {}
+        self.sperren_bericht: dict[str, list[dict[str, str]]] = {"neu": [], "bekannt": [], "frei": []}
         self.mindestabstand = konfiguration.rate_limit_sekunden
         self.schlafen = schlafen
         self.uhr = uhr
@@ -135,19 +152,73 @@ class Abrufer:
         Plattform selbst so stellt (z. B. Nachladen einer Trefferliste), nie zum Absenden von Formularen."""
         return self._anfrage("POST", url, **kwargs)
 
+    # --- Sperrgedächtnis (03.12.2026, sperren.py) ---
+
+    def _sperre_vorab(self, schluessel: str, url: str) -> bool:
+        """Vor jeder Anfrage: HostGesperrt, wenn der Host gesperrt ist; True, wenn diese Anfrage die Probe ist."""
+        if schluessel in self._gesperrt:
+            raise HostGesperrt(f"{url}: {schluessel} gesperrt ({self._gesperrt[schluessel]}), kein Abruf")
+        if self.gedaechtnis is not None and schluessel not in self._entschieden:
+            self._entschieden.add(schluessel)
+            entscheidung = self.gedaechtnis.entscheiden(schluessel)
+            sperre = entscheidung.sperre
+            if entscheidung.art == "gesperrt" and sperre is not None:
+                grund = f"seit {sperre.seit.astimezone():%d.%m.%Y}: {sperre.grund}; nächste Probe {sperre.naechster_versuch.astimezone():%d.%m. %H:%M}"
+                self._gesperrt[schluessel] = grund
+                self.sperren_bericht["bekannt"].append({"host": schluessel, "grund": sperre.grund, "seit": sperre.seit.isoformat()})
+                self.melden(f"Sperrgedächtnis: {schluessel} gesperrt ({grund}), kein Abruf")
+                raise HostGesperrt(f"{url}: {schluessel} gesperrt ({grund}), kein Abruf")
+            if entscheidung.art == "probe" and sperre is not None:
+                self._probe_offen.add(schluessel)
+                self.melden(f"Sperrgedächtnis: Probe bei {schluessel} (gesperrt seit {sperre.seit.astimezone():%d.%m.%Y}: {sperre.grund})")
+        return schluessel in self._probe_offen
+
+    def _sperre_eintragen(self, schluessel: str, grund: str) -> None:
+        probe = schluessel in self._probe_offen
+        self._probe_offen.discard(schluessel)
+        self._gesperrt[schluessel] = grund
+        neu = self.gedaechtnis.sperren(schluessel, grund, self.konfiguration.kennung) if self.gedaechtnis is not None else not probe
+        if neu:
+            self.sperren_bericht["neu"].append({"host": schluessel, "grund": grund})
+        self.melden(f"Sperrgedächtnis: {schluessel} {'neu gesperrt' if neu else 'weiter gesperrt (Probe gescheitert)'}: {grund}; bis zur nächsten Probe kein Abruf")
+
+    def _antwort_einordnen(self, schluessel: str, antwort: httpx.Response) -> None:
+        """Nach jeder Antwort mit Inhalt: zählt 403-Folgen, gibt nach gelungener Probe frei."""
+        code = antwort.status_code
+        if code == 403:
+            self._folge_403[schluessel] = self._folge_403.get(schluessel, 0) + 1
+            if schluessel in self._probe_offen:
+                self._sperre_eintragen(schluessel, "HTTP 403 (auch bei der Probe)")
+            elif schluessel not in self._antwortet and self._folge_403[schluessel] >= SPERRE_403_FOLGE:
+                self._sperre_eintragen(schluessel, f"HTTP 403 auf die ersten {self._folge_403[schluessel]} Anfragen")
+            return
+        self._folge_403[schluessel] = 0
+        self._antwortet.add(schluessel)
+        if schluessel in self._probe_offen:
+            self._probe_offen.discard(schluessel)
+            if self.gedaechtnis is not None:
+                self.gedaechtnis.freigeben(schluessel)
+            self.sperren_bericht["frei"].append({"host": schluessel, "grund": f"Probe mit HTTP {code}"})
+            self.melden(f"Sperrgedächtnis: {schluessel} wieder frei (Probe mit HTTP {code})")
+
     def _anfrage(self, methode: str, url: str, **kwargs) -> httpx.Response:
+        host = urlsplit(url).netloc
+        schluessel = host_schluessel(host)
+        probe = self._sperre_vorab(schluessel, url)
         if not self._robots_erlaubt(url):
             raise RobotsVerbot(f"robots.txt von {urlsplit(url).netloc} untersagt {urlsplit(url).path}")
-        host = urlsplit(url).netloc
         if host in self._unerreichbar:
             raise AbrufFehler(f"{url}: Host nicht erreichbar ({self._unerreichbar[host]}), kein weiterer Versuch")
         letzter_fehler: Exception | None = None
         nur_verbindungsfehler = True
-        for versuch in range(WIEDERHOLUNGEN + 1):
+        versuche = 1 if probe else WIEDERHOLUNGEN + 1  # die Probe ist genau eine Anfrage
+        antwort: httpx.Response | None = None
+        for versuch in range(versuche):
             self._warten(host)
             try:
                 antwort = self.client.request(methode, url, **kwargs)
                 self.anfragen += 1
+                self._abrufe_je_host[schluessel] = self._abrufe_je_host.get(schluessel, 0) + 1
             except httpx.HTTPError as fehler:
                 letzter_fehler = fehler
                 antwort = None
@@ -155,18 +226,34 @@ class Abrufer:
             if antwort is not None:
                 nur_verbindungsfehler = False
                 if antwort.headers.get("x-amzn-waf-action") == "challenge" or antwort.status_code == 202 and not antwort.content:
+                    self._sperre_eintragen(schluessel, f"WAF-Challenge (HTTP {antwort.status_code})")
                     raise BotSperre(f"{host}: WAF-Challenge (HTTP {antwort.status_code}), keine Umgehung")
+                if antwort.status_code == 418:
+                    # Befund 26.11.2026: evergabe.de antwortet mit HTTP 418 der CloudWAF – eine Bot-Sperre
+                    self._sperre_eintragen(schluessel, "HTTP 418 (Bot-Sperre der WAF)")
+                    raise BotSperre(f"{host}: HTTP 418 (Bot-Sperre der WAF), keine Umgehung")
                 if antwort.status_code == 429 or antwort.status_code >= 500:
                     letzter_fehler = AbrufFehler(f"HTTP {antwort.status_code} für {url}")
                 else:
+                    self._antwort_einordnen(schluessel, antwort)
                     return antwort
-            if versuch < WIEDERHOLUNGEN:
+            if versuch < versuche - 1:
                 pause = BACKOFF_SEKUNDEN[min(versuch, len(BACKOFF_SEKUNDEN) - 1)]
                 if antwort is not None and antwort.headers.get("retry-after", "").isdigit():
                     pause = max(pause, float(antwort.headers["retry-after"]))
                 self.schlafen(pause)
+        if antwort is not None and antwort.status_code == 429:
+            self._sperre_eintragen(schluessel, f"HTTP 429 nach {versuche} Versuchen")
+        elif probe:
+            grund = f"HTTP {antwort.status_code}" if antwort is not None else type(letzter_fehler).__name__
+            self._sperre_eintragen(schluessel, f"{grund} (auch bei der Probe)")
+        elif nur_verbindungsfehler and schluessel in self._antwortet:
+            # Muster aumass (02.12.2026): erst Antworten, dann nimmt der Host keine Verbindung mehr an
+            self._sperre_eintragen(schluessel, f"keine Verbindung mehr nach {self._abrufe_je_host.get(schluessel, 0)} Abrufen ({type(letzter_fehler).__name__})")
         if nur_verbindungsfehler:
             # Befund 12.11.2026: plattform.aumass.de nahm keine Verbindung an; jeder weitere Abruf hätte erneut
             # vier Versuche mit 60 s Zeitlimit gekostet (Validierung über 20 min für eine Plattform)
             self._unerreichbar[host] = type(letzter_fehler).__name__
-        raise AbrufFehler(f"{url}: aufgegeben nach {WIEDERHOLUNGEN + 1} Versuchen ({letzter_fehler})")
+        if probe:
+            raise HostGesperrt(f"{url}: {schluessel} weiter gesperrt, Probe gescheitert ({letzter_fehler})")
+        raise AbrufFehler(f"{url}: aufgegeben nach {versuche} Versuchen ({letzter_fehler})")

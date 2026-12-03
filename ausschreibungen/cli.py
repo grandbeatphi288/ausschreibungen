@@ -105,7 +105,7 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
     status = Status(ablage.state / "crawler.sqlite")
     modus = "full" if args.full else "incremental"
     seit = date.fromisoformat(args.seit) if args.seit else None
-    with Abrufer(konfiguration) as abrufer:
+    with Abrufer(konfiguration, gedaechtnis=_sperrgedaechtnis(ablage), melden=print) as abrufer:
         try:
             adapter = adapter_fuer(args.kennung, konfiguration, abrufer)
         except KeyError as fehler:
@@ -139,6 +139,28 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
     return 0 if ergebnis.status in ("ok", "limit") else 1
 
 
+def _sperrgedaechtnis(ablage):
+    """Sperrgedächtnis je Host im Zustandsordner (03.12.2026, ``crawler/sperren.py``)."""
+    from ausschreibungen.crawler.sperren import Sperrgedaechtnis
+
+    return Sperrgedaechtnis(ablage.state / "sperren.sqlite")
+
+
+def _cmd_sperren(args: argparse.Namespace) -> int:
+    from ausschreibungen.crawler.ablage import Ablage
+
+    gedaechtnis = _sperrgedaechtnis(Ablage(args.daten))
+    for host in args.freigeben or ():
+        print(f"{host}: {'freigegeben' if gedaechtnis.freigeben(host) else 'war nicht gesperrt'}")
+    eintraege = gedaechtnis.eintraege()
+    if not eintraege:
+        print("Keine gesperrten Hosts.")
+    for e in eintraege:
+        print(f"{e.host}: seit {e.seit.astimezone():%d.%m.%Y %H:%M} ({e.quelle or '–'}), {e.grund}; "
+              f"{e.proben} Probe(n), nächste ab {e.naechster_versuch.astimezone():%d.%m.%Y %H:%M}")
+    return 0
+
+
 def _cmd_verfahren_nachladen(args: argparse.Namespace) -> int:
     from ausschreibungen.config import lade_plattform
     from ausschreibungen.crawler.ablage import Ablage
@@ -157,7 +179,7 @@ def _cmd_verfahren_nachladen(args: argparse.Namespace) -> int:
         return 2
     ablage = Ablage(args.daten)
     status = Status(ablage.state / "crawler.sqlite")
-    with Abrufer(konfiguration) as abrufer:
+    with Abrufer(konfiguration, gedaechtnis=_sperrgedaechtnis(ablage), melden=print) as abrufer:
         try:
             adapter = adapter_fuer(args.kennung, konfiguration, abrufer)
         except KeyError as fehler:
@@ -194,7 +216,7 @@ def _cmd_volltext_nachladen(args: argparse.Namespace) -> int:
         return 2
     ablage = Ablage(args.daten)
     status = Status(ablage.state / "crawler.sqlite")
-    with Abrufer(konfiguration) as abrufer:
+    with Abrufer(konfiguration, gedaechtnis=_sperrgedaechtnis(ablage), melden=print) as abrufer:
         try:
             adapter = adapter_fuer(args.kennung, konfiguration, abrufer)
         except KeyError as fehler:
@@ -303,7 +325,10 @@ def _cmd_unterlagen(args: argparse.Namespace) -> int:
             liste = lauf.auftraege_holen(ziel)
             melden(f"{len(liste)} Aufträge")
             ende = time.time() + args.minuten * 60
-            melden(f"Ergebnis: {dict(lauf.laden(liste, stand, wurzel, lade_alle_plattformen(args.verzeichnis), ende=ende, limit=args.limit, melden=melden))}")
+            from ausschreibungen.crawler.http import Abrufer
+
+            gedaechtnis = _sperrgedaechtnis(ablage)
+            melden(f"Ergebnis: {dict(lauf.laden(liste, stand, wurzel, lade_alle_plattformen(args.verzeichnis), ende=ende, limit=args.limit, melden=melden, abrufer_fuer=lambda k: Abrufer(k, gedaechtnis=gedaechtnis, melden=melden)))}")
         if not args.nur_laden:
             if server.wecken() != 0:
                 raise sync.SyncFehler("Server nicht geweckt")
@@ -719,6 +744,11 @@ def _parser() -> argparse.ArgumentParser:
     p_verf.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
     p_verf.add_argument("--verzeichnis", type=Path, default=KONFIG_VERZEICHNIS, help="Ordner mit <kennung>.yaml")
     p_verf.set_defaults(func=_cmd_verfahren_nachladen)
+
+    p_sperren = sub.add_parser("sperren", help="Sperrgedächtnis: Hosts, die uns sperren und bis zur nächsten Probe nicht abgerufen werden")
+    p_sperren.add_argument("--freigeben", nargs="+", metavar="HOST", help="Sperre von Hand aufheben (z. B. nach Zusage des Betreibers)")
+    p_sperren.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
+    p_sperren.set_defaults(func=_cmd_sperren)
 
     p_status = sub.add_parser("status", help="Stand der Status-Datenbank und letzte Läufe")
     p_status.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
