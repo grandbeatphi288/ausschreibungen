@@ -28,7 +28,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 {% block inhalt %}
 <form class="suche karte" method="get" action="/">
   <div class="breit">
-    <input type="search" name="q" value="{{ anfrage.q }}" placeholder="z. B. Lieferung Kopierpapier München · Wörter: alle müssen vorkommen, „oder“ für Alternativen, -wort schließt aus" aria-label="Suchbegriffe" autofocus>
+    <input type="search" name="q" value="{{ anfrage.q }}" placeholder="z. B. Lieferung Kopierpapier München · Wörter: alle müssen vorkommen, „oder“ für Alternativen, -wort schließt aus · Nr. 58518 öffnet die Bekanntmachung" aria-label="Suchbegriffe" autofocus>
     <button type="submit">Suchen</button>
   </div>
   <label>Bekanntmachungsart
@@ -101,6 +101,12 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
 <div class="karte klein">„{{ anfrage.ort }}“ ist im Ortsverzeichnis nicht bekannt. Für den Umkreis eine fünfstellige PLZ oder einen Ortsnamen eingeben.</div>
 {% endif %}
 {% endif %}
+{% if direkt %}
+<div class="karte klein">{% for d in direkt %}<div>Nummer oder Kennung gefunden: <a href="/bekanntmachung/{{ d.id }}">Nr. {{ d.id }} · {{ d.titel | truncate(150, False, " …", 0) }}</a> <span class="leise">({{ d.quelle }} · {{ d.quell_id }}{% if d.aeltere %}; Nr. {{ d.aeltere }} ist eine ältere Version davon{% endif %})</span></div>{% endfor %}</div>
+{% endif %}
+{% if nummer_unbekannt %}
+<div class="karte klein">Keine Bekanntmachung mit dieser Nummer.</div>
+{% endif %}
 {% if ergebnis.gelockert %}
 <div class="karte klein">Keine Bekanntmachung enthält alle Suchwörter. Angezeigt werden Treffer mit einem Teil der Wörter; seltene Wörter zählen dabei mehr als häufige.</div>
 {% endif %}
@@ -123,7 +129,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
   {% if t.auszug %}<div class="auszug">{{ t.auszug | hervorheben }}</div>{% endif %}
   <div class="zeile">
     <span>{{ anzeige.BEKANNTMACHUNGSARTEN.get(t.bekanntmachungsart, t.bekanntmachungsart) }} · {{ anzeige.AUFTRAGSARTEN.get(t.auftragsart, t.auftragsart) }}{% if t.bundesland %} · {{ anzeige.BUNDESLAENDER.get(t.bundesland, t.bundesland) }}{% endif %}</span>
-    <span>{{ t.quelle }}{% if t.auch_bei %} · auch bei {{ t.auch_bei | join(", ") }}{% endif %}</span>
+    <span><span title="Nummer der Bekanntmachung, suchbar als „Nr. {{ t.id }}“">Nr. {{ t.id }}</span> · {{ t.quelle }}{% if t.auch_bei %} · auch bei {{ t.auch_bei | join(", ") }}{% endif %}</span>
   </div>
   <div>{% for k in t.kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ katalog.kategorien[k].name if k in katalog.kategorien else k }}</a>{% endfor %}</div>
 </article>

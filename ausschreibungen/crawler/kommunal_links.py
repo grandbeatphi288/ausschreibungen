@@ -110,6 +110,7 @@ OHNE_TITELDATUM = frozenset({
     "amt-miltzow.de", "artland.de", "kehl.de", "amt-goldberg-mildenitz.de", "stadt-walsrode.de", "triberg.de", "loitz.de",
     "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "amnf.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
     "eichstetten.de", "bad-kreuznach.de", "kupferzell.de", "stadtfehmarn.de",
+    "freilassing.de",  # Welle 53: „TT.MM.JJJJ[:] Maßnahme – VE …“ im Linktext ohne Erklärung
 })
 
 
@@ -3514,6 +3515,394 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # 02.12.2026 für alle solchen Zwischenseiten)
     Stelle("amt-mecklenburgische-schweiz.de", "Amt Mecklenburgische Schweiz", "MV", (_no18(
         "/bekanntmachungen/ausschreibungen-vergaben/bekanntgabe-ueber-die-zuschlagserteilungen/", art=_V, hinweisseite=True),)),
+))
+
+# === Welle 53 (03.12.2026): 149 recherchierte Stellen mit eigener Liste (Lesung der Recherche-Sitzung, Gruppen a–f) ===
+_W53C_TAG_LANG = r"\d{1,2}\.\s*[A-Za-zÄäÖöÜü]+\s+\d{4}"
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # 097 Neubrandenburger Stadtwerke „Vergabebekanntmachungen mit Auftragnehmer“: Tabelle „Zeitpunkt“ (Kalenderwoche) | Titel, je Zeile
+    # ein VHB-Formblatt 341 als Datei (/ausschreibung/user_upload/341_<Tag>.pdf). Die Ausschreibungen stehen auf eigenen Unterseiten. Die
+    # Kalenderwoche ist keine Veröffentlichung, der Tag im Dateinamen auch nicht (uneinheitlich, teils ohne Jahr): ohne Datum. „… im
+    # Auftrag der neu-medianet GmbH“ bzw. „… der Neubrandenburger Wasserbetriebe GmbH“: die Tochter ist die Auftraggeberin
+    # Welle 53 (03.12.2026)
+    Stelle("neu-sw.de", "Neubrandenburger Stadtwerke GmbH", "MV", (Liste(
+        "/unternehmen/ausschreibungen/vergabebekanntmachungen-mit-auftragnehmer", r"^/ausschreibung/user_upload/341_[^/]+\.pdf$", art=_V,
+        auftraggeber_titel=r"\bim Auftrag der (.+?(?:GmbH|AG|mbH))\s*$"),)),
+    # 163 Entsorgungsverband Saar „Auftragsvergaben“: je Maßnahme (Abwasseranlage) eine Überschrift, darunter die Datei mit dem Gegenstand
+    # als Linktext („… (pdf | 0,1 MB)“), Ordner …/Auftragsvergaben/<Jahr>/. Oben die abgeschlossenen öffentlichen Ausschreibungen (Dateien
+    # „Bekanntmachung_E…“, VHB-Formblatt 121 mit Angebotsfrist, ohne Auftragnehmer: Ausschreibungstext), darunter „Sonstige
+    # Auftragsvergaben“ (Dateien „DIREKT_…“, freiwillige Information über Direktaufträge mit beauftragtem Unternehmen). Kein Datum auf der Seite
+    # Welle 53 (03.12.2026)
+    Stelle("evs.de", "Entsorgungsverband Saar", "SL", (Liste(
+        "/evs/ausschreibungen/auftragsvergaben", r"^/fileadmin/user_upload/EVS/Ausschreibungen/Auftragsvergaben/\d{4}/[^/]+\.pdf$",
+        kontext="ueberschrift", art_muster=((r"/DIREKT_", _V), (r"Bekanntmachung", _A))),)),
+    # 000 GEOMAR Einkauf: Unterseiten „Liefer-/Dienstleistungen“ (§ 30 Abs. 1 UVgO) und „Bauleistungen“ (§ 20 Abs. 3 VOB/A) mit Abschnitten
+    # „Information … über die Erteilung eines Auftrages“: je Absatz „<Gegenstand> (veröffentlicht am TT.MM.JJJJ)“ mit der Datei NV_….pdf
+    # (Nachveröffentlichung, teils gescannt). Ankündigungen und Auftragsbekanntmachungen derselben Seiten sind derzeit leer; „Freiberufliche
+    # Leistungen“ ohne Einträge
+    # Welle 53 (03.12.2026)
+    Stelle("geomar.de", "GEOMAR Helmholtz-Zentrum für Ozeanforschung Kiel", "SH", tuple(Liste(
+        pfad, r"^/fileadmin/content/service/einkauf/Nachveroeffentlichungen/[^/]+\.pdf$", art=_V, kontext="p",
+        datum_text=r"\(veröffentlicht am\s*(\d{1,2}\.\d{1,2}\.\d{4})\)", titel_nachspann=r"\s*\(veröffentlicht am[^)]*\)\s*$")
+        for pfad in ("/service/einkauf/liefer-dienstleistungen", "/service/einkauf/bauleistungen"))),
+    # 002 Hamburger Friedhöfe „Vergebene Aufträge“: Absätze „<Vergabe-Nr.> <Gegenstand> [Datum] pdf_download“ unter „UVgO 2026“ und „VOB
+    # 2026“, Dateien …/vergebene_Auftraege_2026/Transparenz_….pdf. Das Datum bei drei Einträgen hat keine Erklärung (keine Veröffentlichung,
+    # es fällt nur aus dem Titel); FV/26/068 steht zweimal mit derselben Datei
+    # Welle 53 (03.12.2026)
+    Stelle("friedhof-hamburg.de", "Hamburger Friedhöfe AöR", "HH", (Liste(
+        "/unternehmen/ausschreibungen/vergebene-auftraege/", r"^/fileadmin/Ablage/Downloads/Ausschreibungen/vergebene_Auftraege_\d{4}/[^/]+\.pdf$",
+        art=_V, kontext="p", titel_nachspann=r"[\s,.]*(?:\d{1,2}\.\d{1,2}\.\d{4})?\s*pdf[\s_-]*download\s*$"),)),
+    # 216 Amt Süderbrarup „Vergabe- und Förderbekanntmachungen“ (§ 9 Abs. 2 SHVgVO): tx_news-Liste, je Meldung Datum (datePublished), Titel,
+    # Anriss „Die vollständige (Vergabe)bekanntmachung erhalten Sie hier zum Download“ und „Weiterlesen“ auf /aktuelles/<Kurzname>; die
+    # Detailseite verweist auf das Formblatt 341 bzw. die Vergabebekanntmachung (auch bei Anriss „Bekanntmachung“). Zehn je Seite, Folgeseiten
+    # über „nächste“ (… /page?tx_news_pi1[currentPage]=2)
+    # Welle 53 (03.12.2026)
+    Stelle("amt-suederbrarup.de", "Amt Süderbrarup", "SH", (Liste(
+        "/vergabebekanntmachungen", r"^/aktuelles/[^/]+$", art=_V, kontext="div",
+        titel_nachspann=r"\s*Die vollständige (?:Vergabe)?bekanntmachung erhalten Sie hier zum Download.*$",
+        folgeseite_muster=r'<li class="next">\s*<a href="([^"]+)"'),)),
+    # 100 Stadtentwässerung Dresden „Ausschreibungen“: drei Tabellen (Titel | Ort) unter „Ankündigungen“, „Öffentliche Ausschreibungen“ und
+    # „Vergebene Aufträge“, alle Detailseiten unter /ueber-uns/ausschreibungen/<Kurzname>/; Art nach der Zwischenüberschrift. Die
+    # Detailseite nennt „Veröffentlichungsdatum“, Auftragnehmer und Vergabeart
+    # Welle 53 (03.12.2026)
+    Stelle("stadtentwaesserung-dresden.de", "Stadtentwässerung Dresden GmbH", "SN", (Liste(
+        "/ueber-uns/ausschreibungen/", r"^/ueber-uns/ausschreibungen/[^/]+/?$", kontext="ueberschrift_art",
+        art_muster=((r"Vergebene Aufträge", _V), (r"Ankündigungen", _P), (r"Öffentliche Ausschreibungen", _A)),
+        bereich=(r"<h3>Ankündigungen</h3>", r"</main>|<footer"), datum_detail=r"Veröffentlichungsdatum:\s*(\d{1,2}\.\d{1,2}\.\d{4})"),)),
+    # 221 Bisingen „Ausschreibungen der Gemeinde“: tx_news-Listen unter „Öffentliche Ausschreibungen“, „Beschränkte Ausschreibungen“
+    # (Vorinformationen § 20 Abs. 4) und „Vergaben“ (§ 20 Abs. 3); Datum (datePublished) vor dem Titel. Die Vergaben heißen meist nur
+    # „Bekanntmachung einer Auftragsvergabe Information nach § 20 Abs. 3 VOB/A“, der Gegenstand steht nur im Dateinamen der Detailseite;
+    # wo er im Titel folgt („…, Abwasserbeseitigung: Umbau Pumpwerk“), bleibt nur er. „Mehr anzeigen“ blättert die Vergaben weiter
+    # Welle 53 (03.12.2026)
+    Stelle("gemeinde-bisingen.de", "Gemeinde Bisingen", "BW", (Liste(
+        "/schaffen/ausschreibungen/", r"^/schaffen/ausschreibungen/detailansicht/news/[^/]+/?$", kontext="ueberschrift_art", ueberschrift_bis=2,
+        art_muster=((r"\bVergaben\b", _V), (r"Vorinformation|Vorabbekanntmachung|Beschränkte Ausschreibungen", _P), (r"Öffentliche Ausschreibungen", _A)),
+        datum_text=rf"^({_W53C_TAG_LANG})\b",
+        titel_vorspann=rf"{_W53C_TAG_LANG}\s*(?:Bekanntmachung einer Auftragsvergabe\s+Information nach § 20 Abs\. 3 VOB/A\s*,\s*(?=\S))?",
+        titel_nachspann=r"\s+(?:https?://|Auftraggeber\s*/).*$",
+        folgeseite_muster=r'class="showMoreLink"><a href="([^"]+)"'),)),
+    # 007 Helmholtz Munich „Vergebene Aufträge“: Kacheln mit Datum (time), Überschrift, Anriss (Verfahrensart) und „Mehr erfahren“ auf
+    # /tenders/contracts-awarded/detail/<Kurzname>; sechs je Seite, Folgeseiten /seite-2 … Einzelne Ausschreibungen stehen mit in der
+    # Liste („Öffentliche Ausschreibung nach VOB/A“, „Ablauf der Angebotsfrist“): Art nach dem Text der Detailseite
+    # Welle 53 (03.12.2026)
+    Stelle("helmholtz-munich.de", "Helmholtz Zentrum München Deutsches Forschungszentrum für Gesundheit und Umwelt (GmbH)", "BY", (Liste(
+        "/ausschreibungen/vergebene-auftraege", r"^/tenders/contracts-awarded/detail/[^/]+$",
+        titel_modul=(r'<div class="c-teaser c-teaser', r'<time\b[^>]*>(.*?)</h3>'), datum_text=rf"^({_W53C_TAG_LANG})\b", titel_vorspann=rf"{_W53C_TAG_LANG}\s*",
+        art_text=((r"Ablauf der Angebotsfrist|Öffentliche Ausschreibung nach VOB", _A),
+                  (r"Client/Firma|Firma\s*:|Verhandlungsverfahren|Negotiated procedure|Verhandlungsvergabe|Direktauftrag|Beschränkte Ausschreibung", _V)),
+        folgeseite_muster=r'<a class="c-pagination__link c-pagination__link--next" href="([^"]+)"'),)),
+    # 164 BGHM „Bekanntmachung bereits vergebener Aufträge“: tx_news-Karten (Titel, Aktenzeichen, „Weiterlesen“) auf
+    # …/detailansicht?tx_news_pi1[news]=<Nummer>&cHash=…; die Detailseite nennt das Datum (datePublished), Auftraggeber und Unternehmen.
+    # Die Abfrage gehört zur Adresse (dieselbe Detailseite auch für die Ausschreibungen)
+    # Welle 53 (03.12.2026)
+    Stelle("bghm.de", "Berufsgenossenschaft Holz und Metall", "RP", (Liste(
+        "/bghm/amtliche-informationen/oeffentliche-ausschreibungen/vergebene-auftraege",
+        r"^/bghm/amtliche-informationen/oeffentliche-ausschreibungen/detailansicht\?(?:.*&)?tx_news_pi1%5Bnews%5D=\d+", art=_V,
+        abfrage_behalten=r"/detailansicht$", datum_detail=r"(?:^|\n)(\d{1,2}\.\d{1,2}\.\d{4})\s*\|\s*Bekanntmachung"),)),
+    # 223 Amt Horst-Herzhorn „Ausschreibungen & Vergaben“: Abschnitt „Auftragsvergaben nach Beschränkter Ausschreibung / Freihändiger
+    # Vergabe“, je Listenpunkt „<Auftraggeber>, <Maßnahme>, <Gewerk>, Bekanntmachung JJJJ-MM-TT“ mit der Datei. Das Datum der
+    # Bekanntmachung steht in ISO-Form am Ende (``datum_text`` liest nur TT.MM.JJJJ bzw. Monatsnamen): vorerst ohne Datum. Der Schulverband ist
+    # Auftraggeber, das Amt schreibt für ihn aus
+    # Welle 53 (03.12.2026)
+    Stelle("amt-horst-herzhorn.de", "Amt Horst-Herzhorn", "SH", (Liste(
+        "/das-amt/herzlich-willkommen/ausschreibungen-vergaben", r"^/fileadmin/Gemeinde/Dateien/Vergabestelle/[^/]+\.pdf$", art=_V,
+        bereich=(r"Auftragsvergaben nach Beschränkter Ausschreibung", r"Freiberufliche Leistungen|</main>"),
+        titel_nachspann=r",?\s*Bekanntmachung\s+\d{4}-\d{2}-\d{2}\s*$", auftraggeber_titel=r"^(Schulverband [^,]+),"),)),
+    # 075 Regierungspräsidium Tübingen „Vergebene Aufträge“: je Fachbereich eine Download-Tabelle (Beschreibung | Dateityp | Größe), Dateien
+    # …/Ausschreibungen/VergebeneAuftraege/<Name>.pdf („Bekanntmachung vergebene Aufträge (§ 20 Abs. 3 VOB/A)“); kein Datum auf der Seite
+    # Welle 53 (03.12.2026)
+    Stelle("rpt.baden-wuerttemberg.de", "Regierungspräsidium Tübingen", "BW", (Liste(
+        "/service/vergebene-auftraege/", r"^/fileadmin/RP-Internet/Tuebingen/Service/Ausschreibungen/VergebeneAuftraege/[^/]+\.pdf$", art=_V),), www=False),
+    # 165 BGHW „Vergabebekanntmachungen“: Abschnitt „Bekanntgabe bereits vergebener Aufträge“ mit Detailseiten (Tabelle Auftragsgegenstand,
+    # Verfahren, Ort, beauftragtes Unternehmen); kein Veröffentlichungsdatum (das Datum im Text ist der Vertragsabschluss)
+    # Welle 53 (03.12.2026)
+    Stelle("bghw.de", "Berufsgenossenschaft Handel und Warenlogistik", "BW", (Liste(
+        "/ueber-uns/vergabebekanntmachungen", r"^/ueber-uns/vergabebekanntmachungen/[^/]+$", art=_V),)),
+    # 108 Stadtwerke Norderstedt „Ausschreibungen“, Filter „bereits vergeben“ (tx_news-Schlagwort 18, die Abfrage gehört zur Vergabeseite):
+    # Karten mit Überschrift, Anriss „Dieser Auftrag wurde bereits vergeben.“ und „Mehr lesen“; die Detailseite nennt „Veröffentlicht“
+    # Welle 53 (03.12.2026)
+    Stelle("stadtwerke-norderstedt.de", "Stadtwerke Norderstedt", "SH", (Liste(
+        "/privatkundinnen/unternehmen/ausschreibungen/page?tx_news_pi1%5BoverwriteDemand%5D%5Btags%5D=18&cHash=34928f23b54bbe6bec9f9f3fec6888cf",
+        r"^/privatkundinnen/unternehmen/ausschreibungen/detailseite/[^/]+$", art=_V,
+        titel_modul=(r"<div class='swn__carousel-card__content'>", r"<h3>(.*?)</h3>"),
+        datum_detail=r"Veröffentlicht\s*(\d{1,2}\.\d{1,2}\.\d{4})"),)),
+    # 074 Psychiatrisches Zentrum Nordbaden „Ausschreibungen und Bekanntmachungen“: Abschnitt „Informationen über vergebene Aufträge“ mit
+    # Dateien VOB_20__Auftrag_<Firma>__-_<Gegenstand>.pdf (gescannt); kein Datum auf der Seite
+    # Welle 53 (03.12.2026)
+    Stelle("pzn-wiesloch.de", "Psychiatrisches Zentrum Nordbaden", "BW", (Liste(
+        "/ueber-uns/aktuelles/ausschreibungen", r"^/fileadmin/user_upload/psychiatrisches-zentrum-nordbaden/Dokumente_PDFe/.+\.pdf$", art=_V,
+        bereich=(r"INFORMATIONEN ÜBER VERGEBENE AUFTRÄGE", r"</main>|<footer"), kontext="p"),)),
+    # 033 Nahverkehrsservice Sachsen-Anhalt „Vergabeverfahren“: Aufklapper „Vergebene Aufträge“ mit Tabelle „Information nach § 30 UVgO |
+    # veröffentlicht“, je Zeile die Datei und das Datum der Veröffentlichung
+    # Welle 53 (03.12.2026)
+    Stelle("nasa.de", "Nahverkehrsservice Sachsen-Anhalt GmbH", "ST", (Liste(
+        "/ueber-nasa-gmbh/vergabeverfahren", r"^/fileadmin/content_nasa/inhalte/01_ueber_nasa/07_vergabeverfahren/04_vergebene_auftraege/.+\.pdf$",
+        art=_V, kontext="tr", datum_im_titel=True),)),
+    # 124 Krankenhaus Buchholz und Winsen „Auftragsvergaben“: Abschnitt „Bekanntmachungen“ (laufende Ausschreibungen, Dateien) und
+    # „Auftragsvergaben – Aktuelle vergebene Aufträge“ (Datei „…_Auftragsbekanntmachung.pdf“ mit Auftragnehmer und „Auftrag erteilt am“);
+    # Art nach der Überschrift
+    # Welle 53 (03.12.2026)
+    Stelle("krankenhaus-buchholz.de", "Krankenhaus Buchholz und Winsen gemeinnützige GmbH", "NI", (Liste(
+        "/unternehmen/auftragsvergaben", r"^/typo3conf/user_upload/[^/]+\.pdf$", kontext="ueberschrift_art",
+        art_muster=((r"Auftragsvergaben", _V), (r"Bekanntmachungen", _A)), ausschluss=r"Notfall"),)),
+    # 208 Landkreis Ludwigsburg „Vergebene Aufträge“: Tabelle Veröffentlicht | Bezeichnung | Typ | Aktion, „Anzeigen“ führt auf die
+    # Bekanntmachung bei DTVP (fremder Host); die Zeile selbst ist der Eintrag
+    # Welle 53 (03.12.2026)
+    Stelle("landkreis-ludwigsburg.de", "Landkreis Ludwigsburg", "BW", (Liste(
+        "/landratsamt-landkreis/aktuelles/ausschreibungen/vergebene-auftraege/", r"^$", art=_V, zeilen=True),)),
+    # 213 Landkreis Nordsachsen „Öffentliche Bekanntmachungen“: alle Bekanntmachungen des Landratsamts als tx_news-Liste (Datum, Uhrzeit,
+    # Titel, Anriss); Vergaben nur am Anriss „Auftraggeber: … Beauftragtes Unternehmen: …“ erkennbar, die übrigen fallen weg. Nur die erste
+    # Seite (Vergaben sind selten, neue stehen oben)
+    # Welle 53 (03.12.2026)
+    Stelle("landkreis-nordsachsen.de", "Landkreis Nordsachsen", "SN", (Liste(
+        "/landratsamt/aktuelles/oeffentliche-bekanntmachungen", r"^/landratsamt/aktuelles/oeffentliche-bekanntmachungen/artikel/[^/]+$", art=_V,
+        titel_modul=(r'<article class="news-teaser', r'<span class="time__date ">(.*?)</p>'), titel_vorspann=r"\d{1,2}:\d{2}\s*Uhr\s*",
+        titel_nachspann=r"\s*Auftraggeber:.*$", ausschluss=r"^(?!(?s:.)*Beauftragtes Unternehmen)"),)),
+    # 218 Kronshagen „Ausschreibungen und Auftragsvergaben“: Abschnitt „Vergaben“ mit VHB-Formblättern 341 als Datei
+    # („Bekanntmachung über die Erteilung eines Auftrages: <Gegenstand>“, Ordner Diverse_Bilder); kein Datum auf der Seite
+    # Welle 53 (03.12.2026)
+    Stelle("kronshagen.de", "Gemeinde Kronshagen", "SH", (Liste(
+        "/wirtschaft-verkehr-umwelt/wirtschaft/ausschreibungen-und-vergaben", r"^/fileadmin/Dateien/Diverse_Bilder/Bekanntmachung_ueber_die_Erteilung[^/]*\.pdf$",
+        art=_V, kontext="p", titel_vorspann=r"Bekanntmachung über die Erteilung eines Auftrages:\s*"),)),
+    # 230 Münstertal „Bekanntgabe der Zuschlagserteilung“: Aufklapper je Vergabe mit der Datei (Information nach § 20 Abs. 3 VOB/A); kein Datum
+    # Welle 53 (03.12.2026)
+    Stelle("muenstertal.de", "Gemeinde Münstertal/Schwarzwald", "BW", (Liste(
+        "/aktuelles/bekanntgabe-der-zuschlagserteilung", r"^/fileadmin/user_upload/[^/]+\.pdf$", art=_V, bereich=(r"<main\b", r"</main>"),
+        titel_vorspann=r"Bekanntgabe der Zuschlagserteilung\s*[-–]\s*"),)),
+    # 023 BITBW „Ausschreibungen“: drei tx_news-Listen unter „Ausschreibungsbekanntmachungen“, „Zuschlagsbekanntmachungen“ und „Aufgehobene
+    # Ausschreibungen“ (Überschriften mit weichen Trennstrichen), Detailseiten /ausschreibungen/artikel/<Kurzname>/ mit Verfahren und
+    # beauftragtem Unternehmen; Aufhebungen bleiben außen vor. Kein Datum
+    # Welle 53 (03.12.2026)
+    Stelle("bitbw.de", "IT Baden-Württemberg (BITBW)", "BW", (Liste(
+        "/ausschreibungen/", r"^/ausschreibungen/artikel/[^/]+/?$", kontext="ueberschrift_art",
+        art_muster=((r"Zuschlag", _V), (r"Aus\W*schreib\W*ungs\W*bekannt", _A)), ausschluss=r"Auf\W*gehobene"),), www=False),
+    # 113 Stadtwerke Leer „Abgeschlossene Ausschreibungen“: Absätze mit Dateien Verg<Nr><Jahr>…pdf (VHB-Formblatt 341 bzw. Information über
+    # den Auftrag); ältere Vorgänge nur als Text ohne Datei (bleiben außen vor). Kein Datum, die Jahreszahl der Vergabenummer ist das Verfahrensjahr
+    # Welle 53 (03.12.2026)
+    Stelle("stadtwerke-leer.de", "Stadtwerke Leer AöR", "NI", (Liste(
+        "/ausschreibungen/abgeschlossene-ausschreibungen", r"^/fileadmin/Ausschreibungen/[^/]+\.pdf$", art=_V),)),
+    # 149 Ortenau Klinikum „Ausschreibungen“: Aufklapper „Bauvorhaben“ mit „Bekanntmachungen“ und „Nachtransparenz“ sowie „Liefer- und
+    # Dienstleistungen“, Linktext = Dateiname. Die Nachtransparenz-Dateien (Zuschlagsbekanntmachungen an bund.de bzw. eForms-Ergebnisse)
+    # liegen teils unter /Bauvorhaben/Nachtransparenz/, teils direkt unter /Bauvorhaben/: Art nach dem Aufklapper
+    # Welle 53 (03.12.2026)
+    Stelle("ortenau-klinikum.de", "Ortenau Klinikum", "BW", (Liste(
+        "/aktuelles/ausschreibungen/", r"^/fileadmin/user_upload/Ausschreibungen/.+\.pdf$", kontext="ueberschrift_art", akkordeon=True,
+        art_muster=((r"Nachtransparenz", _V), (r"Bekanntmachungen|Liefer- und Dienstleistungen", _A)), bindestrich=True,
+        titel_nachspann=r"\.pdf$"),)),
+    # --- Welle 53 (03.12.2026): Unternehmen, Einrichtungen und Kommunen mit WordPress, Contao, Neos, Joomla, Weblication ---
+    # Stadtwerke Arnsberg „Vergebene Aufträge“ (Contao, ``<base href>`` auf die Wurzel): je Auftrag ein PDF unter
+    # /files/default/pdf/ausschreibungen/(vergebene/); die Seite führt die Vergaben der Stadt Arnsberg mit. Die EU-Bekanntmachungen
+    # „Änderung eines vergebenen Auftrages“ (Vertragsänderungen, TED-Dateien 20NN-ojsNNN) zählen nicht als Vergaben und fallen weg;
+    # die Datei im Ordner /geplante/ (Im Schulbruch) ist eine beabsichtigte beschränkte Ausschreibung. Unterstrich trennt Maßnahme
+    # und Gewerk; Datum nur im PDF
+    Stelle("stadtwerke-arnsberg.de", "Stadt Arnsberg", "NW", (Liste(
+        "/ausschreibungen/vergebene-auftraege/", r"^/files/default/pdf/ausschreibungen/(?:vergebene/|geplante/)?[^/]+\.pdf$",
+        art_muster=((r"/geplante/", _P), (r".", _V)), wurzel_relativ=True, unterstrich=True,
+        bereich=(r">Vergebene Aufträge<", r"</main>|<footer"),
+        ausschluss=r"Änderung eines vergebenen Auftrag", titel_nachspann=r"\s*–\s*Bekanntgabe$"),)),
+    # NEUWOGES Neubrandenburg „Ausschreibungen“: Ergebnisse als PDF („Ergebnis <Verfahrensart> – <Gegenstand>“) seit 2023, auch
+    # für die Konzerntöchter (RSG, SJZ, Pflegeheim); die laufenden Ausschreibungen stehen in einem Reiter ohne Links. Datum nur über
+    # den Upload-Ordner (kein Veröffentlichungsdatum)
+    Stelle("neuwoges.de", "Neubrandenburger Wohnungsgesellschaft mbH (NEUWOGES)", "MV", (Liste(
+        "/ausschreibungen/", r"^/wp-content/uploads/(?:sites/8/)?\d{4}/\d\d/[^/]+\.pdf$", art=_V,
+        titel_vorspann=r"Ergebnis(?:se)?\s+(?:Freihändige Vergabe|Beschränkte Ausschreibung|Verhandlungsvergabe)\s*–?\s*"),)),
+    # Niedersächsische Landesforsten „Ausschreibungen“: Abschnitt „Ex-Post-Transparenz / Bekanntmachungen“ (bis „Ex-Ante
+    # Bekanntmachungen“), Linktext = Gegenstand, PDF unter /wp-content/uploads/; eine Datei „…ex-ante-transparenz.pdf“ steht mit
+    # im Ex-post-Abschnitt (Vorinformation). Ausschreibungen selbst über DTVP
+    Stelle("landesforsten.de", "Niedersächsische Landesforsten", "NI", (Liste(
+        "/ausschreibungen/", r"^/wp-content/uploads/\d{4}/\d\d/[^/]+\.pdf$", art_muster=((r"ex-ante", _P), (r".", _V)),
+        bereich=(r"Ex-Post-Transparenz / Bekanntmachungen", r"Ex-Ante Bekanntmachungen")),)),
+    # Stadt Freilassing „Bekanntmachungen“: nur der Abschnitt „Vergebene Aufträge“ (zwischen „Bekanntmachungen allgemein“ und
+    # „Ausschreibungen“), PDF je Auftrag; Linktext „TT.MM.JJJJ[:] Maßnahme – VE …“ (Datum ohne Erklärung: OHNE_TITELDATUM)
+    Stelle("freilassing.de", "Stadt Freilassing", "BY", (Liste(
+        "/bekanntmachungen/", r"^/wp-content/uploads/[^/]+\.pdf$", art=_V, bereich=(r">Vergebene Aufträge<", r">Ausschreibungen<")),)),
+    # RKiSH „Vergaben“ (Contao, ``<base href>``): Abschnitt „Vergabebekanntmachungen“, je Vergabe ein PDF „Vergabebekanntmachung
+    # X-RKiSH-<Jahr>-<Nr> (MMJJ)“; Gegenstand und Auftragnehmer nur im PDF, Monat/Jahr in Klammern fällt aus dem Titel
+    Stelle("rkish.de", "Rettungsdienst-Kooperation in Schleswig-Holstein gGmbH (RKiSH)", "SH", (Liste(
+        "/vergaben.html", r"^/files/rkish/content/vergaben/[^/]+\.pdf$", art=_V, wurzel_relativ=True,
+        titel_nachspann=r"\s*\(\d{4}\)$"),)),
+    # Kulturprojekte Berlin „Ausschreibungen“: „Vergabebekanntmachung …“ als PDF auf dem Host kultur-projekte.berlin (Bekanntmachung
+    # eines vergebenen Auftrags nach § 30 Abs. 1 UVgO)
+    Stelle("kulturprojekte.berlin", "Kulturprojekte Berlin GmbH", "BE", (Liste(
+        "/ausschreibungen/", r"^/wp-content/uploads/\d{4}/\d\d/Vergabebekanntmachung[^/]*\.pdf$", art_muster=((r"Vergabebekanntmachung", _V),),
+        datei_host="kultur-projekte.berlin", titel_vorspann=r"Vergabebekanntmachung\s+", titel_nachspann=r"\s*\(Download als PDF\)$"),), www=False),
+    # KWL GmbH Lübeck (gradwerk) „Ausschreibungen“: Abschnitt „Informationen über Auftragsvergaben“, Link ohne Linktext auf
+    # „/file/<Nr>-information-auftragsvergabe-vob-<Datum>.pdf“ (Gegenstand nur im PDF); Titel aus dem Dateinamen ohne Datum
+    Stelle("kwl-luebeck.de", "KWL GmbH", "SH", (Liste(
+        "/de/ausschreibungen", r"^/file/[^/]*information-auftragsvergabe[^/]*\.pdf$", art=_V,
+        titel_aus_datei=r"\s*\d{4} \d\d \d\d$", titel_nachspann=r"\s*\d{4} \d\d \d\d$"),), www=False),
+    # Tourismus-Service Grömitz (Contao) „Ausschreibungen“: Aufklappliste „Gesetzliche Grundlagen zu Auftragsvergaben nach § 20 VOB/A“,
+    # Gegenstand im Akkordeon-Knopf, Datei über ``?_hash=…&p=<Pfad unter /files/>`` (Kennung je Abruf neu, die Datei liegt unter
+    # /files/<p>)
+    Stelle("groemitz.de", "Tourismus-Service Grömitz", "SH", (Liste(
+        "/ausschreibungen", r"^/ausschreibungen\?.*\bp=[^&]*Auftragsvergabe[^&]*\.pdf", art=_V, id_parameter="p", datei_pfad="/files/{id}",
+        kontext="ueberschrift", akkordeon=True, titel_nachspann=r"\s+–\s+\S+\s+Auftragsvergabe\.pdf.*$"),)),
+    # Stadt Kaltenkirchen (Weblication) „Vergebene Aufträge“: je Auftrag ein Absatz mit der Maßnahme und darunter der Link „PDF als
+    # Download“ (Bekanntgabe der Auftragserteilung)
+    Stelle("kaltenkirchen.de", "Stadt Kaltenkirchen", "SH", (Liste(
+        "/de/rathaus-politik/vergebene-auftraege.php", r"^/de-wAssets/docs/aktuelles/[^/]*Auftragserteilung[^/]*\.pdf$", art=_V,
+        kontext="absatz_davor"),)),
+    # Amt Gransee und Gemeinden „Ausschreibungen“: Rubriken „Vergabebekanntmachung – Zuschlag“, „Bekanntmachung vergebener
+    # Liefer-/Dienstleistungsaufträge“, „Bekanntmachung über einen vergebenen Auftrag (§ 20 Abs. 3 VOB/A)“, „Auftragsbekanntmachung
+    # § 30 UVgO“ – alle mit PDF je vergebenem Auftrag; ohne „Sonstige Bekanntmachungen“ (Grundstücksverkäufe)
+    Stelle("gransee.de", "Amt Gransee und Gemeinden", "BB", (Liste(
+        "/politik-verwaltung/verwaltung/ausschreibungen/", r"^/wp-content/uploads/\d{4}/\d\d/[^/]+\.pdf$", art=_V,
+        ausschluss=r"Verkauf", titel_vorspann=r"Ex-Post Bekanntmachung\s*–\s*"),)),
+    # Flecken Aerzen (Joomla, jDownloads) Kategorie „Auftragsvergabe“: Tabellenzeile mit Titel und Link „Download“ auf
+    # /index.php/alle-kategorien/send/3-auftragsvergabe/<id>-<slug> (liefert das PDF, TED-Ausdruck „Bekanntmachung vergebener
+    # Aufträge“)
+    Stelle("aerzen.de", "Flecken Aerzen", "NI", (Liste(
+        "/index.php/alle-kategorien/category/3-auftragsvergabe", r"^/index\.php/alle-kategorien/send/3-auftragsvergabe/[^/]+$", art=_V,
+        kontext="tr", titel_nachspann=r"\s+(?:Beliebt|Neu)\b.*$"),)),
+        # 227 Gemeinde Hagen a.T.W. (Bekanntmachungsmodul „city_info“): Tabelle Datum | Bezeichnung | Autor aller amtlichen
+        # Bekanntmachungen, 20 je Seite mit Folgeseiten (``span.next``); nur Einträge mit Vergabebezug (Vergabe, Ausschreibung, Ex ante,
+        # Ex post). Die Detailseite nennt „Veröffentlicht am:“ und Auftraggeber, Auftragnehmer bzw. „Name des beauftragten
+        # Unternehmens“. Art nach Adresse („Ex-ante-…“, „Ex-post-…“) bzw. Detailseite. Welle 53 (03.12.2026)
+        Stelle("hagen-atw.de", "Gemeinde Hagen a.T.W.", "NI", (_so18(
+            "/Rathaus-und-Politik/Bekanntmachungen.htm", r"^/Rathaus-und-Politik/Bekanntmachungen\.htm/Bekanntmachungen/[^/]+\.html$",
+            kontext=None, ausschluss=r"^(?!.*(?:Vergabe|Ausschreibung|Ex[- ]?ante|Ex[- ]?post))", inhalt="//*[@id='content_wrapper']",
+            folgeseite_muster=r'<span class="next">\s*<a href="([^"]+)"',
+            titel_vorspann=r"(?:Bekanntmachung\s+)?(?:Vergaben?|Ausschreibung|Ex ante Bekanntmachung gem\. § 20 Abs\. 4 VOB/A\s*-)\s+",
+            titel_nachspann=r"\s*-\s*(?:Vergabebekanntmachung nach § 30 UVgO|Ex post Transparenz)$"),)),
+        # 234 Gemeinde Schwaikheim (cEasy) „Amtliche Bekanntmachungen“: cNews-Liste aller Bekanntmachungen (Wahlen, Baustellen …); nur
+        # Einträge mit Vergabebezug. Die Ex-post-Artikel heißen alle „Veröffentlichungen nach §30 UVgO“, der Gegenstand steht unter
+        # dem Datum des Artikels (Veröffentlichung), das Unternehmen nur im PDF. Die Seiten „Ausschreibungen“ und „Aktuelle
+        # Vergabemaßnahmen“ sind leer (03.12.2026). Nicht über ``kommunal-ceasy-bw``, weil dieser Baustein keine Auswahl je Titel kennt.
+        # Welle 53 (03.12.2026)
+        Stelle("schwaikheim.de", "Gemeinde Schwaikheim", "BW", (Liste(
+            "/aktuelles/Amtliche-Bekanntmachungen", r"^/aktuelles/Amtliche-Bekanntmachungen/Bekanntmachung\?(?:.*&)?id=\d+",
+            abfrage_behalten=r"^/aktuelles/Amtliche-Bekanntmachungen/Bekanntmachung$",
+            ausschluss=r"^(?!.*(?:UVgO|VOB|Vergabe|Zuschlag|Auftragserteilung|Ausschreibung))", inhalt="//div[@id='cNews_publish_article']",
+            titel_text=r"(?:UVgO|VOB/A)\s*\n\d{1,2}\.\d{1,2}\.\d{4}\n([^\n]+)", datum_detail=r"\n(\d{1,2}\.\d{1,2}\.\d{4})\n"),)),
+    # --- Welle 53 (03.12.2026) ---
+    # Deutsche Rentenversicherung Knappschaft-Bahn-See (Tremonia DXP) „Veröffentlichung über vergebene Aufträge“: Dateikacheln auf
+    # SharedDocs/…/vergebene_Auftraege/*.pdf seit 2019 (Openhouse-Beitritte zu Rabattverträgen mit „Vertragsbeginn“ im Titel). Ohne
+    # „?__blob=publicationFile“ liefert die Adresse eine HTML-Seite statt der Datei: die Abfrage gehört zur Adresse. Kein Datum
+    Stelle("kbs.de", "Deutsche Rentenversicherung Knappschaft-Bahn-See", "NW", (Liste(
+        "/DE/UeberUns/Ausschreibungen/vergebeneAuftraege", r"^/SharedDocs/Downloads/DE/Ausschreibungen/vergebene_Auftraege/[^/]+\.pdf\?__blob=publicationFile$",
+        abfrage_behalten=r"\.pdf$", titel_nachspann=r"\s+PDF\s*,?\s*$", art=_V),)),
+    # Landesforstanstalt Mecklenburg-Vorpommern (Landesportal MV) „Vergebene Aufträge“: Abschnitt „Publikationen und Dokumente“, je Meldung
+    # eine Überschrift (h4: „Vergebener Auftrag …“ bzw. „Auftragsänderung …“) und ein Link „Download“ auf serviceassistent/download?id=…
+    # (die Abfrage ist die Adresse). Datum und Auftragnehmer nur im PDF (Dateistand ist kein Datum)
+    Stelle("wald-mv.de", "Landesforstanstalt Mecklenburg-Vorpommern", "MV", (Liste(
+        "/landesforst-mv/ausschreibungen/vergebene-auftraege/", r"^/serviceassistent/download\?id=\d+$", abfrage_behalten=r"^/serviceassistent/download$",
+        kontext="ueberschrift", titel_vorspann=r"Ver?g?ebener\s+Auft+rag\s+(?:von\s+|zur\s+|zum\s+|über\s+)?", art=_V),)),
+    # Landwirtschaftskammer Niedersachsen, Thema „Ausschreibungen“ (Forstämter im Auftrag von Kommunen): Kacheln mit Überschrift (h3) und
+    # einem Link ohne Text auf die Meldung; nur „Ergebnis der beschränkten Ausschreibung …“ (ex post). „Veröffentlichung des Ergebnisses
+    # einer beschränkten Ausschreibung vom …“ nennt den Tag der Ausschreibung, nicht sicher der Veröffentlichung: kein Datum. Auftraggeber
+    # (Stadt Göttingen u. a.) steht in der Meldung
+    Stelle("lwk-niedersachsen.de", "Landwirtschaftskammer Niedersachsen", "NI", (Liste(
+        "/lwk/thema/984_Ausschreibungen", r"^/lwk/news/\d+_Ergebnis_der_", kontext="ueberschrift", art=_V),)),
+    # Handwerkskammer für Unterfranken „Ausschreibungen der Handwerkskammer“: Dateiliste, „EX Post Bekanntmachung …“ (vergeben) und
+    # „Öffentliche Ausschreibung nach UVgO …“ (ex ante) gemischt; Auftragnehmer und Datum nur im PDF (eingescannt)
+    Stelle("hwk-ufr.de", "Handwerkskammer für Unterfranken", "BY", (Liste(
+        "/artikel/ausschreibungen-der-handwerkskammer-fuer-unterfranken-78,2385,1268.html", r"^/downloads/[^/]+-78,\d+\.pdf$",
+        titel_vorspann=r"EX\s*Post\s+Bekanntmachung\s+", art_muster=((r"ex-post|Ex\s*Post", _V), (r"Ausschreibung", _A))),)),
+    # Bayerische Landeszentrale für politische Bildungsarbeit „Vergabebekanntmachungen“: Abschnitt „Vergabedokumentation gem. § 30 UVgO“,
+    # Links „Hier: <Gegenstand>“ auf data/pdf/…vergabebekanntmachung….pdf; Datum nur als Unterschrift im PDF
+    Stelle("blz.bayern.de", "Bayerische Landeszentrale für politische Bildungsarbeit", "BY", (Liste(
+        "/vergabebekanntmachungen.html", r"^/data/pdf/[^/]*vergabebekanntmachung[^/]*\.pdf$", titel_vorspann=r"Hier:\s*", art=_V),)),
+    # WFB Wirtschaftsförderung Bremen (zentrale Vergabestelle, auch für die Bremer Aufbau-Bank u. a.) „Ausschreibungen“: Rubriken als Karten;
+    # Rubrik „Information über vergebene Aufträge“ mit Karte je Vergabe („<Auftraggeber>: <Gegenstand>“, Link „Weiter“ auf /de/page/call/<id>).
+    # Der Titel steht im Kartenkopf (``titel_modul``), der Auftraggeber vor dem Doppelpunkt. Übrige Rubriken derzeit „Keine Angebote“
+    Stelle("wfb-bremen.de", "WFB Wirtschaftsförderung Bremen GmbH", "HB", (Liste(
+        "/de/page/aktuelles/ausschreibungen", r"^/de/page/call/\d+$", bereich=(r'list__title">\s*Information über vergebene Aufträge', r'<div class="list">|<footer'),
+        titel_modul=(r'<div class="list-item__content"', r'list-item__header-title">(.*?)</div>'), auftraggeber_titel=r"^([^:]{3,80}):\s", art=_V),)),
+    # SWN Stadtwerke Neuwied (Unternehmensgruppe mit Servicebetrieben, GSG, Kreiswasserwerk) „Ausschreibungen“: Abschnitt „Auftragsvergaben“
+    # (h2) mit Kästen je Vergabe, Mandant fett darüber, Link „Auftragsvergabe: …“ auf ein PDF; Auftragnehmer nur im PDF, Jahr nur im
+    # Dateinamen. Der Mandant (derzeit nur Servicebetriebe Neuwied AöR) ist mit vorhandenen Optionen nicht lesbar: Auftraggeber = Stelle
+    Stelle("swn-neuwied.de", "Stadtwerke Neuwied GmbH", "RP", (Liste(
+        "/ausschreibungen", r"^/swn/Ueber-uns/Unsere-Ausschreibungen/Unsere-Ausschreibungen/[^/]+\.pdf$", bereich=(r"<h2>Auftragsvergaben</h2>", r"<footer|</main>"),
+        titel_vorspann=r"Auftragsvergabe:\s*", art=_V),)),
+    # Neckar-Odenwald-Kreis „Vergebene Aufträge“: EGOTEC-Dateitabelle (Typ, Titel, Größe, Datum = Dateistand) seit 2022; Titel mit
+    # Aktenzeichen „LRANOK-…“ bzw. „GTO Neubau … vergebene Aufträge“. Die Abfrage „?original_suffix=1“ ist für den Abruf nicht nötig
+    Stelle("neckar-odenwald-kreis.de", "Neckar-Odenwald-Kreis", "BW", (Liste(
+        "/Landratsamt/Ausschreibungen+|+Angebote/Vergebene+Auftr%C3%A4ge.html",
+        r"^/nok_media/landratsamt/ausschreibungen\+\+\+bekanntmachungen/Vergebene\+Aufträge/[^/]+\.pdf$",
+        titel_vorspann=r"\d{3}\s+-\s+", titel_nachspann=r"\s+vergebene Aufträge$", art=_V),)),
+    # Verbandsgemeinde Unkel „Informationen gemäß § 20 (3) VOB/A“: Ordnerseite, je Vergabe ein Unterordner (Gegenstand als Name) mit dem
+    # ausgefüllten VHB-Formblatt 341 (…_vergabebekanntmachung.pdf); kein Veröffentlichungsdatum
+    Stelle("vgvunkel.de", "Verbandsgemeinde Unkel", "RP", (Liste(
+        "/vg_unkel/Rathaus/Bekanntmachungen%20&%20Ausschreibungen/Ausschreibungen%20und%20Informationen/Informationen%20%C2%A7%2020%20Abs.%203%20VOB%20A/",
+        r"/Informationen § 20 Abs\. 3 VOB A/[^/]+/[^/]+\.pdf$", art=_V),)),
+    # Landesbetrieb Straßenbau und Verkehr Schleswig-Holstein (Government Site Builder, Landesportal) „Dokumentation VOB/A und UVgO bzw.
+    # SHVgVO“: zwei Ergebnislisten (Datum, Titel) mit je fünf Einträgen und eigenem Blättern: „Beabsichtigte …“ (Dateienbeabsichtigt, 9)
+    # und „Vergebene Aufträge“ (Dateienvergeben, 24). Detailseite mit Feldern a)–e). Der jeweils erste „Weiter“-Link führt erst durch die
+    # beabsichtigten, dann (mit deren letzter Seite in der Abfrage) durch alle vergebenen. Datum der Liste = GSB-Erscheinungsdatum.
+    # Stelle laut Lesung „Polizei SH“, die Seite gehört dem LBV.SH
+    Stelle("schleswig-holstein.de", "Landesbetrieb Straßenbau und Verkehr Schleswig-Holstein (LBV.SH)", "SH", (Liste(
+        "/DE/landesregierung/ministerien-behoerden/LBVSH/Service/AusschreibungenVergaben/VOB_A",
+        r"^/DE/landesregierung/ministerien-behoerden/LBVSH/Service/AusschreibungenVergaben/VOB_A/Dateien(?:vergeben|beabsichtigt)/[^/]+$",
+        kontext="tr", art_muster=((r"/Dateienvergeben/", _V), (r"/Dateienbeabsichtigt/", _P)),
+        folgeseite_muster=r'c-nav-index__item--next">\s*<a href="([^"#]+)'),)),
+))
+DVV_DOKUMENTE = replace(DVV_DOKUMENTE, stellen=DVV_DOKUMENTE.stellen + (
+        # 203 Landkreis Freudenstadt „Öffentliche Bekanntmachungen“: lange Liste amtlicher Bekanntmachungen (bis 2024, ohne Blättern),
+        # je Bekanntmachung eine Überschrift (h3) und darunter die Anhänge (``params_E…_Dattachment/<Nummer>/…pdf``). Vergebene Aufträge
+        # nur unter „Mitteilung über (die) Zuschlagserteilung …“; alles andere (Tagesordnungen, Satzungen, Allgemeinverfügungen) fällt
+        # über die Überschrift weg. Die PDFs sind Scans ohne Text. Kein Datum am Eintrag. Welle 53 (03.12.2026)
+        Stelle("kreis-fds.de", "Landkreis Freudenstadt", "BW", (Liste(
+            "/aktuelles/bekanntmachungen/oeffentliche-bekanntmachungen",
+            r"^/site/Landkreis-Freudenstadt-2024/get/params_E-?\d+_Dattachment/\d+/(?:[^/]*Zuschlag|Beschr(?:ä|ae)nkte Ausschreibung)[^/]*\.pdf$",
+            kontext="ueberschrift_art", art_muster=((r"Zuschlagserteilung", _V),),
+            titel_vorspann=r"(?:Mitteilung\s+(?:über\s+(?:die\s+)?)?Zuschlagserteilung|Beschränkte Ausschreibung)\s*[-–]\s*"),)),
+        # 207 Stadt Weinheim „Informationspflichten“: Linkliste der Zuschlagserteilungen aus Verhandlungsvergaben (UVgO) mit
+        # führendem „-“ im Linktext; der VOB-Abschnitt ist derzeit leer. Kein Datum auf der Seite. Welle 53 (03.12.2026)
+        Stelle("weinheim.de", "Stadt Weinheim", "BW", (Liste(
+            "/startseite/stadtthemen/Vergabe_Zuschlagserteilung.html",
+            r"^/site/WeinheimRoot/get/documents_E-?\d+/weinheim/Dateien/PDF-Dateien/60/Zuschlagserteilungen/.+\.pdf$", _V,
+            titel_vorspann=r"[-–]\s*"),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+        # 199 Stadt Burgdorf: Bekanntmachungen der Rubrik „Ausschreibungen“ (902000015), gemischt mit Ausschreibungen; nur die
+        # Ex-post-Meldungen (Adresse „vergebene-auftraege-…“). Alle tragen dieselbe Überschrift „Vergebene Aufträge gem. § 30 Abs. 1
+        # UVgO bzw. § 20 Abs. 3 VOB/A (Ex-Post-Transparenz)“, der Gegenstand steht in der Zeile darunter; „Amtliche Bekanntmachung vom
+        # TT.MM.JJJJ“ am Ende ist die Veröffentlichung („Auftrag vom“ nicht). Welle 53 (03.12.2026)
+        Stelle("burgdorf.de", "Stadt Burgdorf", "NI", (Liste(
+            "/portal/bekanntmachungen/uebersicht-0-20500.html?naviID=902001641&brotID=902001641&rubrik=902000015&bereich=2&no_container_bilder=0",
+            r"^/portal/bekanntmachungen/vergebene-auftraege-[^/]+\.html$", _V,
+            titel_text=r"\(Ex-Post-Transparenz\)\n(?!Vergebene Auftr)([^\n]+)\n",
+            datum_detail=r"Amtliche Bekanntmachung vom (\d{1,2}\.\d{1,2}\.\d{4})"),)),
+        # 235 Stadt Boizenburg/Elbe: allgemeine Bekanntmachungen (Satzungen, Wahlen …, 22 Seiten mit „nächste Seite“); nur
+        # „Vergabebekanntmachung: …“ (Information nach § 20 Abs. 3 VOB/A bzw. § 30 Abs. 1 UVgO über die Erteilung eines Auftrages,
+        # Unternehmen im angehängten Dokument). Titel aus der Liste ohne „Vergabebekanntmachung:“, Datum „Amtliche Bekanntmachung vom“.
+        # Welle 53 (03.12.2026)
+        Stelle("boizenburg.de", "Stadt Boizenburg/Elbe", "MV", (Liste(
+            "/portal/bekanntmachungen/uebersicht-0-28851.html?titel=Bekanntmachungen",
+            r"^/portal/bekanntmachungen/(?:vergabe|auftragsvergabe|zuschlag)[^/]*\.html$", folgeseiten=True, titel_quelle="liste",
+            titel_vorspann=r"Vergabebekanntmachung:\s*", datum_detail=r"Amtliche Bekanntmachung vom (\d{1,2}\.\d{1,2}\.\d{4})"),)),
+        # 236 Samtgemeinde Horneburg „Vergaben“ (eigene Menüseite neben „Ausschreibungen“): Bekanntmachungen mit dem immer gleichen
+        # Titel „Vergabe Samtgemeinde Horneburg“, der Gegenstand steht in der Tabelle („Auftragsgegenstand:“); „Amtliche
+        # Bekanntmachung vom TT.MM.JJJJ“ ist die Veröffentlichung. Welle 53 (03.12.2026)
+        Stelle("horneburg.de", "Samtgemeinde Horneburg", "NI", (Liste(
+            "/rathaus-politik/aktuelles-allgemeines/vergaben/", r"^/portal/bekanntmachungen/[^/]+\.html$", _V,
+            titel_text=r"\nAuftragsgegenstand:\s*\n([^\n]+)\n",
+            datum_detail=r"Amtliche Bekanntmachung vom (\d{1,2}\.\d{1,2}\.\d{4})"),)),
+))
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+        # 224 Verbandsgemeinde Seehausen (Altmark) „Publikationen“: Seiten je Veröffentlichung (meist Zuwendungsbescheide); vergebene
+        # Aufträge sind „Auftragsbekanntmachung -<Gegenstand>-“ (§ 20 VOB/A, im PDF „Auftragnehmer“ genannt, geprüft 03.12.2026) und
+        # „Bekanntgabe der Zuschlagserteilung (§ 20 (3) VOB/A)“ (Gegenstand im Text). Die PDFs stehen nur in den JSON-Daten des
+        # Download-Widgets (wie Baumholder) und werden nicht geladen; kein Datum. Welle 53 (03.12.2026)
+        Stelle("seehausen-altmark.de", "Verbandsgemeinde Seehausen (Altmark)", "ST", (Liste(
+            "/service-verwaltung/service/publikationen/",
+            r"^/service-verwaltung/service/publikationen/(?:auftragsbekanntmachung|bekanntgabe-der-zuschlagserteilung)[^/]*/$", _V,
+            bereich=(r"<main\b", r"</main>"), titel_quelle="liste", titel_vorspann=r"Auftragsbekanntmachung\s*-\s*", titel_nachspann=r"\s*-\s*$",
+            titel_text=r"Information nach Zuschlagserteilung\s*\n\(§[^\n]*\)\s*\n([^\n]+)", inhalt="//main"),)),
+))
+VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen + (
+        # 237 Verbandsgemeinde Obere Aller „Bekanntmachungen“: Tabelle aller amtlichen Bekanntmachungen seit 2009 (Veröffentlicht am |
+        # Titel, Detailseite ``/bekanntmachung/<n>/<name>`` mit PDF auf daten.verwaltungsportal.de). Vergebene Aufträge sind die
+        # „Auftragsbekanntmachung … Freihändige Vergabe nach VOB/A …“ (VHB 121 „nach Auftragserteilung“ mit beauftragtem Unternehmen,
+        # PDFs 2025/2026 gelesen) und die „Bekanntmachung über die Zuschlagserteilung nach § 20 (3) VOB/A“. Die älteren Einträge mit
+        # Geschäftszeichen ohne Zusatz „Auftrag Vergabe“ sind die Aufforderung vor der Vergabe (VHB 121 mit Angebotsabgabe, 2021
+        # gelesen) und fallen weg, ebenso Stellen-, Wahl- und Bauausschreibungen. Datum aus der Spalte „Veröffentlicht am“.
+        # Welle 53 (03.12.2026)
+        Stelle("obere-aller.de", "Verbandsgemeinde Obere Aller", "ST", (Liste(
+            "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", _V, kontext="tr", detail_datei_host="daten.verwaltungsportal.de",
+            ausschluss=r"^(?!.*(?:Freihändige Vergabe|Zuschlagserteilung))|Geschäftszeichen(?!.*Auftrag Vergabe)", titel_quelle="liste",
+            titel_vorspann=r"Auftragsbekanntmachung\s*-?\s*Freihändige Vergabe nach VOB/A\s*[-;]\s*(?:Geschäftszeichen:\s*[^;]*;\s*)?",
+            titel_nachspann=r"[\s;]*Auftrag Vergabe$"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

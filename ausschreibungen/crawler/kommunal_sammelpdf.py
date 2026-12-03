@@ -20,7 +20,8 @@ dem Schrägstrich, Speicher „Zuschlagserteilung“ als Monat) und der Stand de
 Ordnertag (Abruf) füllt es nicht; das Auftragsdatum steht im Volltext. Das Datum der Zeile gleich welcher Art dient nur zur
 Auswahl: Zeilen ohne eigenes Datum zählen nur, wenn ihr Jahr ab ``JAHR_AB`` liegt (Vergabenummer „01-2026“, Jahr der Liste im
 Linktext „Auftragsvergaben 2026“) oder die Stelle alle Zeilen dem Stand zuordnet (``Stelle.stand_fuer_alle``, Hermeskeil
-VOB/A). Nicht angebunden: Großenkneten (19 Zeilen ohne Datum über mehrere Jahre), Butjadingen (Stelle schon in
+VOB/A). Nicht angebunden: Großenkneten (19 Zeilen ohne Datum über mehrere Jahre; seit Welle 53 doch angebunden, die Liste vom
+24.08.2026 führt nur laufende Maßnahmen), Butjadingen (Stelle schon in
 ``kommunal-verwaltungsportal``), Droyßiger-Zeitzer Forst und Weser-Aue (kein Tabellenraster), Zetel (Text ohne Datum).
 
 Quell-ID ``<host><Pfad der Vergabeseite>#<Prüfsumme>``; die Prüfsumme geht über Auftraggeber, Maßnahme, Gegenstand, Umfang,
@@ -138,6 +139,54 @@ STELLEN: tuple[Stelle, ...] = (
     # Zeilen ohne Datum (nur Zeitraum der Leistung als Monat), sie gehören zum Stand der Datei
     Stelle("berlinerbaeder.de", "Berliner Bäder-Betriebe AöR", "BE", "/unternehmen/einkauf/ausschreibungen/", r"/vergebene_Auftraege/[^|]+\.pdf",
            stand_fuer_alle=r"."),
+    # === Welle 53 (03.12.2026): 149 recherchierte Stellen mit eigener Liste (Lesung der Recherche-Sitzung, Gruppen a–f) ===
+    # Hochschule Stralsund: Sammel-PDF „Informationen über vergebene Aufträge nach § 30 UVgO <Datum>“ (Tabelle mit Raster: Vergabeart,
+    # Art und Umfang, Auftragnehmer, Zeitraum als Monat), fortgeschrieben als JJJJMMTT_Veroeffentlichung_Auftraege.pdf; Zeilen ohne
+    # eigenes Datum gehören zum Stand der Datei. In einer Zeile hat die Quelle Gegenstand und Unternehmen vertauscht (Titel
+    # „Nordstrom, Inh. J. Pietsch“, Unternehmen „Prüfung ortsfeste elektrische Anlagen“). Die Absätze neuer Vergaben unter dem PDF
+    # bleiben außen vor: dieselbe Stelle steht nur in einer Kennung
+    Stelle("hochschule-stralsund.de", "Hochschule Stralsund", "MV", "/host/aktuelles/oeffentliche-ausschreibungen/",
+           r"/Veroeffentlichung_Auftraege/[^|]*\.pdf", stand_fuer_alle=r"vergebene Auftr"),
+    # 049 Hochschule Albstadt-Sigmaringen „Finanzen und Beschaffung“: Link „vergebene Aufträge“ auf Vergebene_Auftraege_ab_25TEUR_<JJJJ>_<MM>.pdf
+    # (Tabelle Auftraggeber, Unternehmen, Vergabeart, Art und Umfang, Zeitraum; „Stand: TT.MM.JJJJ“). Zeilen ohne Datum gehören zum Stand;
+    # Auftraggeber immer die Hochschule (Spalte mit Trennstrich „Albstadt- Sigmaringen“)
+    # Welle 53 (03.12.2026)
+    Stelle("hs-albsig.de", "Hochschule Albstadt-Sigmaringen", "BW", "/hochschule/verwaltung/finanzen-und-beschaffung/",
+              r"Vergebene_Auftraege_ab_25TEUR[^|]*\.pdf", stand_fuer_alle=r".",
+              spalten=(("unternehmen", 1), ("verfahren", 2), ("umfang", 3), ("zeitraum", 4))),
+    # 148 Nordwasser „Lieferantenportal“, Reiter „Vergebene Aufträge“: Link „Übersicht Stand <Datum>“ auf ein Sammel-PDF (Auftraggeber,
+    # „Vergabe am“, Projektbezeichnung, Leistung, Verfahrensart, Vergabeordnung, Art der Leistung, Auftragnehmer). „Vergabe am“ ist kein
+    # Veröffentlichungsdatum (nur Auswahl); Titel „Projektbezeichnung – Leistung“
+    # Welle 53 (03.12.2026)
+    Stelle("nordwasser.de", "Nordwasser GmbH", "MV", "/unternehmen/ueber-uns/lieferantenportal", r"\|\s*Übersicht Stand",
+              spalten=(("datum", 1), ("massnahme", 2), ("gegenstand", 3), ("verfahren", 4), ("unternehmen", 7))),
+    # IBA Hamburg „Vergaben“: „Abgeschlossene Vergaben“ als Halbjahres-PDF mit Tabellenraster (Datum, Vertragsgegenstand, Vergabeart,
+    # Sitz der Firma, Ort der Ausführung, Auftragnehmer); das Datum der Zeile ist keine Veröffentlichung
+    Stelle("iba-hamburg.de", "IBA Hamburg GmbH", "HH", "/de/aktuell/vergaben", r"/Vergaben/Vergabebekanntmachung-IBA-Hamburg[^|]*\.pdf"),
+    # Wasserversorgung Sulinger Land „Ausschreibungen“: ein Sammel-PDF „Ex-Post-Veroeffentlichung<MM>-<JJJJ>.pdf“ (Name wechselt) mit
+    # Tabellenraster (Auftraggeber, Verfahren, Ort, Gegenstand, Auftragnehmer), Zeilen ohne Datum gehören zum Stand der Datei
+    Stelle("wv-sl.de", "Wasserversorgung Sulinger Land", "NI", "/ausschreibungen/", r"/Ex-Post-Veroeffentlichung[^|/]*\.pdf", stand_fuer_alle=r"."),
+    # Engagement Global „Ausschreibungen“: „Vergebene Aufträge gemäß § 30 UVgO“ als Quartals-PDF (Monat als Zwischenzeile,
+    # E-Vergabenummer EG-JJJJ-NNNN); die Zellen sind gegen den Kopf verschoben (feste Spalten). Der Link ist relativ zu
+    # ``<base href="…/">``: deshalb die Kurzadresse /ausschreibungen (leitet auf /de/ausschreibungen), gegen die der relative Link
+    # stimmt; Umlaut im Dateinamen zerlegt („Aufträge“)
+    Stelle("engagement-global.de", "Engagement Global gGmbH", "NW", "/ausschreibungen", r"Vergebene_Auftra",
+              spalten=(("nummer", 0), ("unternehmen", 2), ("verfahren", 5), ("umfang", 6), ("zeitraum", 7)), silbentrennung=True),
+    # 215 Gemeinde Großenkneten (NOLIS) „Auftragsvergaben“: je ein fortgeschriebenes PDF „ex-ante“ und „ex-post“ (Download-Kennung je
+    # Datei fest). Die Ex-post-Liste („Stand: TT.MM.JJJJ“, Tabellenraster) nennt Ort der Auftragsausführung, Auftragsgegenstand,
+    # Unternehmen, Vergabegrundlage, Verfahren; kein Datum je Zeile, alle Zeilen gehören zum Stand der Datei (§ 20 Abs. 3 VOB/A:
+    # sechs Monate). Am 28.11.2026 wegen „Zeilen ohne Datum über mehrere Jahre“ zurückgestellt; die Liste vom 24.08.2026 führt nur
+    # laufende Maßnahmen (Rathauserweiterung, Grundschule, Pumptrack). Welle 53 (03.12.2026)
+    Stelle("grossenkneten.de", "Gemeinde Großenkneten", "NI", "/rat-und-verwaltung/auftragsvergaben/", r"\|\s*ex-post\b",
+              stand_fuer_alle=r"ex-post"),
+    # --- Welle 53 (03.12.2026) ---
+    # Thüringer Staatslotterie AöR „Ausschreibungen“, Abschnitt „Beendete Ausschreibungen“: ein PDF „Vergabeinformation nach § 30 UVgO“
+    # (Dateiname „…-stand-TT.MM.JJJJ.pdf“, derzeit Stand 28.01.2026, 7 Seiten, 14 Vergaben aus 2025/2026). Kein Tabellenraster, sondern
+    # Feldblöcke (Beschriftung über dem Wert): gelesen über ``textmuster`` (Gegenstand, beauftragtes Unternehmen; leere Nummer). „Datum:
+    # Suhl, 28.01.2026“ ist die Unterschrift, kein Veröffentlichungsdatum; alle Zeilen gehören zum Stand der Datei
+    Stelle("lotto-thueringen.de", "Thüringer Staatslotterie AöR", "TH", "/ueber-uns/ausschreibungen/ausschreibungen.html",
+              r"vergabeinformation-nach-", stand_fuer_alle=r".",
+              textmuster=r"(?s)Umfang der Leistung\n+(?P<gegenstand>.+?)\n+Beauftragtes\nUnternehmen\n+(?P<unternehmen>.+?)\n+Vergabeverfahren(?P<nummer>)"),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 

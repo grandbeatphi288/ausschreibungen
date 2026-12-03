@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Vergabeunterlagen laden und übergeben (1.12.2026), täglich 11:30 über systemd (deploy/wsl/). Getrennt vom Nachtlauf:
-# startet nicht, solange der läuft, lädt höchstens bis 23:00 und hält während der Übergabe dessen Sperre, damit
-# niemand währenddessen deployt. Nach 00:30 wird nicht mehr übergeben; der Nachtlauf um 03:00 hat Vorrang.
+# Vergabeunterlagen laden und übergeben (1.12.2026), täglich 19:05 über systemd (deploy/wsl/). Zeitplan seit 03.12.2026
+# (Nutzer: bis etwa 10:00 soll alles fertig sein): Nachtlauf um 19:00, die Unterlagen danach. Der Lauf wartet, bis der
+# Nachtlauf dessen Sperre freigibt (Crawl und Übergabe, rund 6 h), lädt dann bis höchstens UNTERLAGEN_LADEN_BIS (09:00)
+# und übergibt; während der Übergabe hält er die Sperre des Nachtlaufs, damit niemand währenddessen deployt. Nacheinander
+# statt parallel: beide Läufe fragen dieselben Plattformen ab (der Mindestabstand gilt je Prozess), WSL hat 2 Kerne und
+# knapp 3 GB, und der Import auf dem Server geht nur einzeln. Von Hand gestartet (tagsüber) lädt er höchstens bis 16:00
+# und übergibt nicht zwischen 17:30 und 19:00, damit der Nachtlauf um 19:00 frei ist.
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$HOME/.venvs/ausschreibungen}" PATH="$HOME/.local/bin:$PATH" PYTHONUNBUFFERED=1
@@ -10,18 +14,29 @@ mkdir -p "$DATEN/logs" "$DATEN/state"
 exec >>"$DATEN/logs/unterlagen-$(date +%F).log" 2>&1
 exec 8>"$DATEN/state/unterlagen.lock"
 flock -n 8 || { echo "$(date '+%F %T') Unterlagenlauf läuft bereits"; exit 0; }
-# wartet auf das Ende von Nachtlauf oder Deploy, hält die Sperre beim Laden aber nicht
-flock -w 7200 "$DATEN/state/nachtlauf.lock" true || { echo "$(date '+%F %T') Nachtlauf läuft noch, kein Start"; exit 0; }
-grenze=$(date -d '23:00' +%s); rest=$(( (grenze - $(date +%s)) / 60 ))
-if [ "$rest" -lt 15 ] || [ "$(date +%-H)" -lt 8 ]; then echo "$(date '+%F %T') außerhalb des Fensters (8 bis 23 Uhr)"; exit 0; fi
+
+# nächster Zeitpunkt HH:MM ab jetzt (heute oder morgen), in Sekunden
+naechstes() { local t; t=$(date -d "$1" +%s); [ "$t" -le "$(date +%s)" ] && t=$(date -d "tomorrow $1" +%s); echo "$t"; }
+ladeende=$(naechstes "${UNTERLAGEN_LADEN_BIS:-09:00}")
+vor_nacht=$(naechstes "16:00")
+[ "$vor_nacht" -lt "$ladeende" ] && ladeende=$vor_nacht
+
+# wartet auf das Ende des Nachtlaufs (bzw. eines Deploys), hält die Sperre beim Laden aber nicht
+warten=$(( ladeende - $(date +%s) - 900 ))
+if [ "$warten" -le 0 ] || ! flock -w "$warten" "$DATEN/state/nachtlauf.lock" true; then
+  echo "$(date '+%F %T') Nachtlauf läuft noch bis kurz vor dem Ladeende, kein Start"; exit 0
+fi
+rest=$(( (ladeende - $(date +%s)) / 60 ))
+if [ "$rest" -lt 15 ]; then echo "$(date '+%F %T') weniger als 15 min bis zum Ladeende, kein Start"; exit 0; fi
 minuten="${UNTERLAGEN_MINUTEN:-480}"
 [ "$minuten" -gt "$rest" ] && minuten=$rest
-echo "== Unterlagen gestartet $(date '+%F %T'), höchstens $minuten min"
+echo "== Unterlagen gestartet $(date '+%F %T'), höchstens $minuten min (Ladeende $(date -d "@$ladeende" '+%F %H:%M'))"
 uv run --frozen ausschreibungen unterlagen lauf --nur-laden --minuten "$minuten" "$@"
 rc=$?
 exec 9>"$DATEN/state/nachtlauf.lock"
 flock -w 3600 9 || { echo "Sperre belegt, Übergabe beim nächsten Lauf"; exit 1; }
-if [ "$(date +%H%M)" -ge 0030 ] && [ "$(date +%H%M)" -lt 0800 ]; then echo "zu nah am Nachtlauf, Übergabe beim nächsten Lauf"; exit 1; fi
+# die Übergabe (höchstens 90 min) darf nicht in den Nachtlauf um 19:00 laufen
+if [ "$(date +%H%M)" -ge 1730 ] && [ "$(date +%H%M)" -lt 1900 ]; then echo "zu nah am Nachtlauf, Übergabe beim nächsten Lauf"; exit 1; fi
 timeout --kill-after=60 5400 uv run --frozen ausschreibungen unterlagen lauf --nur-uebergabe || rc=1
 echo "== Unterlagen beendet $(date '+%F %T') rc=$rc"
 exit $rc

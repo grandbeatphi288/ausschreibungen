@@ -8,7 +8,7 @@
 | `.env.example` | Vorlage; `deploy/.env` entsteht auf dem Server mit zufälligem Passwort und ist in .gitignore |
 | `deploy.sh` | aus WSL: Server wecken, Sperrdatei, rsync nach `/srv/ausschreibungen/app`, dann `remote.sh` |
 | `remote.sh` | auf dem Server: .env anlegen, Compose bauen/starten, Migration, Erweiterungen und Health prüfen |
-| `wsl/` | Zeitplan auf dem Notebook (Phase 5): systemd-Timer 03:00 für `scripts/nachtlauf.sh`, `install-timer.sh`, `wsl-keepalive.vbs` für den Windows-Autostart; README dort |
+| `wsl/` | Zeitplan auf dem Notebook (Phase 5): systemd-Timer 19:00 für `scripts/nachtlauf.sh`, danach Vergabeunterlagen bis 09:00, `install-timer.sh`, `wsl-keepalive.vbs` für den Windows-Autostart; README dort |
 
 Ausrollen aus WSL im Projektordner:
 

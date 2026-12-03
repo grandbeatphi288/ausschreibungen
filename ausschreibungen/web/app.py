@@ -22,7 +22,7 @@ from urllib.parse import urlencode
 
 from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
@@ -35,7 +35,7 @@ from ausschreibungen.model import db
 from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, modell_aus_zeile, UnterlagenZeile
 from ausschreibungen.unterlagen.eintragen import zu_bekanntmachung
 from ausschreibungen.web import anzeige
-from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, optionen, suchen
+from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, direkt, optionen, suchen
 
 app = FastAPI(title="Ausschreibungen", version=__version__, docs_url=None, redoc_url=None)
 vorlagen = Jinja2Templates(directory=str(Path(__file__).parent / "vorlagen"))
@@ -162,10 +162,13 @@ def _ortlink(request: Request, ort: str) -> str:
 
 
 @app.get("/", response_class=HTMLResponse)
-def startseite(request: Request) -> HTMLResponse:
+def startseite(request: Request) -> Response:
     anfrage = _anfrage(request)
     katalog = _katalog()
     with _sitzung() as sitzung:
+        gefunden, als_nummer = direkt(sitzung, anfrage.q) if anfrage.q and anfrage.seite == 1 else ([], False)
+        if als_nummer and len(gefunden) == 1:  # „Nr. 58518“: gleich zur Bekanntmachung
+            return RedirectResponse(f"/bekanntmachung/{gefunden[0].id}", status_code=303)
         ergebnis = suchen(sitzung, anfrage, katalog)
         auswahl = optionen(sitzung)
     return vorlagen.TemplateResponse(
@@ -174,6 +177,8 @@ def startseite(request: Request) -> HTMLResponse:
         {
             "anfrage": anfrage,
             "ergebnis": ergebnis,
+            "direkt": gefunden,
+            "nummer_unbekannt": als_nummer and not gefunden,
             "auswahl": auswahl,
             "katalog": katalog,
             "kategorien_auswahl": _katalog_auswahl(katalog),
@@ -436,8 +441,10 @@ def api_suche(request: Request) -> JSONResponse:
     anfrage = _anfrage(request)
     with _sitzung() as sitzung:
         ergebnis = suchen(sitzung, anfrage, _katalog())
+        gefunden, _ = direkt(sitzung, anfrage.q) if anfrage.q else ([], False)
     return JSONResponse(
         {
+            "direkt": [{"id": d.id, "titel": d.titel, "quelle": d.quelle, "quell_id": d.quell_id, "aeltere": d.aeltere} for d in gefunden],
             "gesamt": ergebnis.gesamt,
             "gelockert": ergebnis.gelockert,
             "seite": anfrage.seite,

@@ -39,7 +39,7 @@ tests/                Offline-Tests (pytest)
                       Text-Aufbereitung (README dort)
   golden/             Golden-Sets je Plattform, gegen die Originalseite verifiziert (Phase 7; README dort); gehen mit ins app-Image
 deploy/               docker-compose.yml, Dockerfile, deploy.sh (WSL), remote.sh (Server) für srv-main (Phase 4; README dort)
-  wsl/                systemd-Timer 03:00 für den Nachtlauf in WSL, Keep-alive für Windows (Phase 5; README dort)
+  wsl/                systemd-Timer 19:00 für den Nachtlauf in WSL (seit 03.12.2026, danach Vergabeunterlagen bis 09:00), Keep-alive für Windows (Phase 5; README dort)
 scripts/              test.sh (kanonischer Testbefehl), nachtlauf.sh (crawl → sync → cleanup), build_platforms.py (erzeugt docs/platforms.md)
 docs/                 server.md, platforms.md (Inventar, generiert) + platforms-ergaenzungen.yaml (Befunde, pflegen), Berichte
 GOALS/                GOAL.md (führendes Dokument) und die Phasen-Aufträge
@@ -161,7 +161,7 @@ UV_PROJECT_ENVIRONMENT=~/.venvs/ausschreibungen uv run ausschreibungen sync
 UV_PROJECT_ENVIRONMENT=~/.venvs/ausschreibungen uv run ausschreibungen cleanup --probelauf
 ```
 
-Nachts um 03:00 macht das ein systemd-Timer in WSL (`scripts/nachtlauf.sh`: crawl aller
+Abends um 19:00 (seit 03.12.2026, vorher 03:00) macht das ein systemd-Timer in WSL (`scripts/nachtlauf.sh`: crawl aller
 crawlbaren Plattformen, dann sync, dann cleanup; Einrichtung und Keep-alive für WSL in
 `deploy/wsl/README.md`). Details: GOAL.md Abschnitt 6.
 

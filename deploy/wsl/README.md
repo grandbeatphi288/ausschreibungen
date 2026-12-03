@@ -1,12 +1,27 @@
 # Zeitplan auf dem Notebook (WSL)
 
-Täglich um 03:00 ruft das Notebook alle crawlbaren Plattformen ab, übergibt die Rohdateien an
-srv-main und räumt bestätigte Rohdateien nach der Vorhaltefrist auf (GOAL.md Abschnitt 6).
+Täglich um 19:00 (seit 03.12.2026, vorher 03:00) ruft das Notebook alle crawlbaren Plattformen ab, übergibt die
+Rohdateien an srv-main und räumt bestätigte Rohdateien nach der Vorhaltefrist auf (GOAL.md Abschnitt 6). Danach lädt
+der Unterlagen-Lauf die Vergabeunterlagen bis 09:00 und übergibt sie; gegen 10:00 ist alles fertig.
+
+Zeitplan (Nutzer 03.12.2026: nacheinander, bis etwa 10:00 fertig):
+
+| Zeit | Lauf |
+|---|---|
+| 19:00 – etwa 01:00 | Nachtlauf: Crawl (Fenster 4 h), Übergabe, Import, Validierung; hält `nachtlauf.lock` |
+| 19:05 | Unterlagen-Timer; `scripts/unterlagen.sh` wartet auf `nachtlauf.lock` |
+| etwa 01:00 – 09:00 | Unterlagen laden (`UNTERLAGEN_LADEN_BIS`, Standard 09:00) |
+| 09:00 – etwa 09:45 | Übergabe der Unterlagen (hält `nachtlauf.lock`) |
+
+Nacheinander statt parallel: Beide Läufe fragen dieselben Plattformen ab (der Mindestabstand je Host gilt nur je
+Prozess), WSL hat 2 Kerne und knapp 3 GB, und der Import auf dem Server geht nur einzeln. Einspielen (Deploy) nur,
+wenn `nachtlauf.lock` frei ist, also nicht zwischen 18:30 und etwa 01:00 und nicht während der Übergabe am Morgen.
 
 | Datei | Zweck |
 |---|---|
 | `ausschreibungen-nacht.service` | oneshot-Dienst, führt `scripts/nachtlauf.sh` als Projektbenutzer aus (Platzhalter `@USER@`, `@HOME@`, `@PROJEKT@`) |
-| `ausschreibungen-nacht.timer` | `OnCalendar=*-*-* 03:00:00`, `Persistent=true` (verpasster Lauf wird nachgeholt, sobald WSL wieder läuft) |
+| `ausschreibungen-nacht.timer` | `OnCalendar=*-*-* 19:00:00`, `Persistent=true` (verpasster Lauf wird nachgeholt, sobald WSL wieder läuft) |
+| `ausschreibungen-unterlagen.service` / `.timer` | `scripts/unterlagen.sh` um 19:05, wartet auf den Nachtlauf, lädt bis 09:00; `Persistent=false` |
 | `install-timer.sh` | kopiert beide Units mit ersetzten Platzhaltern nach `/etc/systemd/system`, `daemon-reload`, `enable --now`; `--remove` entfernt sie |
 | `wsl-keepalive.vbs` | hält die WSL-Instanz nach der Windows-Anmeldung am Laufen (unsichtbares `wsl.exe --exec sleep infinity`) und startet es nach jedem Ende nach 60 s neu; gehört in den Autostart-Ordner |
 
@@ -34,7 +49,7 @@ Restart Manager beendete dabei alle WSL-Prozesse samt Keep-alive und konnte sie 
 Bis zur nächsten Anmeldung fielen die Nachtläufe aus (systemd holte sie beim nächsten WSL-Start nach,
 das Herunterfahren der Instanz beendete sie nach rund 25 s). Das Skript wartet deshalb auf
 `wsl.exe` und startet es nach jedem Ende neu; jedes Ende steht mit Zeitpunkt in
-`%LOCALAPPDATA%\wsl-keepalive.log`. Ein verpasster 03:00-Lauf wird über `Persistent=true` nachgeholt.
+`%LOCALAPPDATA%\wsl-keepalive.log`. Ein verpasster 19:00-Lauf wird über `Persistent=true` nachgeholt.
 
 Hinweis „Das NAT-Netzwerk von WSL (172.17.x.x/20) steht im Konflikt mit dem Standardnetzwerk von
 Docker“: Seit WSL 3.0.5.0 warnt WSL, wenn das zufällig gewählte interne Netz im Bereich 172.17.0.0/16
@@ -42,8 +57,8 @@ liegt, den Docker standardmäßig nutzt. Auf dem Notebook ist kein Docker instal
 harmlos und verschwindet, sobald WSL beim nächsten Start ein anderes Netz wählt (11.11.2026 nach der
 Neuanmeldung: 172.27.192.0/20).
 
-Das Notebook darf um
-03:00 nicht im Ruhezustand sein (Windows-Energieoptionen, Netzbetrieb: „Energie sparen nach“ auf
+Das Notebook darf zwischen
+19:00 und 10:00 nicht im Ruhezustand sein (Windows-Energieoptionen, Netzbetrieb: „Energie sparen nach“ auf
 „Nie“).
 
 Prüfen:

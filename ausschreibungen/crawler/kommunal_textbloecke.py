@@ -241,7 +241,10 @@ DATUM_ALLEIN = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4})$")
 # 29.11.2026 (Freigabe des Nutzers, docs/datum-belege-2026-11-29.md): das Datum dieser Stellen ist der Tag des Auftrags („Auftragsdatum“,
 # „Datum der Auftragsvergabe“) bzw. der Erstellung („Erstellt am“). Es bleibt in der Quell-ID und im Text
 # 01.12.2026 („Nur Titel-Datum leeren“): Datum ohne Erklärung in der Überschrift
-OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de", "amt-loecknitz-penkun.de", "altheim-info.de", "bezirk-schwaben.de"})
+OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de", "amt-loecknitz-penkun.de", "altheim-info.de", "bezirk-schwaben.de",
+                        # Welle 53: catalysis.de Zuschlagsdatum im Kopf, entsorgung.luebeck.de „Information zur Auftragsvergabe vom …“
+                        # (Tag der Vergabe, steht teils unter einem späteren Monat), hhva.de Spalte „Datum“ ohne Erklärung
+                        "catalysis.de", "entsorgung.luebeck.de", "hhva.de"})
 
 
 def veroeffentlichung(zeilen_: list[str], muster: str | None, host: str, ordnertag: datetime | None = None) -> datetime | None:
@@ -448,6 +451,9 @@ def pdf_links(rohdaten: bytes) -> list[str]:
 
 _RUBRIK_H2 = r"<h2\b[^>]*>.*?</h2\s*>"
 _W18_FUSS = r"</main>|<footer"
+# Welle 53: Hilfsnamen der Gruppen
+_W53B_SWN_KOPF = r"<ol>\s*<li>\s*Auftraggeber:"
+_W53D_FUSS = r"</main>|<footer"
 STELLEN: tuple[Stelle, ...] = (
     # Kernen im Remstal: „Vergebene Aufträge“ als Akkordeon (Überschrift „Maßnahme; Gewerk“, darin „Bekanntmachung
     # vergebener Aufträge nach VOB“ mit Baumaßnahme, Auftraggeber, Verfahren, Unternehmen)
@@ -1525,6 +1531,459 @@ STELLEN: tuple[Stelle, ...] = (
         "/vergabeabsicht/", r'<div class="elementor-element [^"]*elementor-widget-text-editor"',
         bereich=(r"<h1[^>]*>Vergabeabsicht", r"elementor-location-footer"), titel_vorspann=r"Der EB KLK beabsichtigt (?:die )?",
         titel_nachspann=r"\s+im Rahmen einer", art=_A, auftraggeber=()),), www=False),
+    # === Welle 53 (03.12.2026): 149 recherchierte Stellen mit eigener Liste (Lesung der Recherche-Sitzung, Gruppen a–f) ===
+    # --- Welle 53 (03.12.2026): TYPO3-Seiten mit Tabellen vergebener Aufträge (Hochschulen, Land, Kliniken, Unternehmen) ---
+    # 004 Regierungspräsidium Stuttgart (rp-stuttgart.de leitet auf rps.baden-wuerttemberg.de, nur einmal angebunden): Akkordeon
+    # „Vergebene Aufträge“ mit Download-Tabelle Beschreibung | Veröffentlichungsdatum | Dateityp | Größe, je Zeile ein PDF (Auftragnehmer
+    # nur im PDF, Begleitdatei). Die Abschnitte der Ausschreibungen darüber haben eine andere Tabelle ohne „Veröffentlichungsdatum“
+    # bzw. sind leer. Gleichnamige Titel (B29 Wieslauftalbrücke) unterscheidet das Datum in der Quell-ID
+    Stelle("rps.baden-wuerttemberg.de", "Regierungspräsidium Stuttgart", "BW", (Liste(
+        "/service/bekanntmachung/seiten/ausschreibung/", r"Veröffentlichungsdatum", tabelle=True, titel=(r"Beschreibung",),
+        datum_muster=r"^Veröffentlichungsdatum:\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),), www=False),
+    # 090 Universität Erfurt „Vergebene Aufträge und Bekanntmachungen“: Tabellen „Vergebene Aufträge nach VOB“ (Auftragsgegenstand,
+    # „Einstelldatum“) und „… nach UVgO“ (Art und Umfang der Leistungserbringung, „Einstellungsdatum“); das Einstelldatum ist der Tag
+    # der Veröffentlichung auf der Seite. Die Tabelle „Beabsichtigte Beschränkte Ausschreibungen“ (ohne beauftragtes Unternehmen) fällt
+    # über ``kopf`` weg. Rollierende Liste (VOB 6, UVgO 3 Monate)
+    Stelle("uni-erfurt.de", "Universität Erfurt", "TH", (Liste(
+        "/universitaet/aktuelles/vergebene-auftraege-und-bekanntmachungen", r"Name des beauftragten Unternehmens", tabelle=True,
+        titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistungserbringung"), datum_muster=r"^Einstell(?:ungs)?datum:.*",
+        art=_V, auftraggeber=()),)),
+    # 141 Städtisches Klinikum Dessau „Vergabe-Veröffentlichungen“: Akkordeon je Vergabe (Überschrift = Gegenstand), darin eine
+    # Feldtabelle Auftraggeber | Beauftragtes Unternehmen | Vergabeart | Vergabe-Nr. | Art und Umfang | Zeitraum; kein Datum. Zwei
+    # Einträge „Vertrag zur Personalvermittlung“: die Vergabe-Nr. steht hinter dem Titel, damit die Quell-ID nicht von der
+    # Reihenfolge abhängt
+    Stelle("klinikum-dessau.de", "Städtisches Klinikum Dessau", "ST", (Liste(
+        "/ueber-uns/das-klinikum/vergabeveroeffentlichungen", r'<div class="accordion-item card">', bereich=(r"<main\b", r"</main>"),
+        titel_zusatz=r"Vergabe-Nr\.?", pflicht=r"^Beauftragtes Unternehmen", art=_V, auftraggeber=()),), www=False),
+    # 022 Technische Hochschule Lübeck „Vergabeveröffentlichungen“ (§ 30 UVgO, drei Monate): je Vergabe eine Überschrift
+    # „Auftragsvergabe "…" / <Nummer>“ und eine Feldtabelle „Auftrageberin“ [sic] | Vergabeverfahren | Auftragsgegenstand |
+    # Auftragnehmer | Zeitraum/Ausführung; kein Datum. Lose stehen im Gegenstand hinter „/“. Ältere Einträge tragen die Überschrift
+    # als ``h3.main-header``
+    Stelle("th-luebeck.de", "Technische Hochschule Lübeck", "SH", (Liste(
+        "/hochschule/aktuelles/bekanntmachungen/vergabeveroeffentlichungen/", r'<h3 class="(?:sub|main)-header">\s*Auftragsvergabe',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel=(r"Auftragsgegenstand",), titel_nachspann=r"\s*/\s*Los\s*1\b.*$",
+        pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # 013 Messe Erfurt „Ausschreibungen“: Tabellen „Informationen nach § 30 UVgO“ und „… § 20 Abs. 3 VOB/A“ (Vergabeart |
+    # Auftragsgegenstand | beauftragtes Unternehmen | „Datum der Beauftragung“, leere Zwischenspalten). Das Datum ist der Auftrag, keine
+    # Veröffentlichung; der Baustein liest „Datum der Beauftragung:“ nicht als Datum (nur „Datum:“), es bleibt leer
+    Stelle("messe-erfurt.de", "Messe Erfurt GmbH", "TH", (Liste(
+        "/unternehmen/ausschreibungen", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        art=_V, auftraggeber=()),)),
+    # 085 Technische Hochschule Nürnberg „Vergabebekanntmachungen“: Tabellen nach § 30 UVgO und § 20 Abs. 3 VOB/A (Art und Umfang |
+    # Auftragnehmer | Vergabeverfahren | Zeitraum); Zeilen nur mit Monat („August 2026“) gruppieren die Einträge, „---“ heißt leer.
+    # Nur Monat, kein Tagesdatum
+    Stelle("th-nuernberg.de", "Technische Hochschule Nürnberg Georg Simon Ohm", "BY", (Liste(
+        "/einrichtungen-gesamt/administration-und-service/einkaufsmanagement/vergabebekanntmachungen/", r"AUFTRAGNEHMER", tabelle=True,
+        titel=(r"ART UND UMFANG DER LEISTUNG",), pflicht=r"^AUFTRAGNEHMER:\s*\w", art=_V, auftraggeber=()),)),
+    # 111 Klinikum Südstadt Rostock „Vergebene Aufträge“ (§ 30 UVgO / § 20 Abs. 3 VOB/A): Tabelle Datum der Veröffentlichung |
+    # Vergabenummer | Auftraggeber | beauftragtes Unternehmen | Verfahren | Gegenstand | Zeitraum | Ort. Geplante Vergaben auf eigener
+    # Seite (nicht im Paket)
+    Stelle("kliniksued-rostock.de", "Klinikum Südstadt Rostock", "MV", (Liste(
+        "/vergebene-auftraege.html", r"beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        datum_muster=r"^Datum der Veröffentlichung:.*", art=_V, auftraggeber=()),)),
+    # 042 Fachhochschule Westküste „Auftragsvergaben“: Tabelle „Übersicht über vergebene Aufträge gem. § 30 Abs. 1 UVgO“
+    # (Vergabeverfahren | Auftragnehmer | Art und Umfang der Leistung | Zeitraum); kein Datum
+    Stelle("fh-westkueste.de", "Fachhochschule Westküste", "SH", (Liste(
+        "/hochschulprofil/aktuelles/auftragsvergaben/", r"Auftragnehmer", tabelle=True, titel=(r"Art und Umfang der Leistung",),
+        art=_V, auftraggeber=()),)),
+    # 011 Schleswig-Holsteinische Landesforsten „Ausschreibungen“ (TYPO3 t3awarding): Tabelle der Vergaben (Vergabenummer | Leistung |
+    # Unternehmen | „Eingestellt bis“ = Ende der Anzeige) und je Vergabe ein ausgeblendeter Kasten „Vergabeinformation - <Titel>“ mit
+    # allen Angaben; gelesen werden die Kästen (Titel aus dem Kopf, die Tabelle führt nur die Lose). Kein Datum der Veröffentlichung
+    Stelle("forst-sh.de", "Schleswig-Holsteinische Landesforsten AöR", "SH", (Liste(
+        "/einblicke/ausschreibungen", r'<div class="single awarding_vergabe" id="vergabe-',
+        titel_html=r'<div class="wa_box">\s*Vergabeinformation\s*-(.*?)</div>', ende=r'<div class="awarding_infotext">',
+        pflicht=r"^Beauftragtes Unternehmen", art=_V, auftraggeber=()),)),
+    # 177 Bundesinstitut für Öffentliche Gesundheit (vormals BZgA, bzga.de → bioeg.de) „Auftragsinfo gem. § 30 UVgO“: je Vergabe eine
+    # Feldtabelle Auftraggeber | Auftragnehmer | Vergabeart | Art u. Umfang der Leistung | Zeitraum; der Gegenstand ist ein langer
+    # Text, der Titel endet am ersten Komma bzw. Satzende nach 40 Zeichen. Kein Datum (nur Leistungszeitraum)
+    Stelle("bioeg.de", "Bundesinstitut für Öffentliche Gesundheit (BIÖG)", "NW", (Liste(
+        "/service/auftragsinfo-gem-30-uvgo/", r'<table border="0">', bereich=(r'class="auftrag_list"', r"</main>|<footer"),
+        titel=(r"Art u\. Umfang der Leistung",), titel_vorspann=r"Der Auftragnehmende muss (?:die )?", titel_nachspann=r"(?<=.{40})[,.]\s.*$",
+        ende=r"</table>", pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # 016 Regierungspräsidium Freiburg „Ausschreibungen“: Abschnitt „Vergebene Aufträge“ mit Download-Tabelle Beschreibung |
+    # Veröffentlichung | Dateityp, je Zeile ein PDF (Ordner heißt „AuftragsbekanntmachungAusschreibung“, Zuordnung nur über den
+    # Abschnitt). Die Ausschreibungs-Abschnitte davor haben keine Spalte „Veröffentlichung“
+    Stelle("rpf.baden-wuerttemberg.de", "Regierungspräsidium Freiburg", "BW", (Liste(
+        "/service/ausschreibungen/", r"Veröffentlichung", tabelle=True, bereich=(r">\s*Vergebene Aufträge\s*<", r"</main>|<footer"),
+        titel=(r"Beschreibung",), datum_muster=r"^Veröffentlichung:\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),), www=False),
+    # 048 Hochschule für Wirtschaft und Umwelt Nürtingen-Geislingen „Vergabeinformationen“ (§ 30 UVgO): Tabelle Auftraggeber |
+    # Beschaffungsstelle | Verfahrensart | Art und Umfang | Beauftragtes Unternehmen | Zeitraum | „Zeitpunkt der Vergabe“ (nur Monat)
+    Stelle("hfwu.de", "Hochschule für Wirtschaft und Umwelt Nürtingen-Geislingen", "BW", (Liste(
+        "/hochschule/hochschulverwaltung/vergabeinformationen/", r"Beauftragtes Unternehmen", tabelle=True,
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # 026 fördern & wohnen AöR (Hamburg) „Ausschreibungen“: Abschnitt „Vergebene Aufträge“ mit Tabellen nach VOB (Name des
+    # Unternehmens, Ausschreibungsnummer) und nach UVgO („Auftrag erteilt am“ = Auftrag, keine Veröffentlichung); die Tabellen
+    # „Beabsichtigte Beschränkte Ausschreibungen“ (ohne Unternehmen) fallen über ``kopf`` weg. Gleiche Gegenstände („Wartung Aufzüge“,
+    # „Generalplanerleistungen (Abruf aus RV)“) unterscheidet der Ort der Ausführung im Titel
+    Stelle("foerdernundwohnen.de", "fördern & wohnen AöR", "HH", (Liste(
+        "/ueber-fw/ausschreibungen/", r"Name des (?:beauftragten )?Unternehmens", tabelle=True,
+        titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"), titel_zusatz=r"Ort der Ausführung", art=_V, auftraggeber=()),)),
+    # 064 Landesverwaltungsamt Sachsen-Anhalt „Ausschreibungen“: je Vergabe ein Block „Öffentlicher Auftraggeber“ und eine Tabelle
+    # (Vergabeart/Veröffentlichungsdatum [leer] | Auftragsgegenstand | Zeitraum | Ort | Name des beauftragten Unternehmens)
+    Stelle("lvwa.sachsen-anhalt.de", "Landesverwaltungsamt Sachsen-Anhalt", "ST", (Liste(
+        "/aktuelles/ausschreibungen", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        art=_V, auftraggeber=()),), www=False),
+    # 020 Jade Hochschule „Ex-Post-Transparenz“: Tabelle „Durchgeführte Vergaben“ (Studienort / Auftragsdatum | Unternehmen |
+    # Verfahrensart | Art und Umfang | Zeitraum); das Datum ist der Auftrag. Englische Spiegelseite nicht angebunden
+    Stelle("jade-hs.de", "Jade Hochschule Wilhelmshaven/Oldenburg/Elsfleth", "NI", (Liste(
+        "/ex-post-transparenz/", r"Name des beauftragten", tabelle=True, titel=(r"Art und Umfang der Leistung",),
+        art=_V, auftraggeber=()),)),
+    # 025 Duale Hochschule Baden-Württemberg (Präsidium) „Ausschreibungen“: unter „Aktuell“ eine Feldtabelle zu einer Vergabe nach
+    # § 30 UVgO (Auftraggeber | Name des beauftragten Unternehmens | Verfahrensart | Art und Umfang | Zeitraum); kein Datum
+    Stelle("dhbw.de", "Duale Hochschule Baden-Württemberg", "BW", (Liste(
+        "/die-dhbw/ausschreibungen", r'<table\b[^>]*class="contenttable"', titel=(r"Art und Umfang der Leistung",), ende=r"</table>",
+        pflicht=r"^Name des beauftragten Unternehmens", art=_V, auftraggeber=()),)),
+    # 190 Kassenärztliche Vereinigung Nordrhein „Vergabeverfahren“: Akkordeon je Vergabe (Kopf = Verfahrensart), darin Auftraggeber,
+    # Auftragnehmer, Art u. Umfang der Leistung; kein Datum. Laufende Verfahren stehen im Baustein des Deutschen Ausschreibungsblatts
+    # auf derselben Seite (wlp.php, nicht hier)
+    Stelle("kvno.de", "Kassenärztliche Vereinigung Nordrhein", "NW", (Liste(
+        "/bekanntmachungen/vergabeverfahren", r'<div class="m-accessible-accordion__item js-accessible-accordion',
+        bereich=(r"m-accessible-accordion__expand-all", r"TYPO3SEARCH_end"), titel=(r"Art u\. Umfang der Leistung",),
+        pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # 107 das Stadtwerk Regensburg „Ausschreibungen“ (TYPO3 cn_procurement_platform): eine gemischte Liste als ``div``-Zeilen
+    # (Veröffentlichungsdatum | Abgabefrist | Titel | Typ | Auftraggeber | URL), Typ „… Vergebener Auftrag“ = ex post, „Ausschreibung“
+    # bzw. „Beabsichtigte Ausschreibung“ = ex ante (die Art folgt aus dem Text des Typs); jede Zelle trägt die Spaltenbeschriftung für
+    # Handys. Auftraggeber sind die Töchter (Regensburg.Mobilität, Bäder und Arenen). Die Plattform-Verweise zeigen auf DTVP
+    Stelle("das-stadtwerk-regensburg.de", "das Stadtwerk Regensburg GmbH", "BY", (Liste(
+        "/ausschreibungen", r'<div class="publication-row content">', bereich=(r'<div class="tx-cn-procurement-platform', r"TYPO3SEARCH_end"),
+        titel_html=r'<span class="col-title-mobile">Titel</span>(.*?)</div>'),)),
+    # 121 Rostocker Straßenbahn AG „Vergebene Aufträge“ (Lieferantenportal, SektVO): je Vergabe eine Feldtabelle Auftragsgegenstand |
+    # Auftraggeber | Vergabeverfahren | Auftragsart | Ort | Beauftragtes Unternehmen; kein Datum, auch ältere Verträge (2024)
+    Stelle("rsag-online.de", "Rostocker Straßenbahn AG", "MV", (Liste(
+        "/unternehmen/lieferantenportal/vergebene-auftraege", r'<table class="ce-table', titel=(r"Auftragsgegenstand",), ende=r"</table>",
+        art=_V, auftraggeber=()),)),
+    # Aufbau- und Entwicklungsgesellschaft Bad Neuenahr-Ahrweiler (AG BNAW, Unternehmen der Stadt) „Vergebene Aufträge“
+    # (§ 30 UVgO, § 20 VOB/A): je Auftrag Überschrift h3 mit Projekt/Ort, darunter Verfahren, „<Leistung>:“ mit Doppelpunkt,
+    # Auftragnehmer mit Anschrift, „Voraussichtlicher Ausführungszeitraum“. Eintrag beginnt am Ende der Überschrift (sie ist
+    # die Rubrik und steht vor dem Titel), Titel = Projekt – Leistung (Absatz bis zum Doppelpunkt); kein Veröffentlichungsdatum,
+    # der Zeitraum ist die Ausführung. Lange Projekt-/Losnamen: Quell-ID mit Prüfsumme des Titels. Welle 53 (03.12.2026)
+    Stelle("ag-bnaw.de", "Aufbau- und Entwicklungsgesellschaft Bad Neuenahr-Ahrweiler mbH", "RP", (Liste(
+        "/ausschreibungen/vergebene-ausschreibungen", r"</h3>", bereich=(r"Die Informationen werden für die Dauer", r"</main>|TYPO3SEARCH_end"),
+        rubrik=r"<h3\b[^>]*>.*?</h3>", titel_rubrik=True, rubrik_im_text=True,
+        titel_html=r"<p[^>]*>(?:\s|&nbsp;)*([^<>]{3,300}?):(?:\s|&nbsp;)*(?:<br\s*/?>|</p>)",
+        ende=r"<h3\b", schluessel_pruefsumme=True, art=_V, auftraggeber=()),)),
+    # Thüringer Landtag „Vergabeinformationen“, Abschnitt „Aktuelle Vergaben“ (§ 30 UVgO): je Vergabe eine zweispaltige Tabelle
+    # (Auftraggeber, beauftragtes Unternehmen, Vergabeart, Art und Umfang, Zeitraum). Das Datum im Zeitraum ist der Start der
+    # Leistung bzw. der Vertragsabschluss, kein Veröffentlichungsdatum (vom Baustein nicht gelesen). Welle 53 (03.12.2026)
+    Stelle("thueringer-landtag.de", "Thüringer Landtag", "TH", (Liste(
+        "/service/vergabeinformationen/", r'<figure class="table"', bereich=(r">\s*Aktuelle Vergaben\s*</h2>", r"Informiert bleiben|<footer"),
+        titel=(r"Art und Umfang der Leistung",), ende=r"</figure>", art=_V, auftraggeber=()),)),
+    # Leibniz-Institut für Katalyse (LIKAT) „Vergabeverfahren – Vergebene Aufträge“: Akkordeon je Auftrag, Kopf ist das Datum
+    # des Zuschlags („hat … am 15.07.2026 … einen Zuschlag erteilt“), darin Vergabenummer, Leistung, bezuschlagtes Unternehmen.
+    # Danach „Interessenbekundungsverfahren“ (2025) und EMFA-Tabelle: dort endet der Bereich. Datum = Zuschlag, daher OHNE_DATUM.
+    # Welle 53 (03.12.2026)
+    Stelle("catalysis.de", "Leibniz-Institut für Katalyse e. V.", "MV", (Liste(
+        "/aktuell/vergabeverfahren", r'<div class="panel panel-default">', bereich=(r"qbbootstrap-accordion", r"Interessenbekundungsverfahren"),
+        titel=(r"Leistung",), art=_V, auftraggeber=()),)),
+    # Medizinischer Dienst Nordrhein „Öffentliche Ausschreibungen“: Akkordeon je vergebenem Auftrag, Überschrift = Verfahrensart
+    # (§ 11/§ 9 UVgO), darin Art und Umfang, Auftragnehmer, Leistungsraum/Zeitraum; kein Veröffentlichungsdatum. Welle 53 (03.12.2026)
+    Stelle("md-nordrhein.de", "Medizinischer Dienst Nordrhein", "NW", (Liste(
+        "/ueber-uns/oeffentlicheausschreibungen", r'<div id="c\d+" class="accordion-item">', bereich=(r'id="accordion-c', r"</main>|<footer"),
+        titel=(r"Art und Umfang",), pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # Stadt Eisenach „Vergebene Aufträge“: je Auftrag ein Inhaltselement „Bekanntmachung über vergebenen Auftrag (UVgO|VOB)“,
+    # Titel unter „Art und Umfang der Leistung“ (UVgO) bzw. „Auftragsgegenstand“ (VOB). Kein Veröffentlichungsdatum (im Zeitraum
+    # steht teils die Auftragserteilung). Beabsichtigte Ausschreibungen auf eigener Seite /vergaben-1/. Welle 53 (03.12.2026)
+    Stelle("eisenach.de", "Stadt Eisenach", "TH", (Liste(
+        "/service/ausschreibungen/vergaben/", r'<div id="c\d+" class="frame[^"]*"[^>]*>\s*<header>\s*<h2[^>]*>\s*Bekanntmachung \S+ vergebene',
+        ende=r'<div class="content-default">', titel=(r"Art und Umfang der Leistung", r"Auftragsgegenstand"), art=_V, auftraggeber=()),)),
+    # Ernst-Abbe-Hochschule Jena „Zuschlagsergebnisse“ (Erweiterung tx-eahvergabeverfahren): Akkordeons „… nach § 30 UVgO, § 20
+    # VOB/A“ (Felder Auftragnehmer, Verfahrensart, Art und Umfang, Zeitraum, „Eingestellt am“, „Aktiv bis“) und „… nach § 39 VgV“
+    # (nur Gegenstand und Link auf TED). Veröffentlichung = „Eingestellt am“; die Beschriftung steht in einer eigenen Zeile, das
+    # Datum allein in der nächsten: erstes alleinstehendes Datum (der Zeitraum beginnt mit „vom“). Einträge verschwinden nach
+    # „Aktiv bis“ (ca. 3 Monate). Welle 53 (03.12.2026)
+    Stelle("eah-jena.de", "Ernst-Abbe-Hochschule Jena", "TH", (Liste(
+        "/hochschule/recht-und-vergabe/vergabe/zuschlagsergebnisse", r'<div class="accordion-item">', bereich=(r'class="tx-eahvergabeverfahren"', r"TYPO3SEARCH_end|</main>"),
+        titel=(r"Art und Umfang der Leistung",), titel_html=r"</p>\s*<p>\s*([^<]{5,300}?)\s*</p>\s*<a\b",
+        datum_muster=r"^\d{1,2}\.\d{1,2}\.\d{4}$", art=_V, auftraggeber=()),)),
+    # Medizinischer Dienst Westfalen-Lippe „Öffentliche Ausschreibungen“: Akkordeon je Verfahrensart („derzeit keine“ = leer),
+    # darin nummerierte Einträge („1.“, „2.“ als h3) bzw. ein Eintrag ohne Nummer (Offenes Verfahren § 15 VgV) mit Auftraggeber,
+    # Auftragnehmer, Art und Umfang, Anzahl der Angebote, „Datum der Auftragserteilung“ (Auftragsdatum, daher OHNE_DATUM).
+    # Die Verfahrensart (Überschrift des Akkordeons) gehört zum Text. Welle 53 (03.12.2026)
+    Stelle("md-wl.de", "Medizinischer Dienst Westfalen-Lippe", "NW", (Liste(
+        "/medizinischer-dienst/oeffentliche-ausschreibungen", r'<h3>(?:\s|<strong>)*\d+\.|<div class="ce-bodytext ">\s*<p>\s*<strong>\s*Auftraggeber',
+        bereich=(r'<div data-ce-accordion>', r"</main>|quickteaser-box"), ende=r"</div>",
+        rubrik=r'<button class="accordion-button"[^>]*>.*?</button>', rubrik_im_text=True,
+        titel=(r"Art und Umfang der Leistung",), pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+    # Stadtentwässerung Peine „Ex-post-Transparenz“: Abschnitte „Bekanntmachungen über vergebene Aufträge | VOB“ bzw. „| UVgO“
+    # (h1, Rubrik, gehört zum Text), je Auftrag Überschrift h2 = Auftragnehmer mit Anschrift, darunter fett die Leistung (Titel).
+    # Kein Datum („Keine Einträge vorhanden.“ = leer). Welle 53 (03.12.2026)
+    Stelle("stadtentwaesserung-peine.de", "Stadtentwässerung Peine", "NI", (Liste(
+        "/ausschreibungen/ex-post-transparenz.html", r"<h2>", bereich=(r"<h1>Bekanntmachungen &uuml;ber vergebene", r'<div id="c\d+"|<div id="info_content"'),
+        ende=r"<h1>", rubrik=r"<h1>Bekanntmachungen.*?</h1>", rubrik_im_text=True, titel_html=r"<b>(.*?)</b>", art=_V, auftraggeber=()),)),
+    # Stadtwerke Nordhausen: je Gesellschaft eine Seite „Auftragsvergabe“ mit festen Abschnitten (h3 „Beabsichtigte
+    # Vergabeverfahren gemäß VOB/A“, „Vergebene Aufträge gemäß VOB/A“, „… gemäß UVgO“); je Auftrag eine Aufzählung (ol) mit
+    # Auftraggeber (die jeweilige Gesellschaft), Auftragsgegenstand, Ort, „Der Zuschlag wurde … erteilt an“. „Zurzeit liegen keine
+    # Vergabeverfahren vor.“ = leer (am 03.12. nur die Holding mit Einträgen). Kein Datum. Welle 53 (03.12.2026)
+    Stelle("stadtwerke-nordhausen.de", "Stadtwerke Nordhausen Holding für Versorgung und Verkehr GmbH", "TH", tuple(Liste(
+        pfad, _W53B_SWN_KOPF, bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), ende=r"</ol>", rubrik=r"<h3\b[^>]*>.*?</h3>", rubrik_im_text=True,
+        titel=(r"Auftragsgegenstand",), art_muster=((r"Vergebene Auftr", _V), (r"Beabsichtigte", _P)))
+        for pfad in ("/verwaltung/holding/auftragsvergabe", "/energie/windpark/auftragsvergabe", "/entsorgung/suedharzwerke/auftragsvergabe",
+                     "/verkehr/bus-strassenbahn/auftragsvergabe", "/verkehr/parken/auftragsvergabe"))),
+    # BKK Akzo Nobel Bayern „Ausschreibungen“: je Vergabe ein Inhaltselement mit Überschrift h3 „Vergabebekanntmachung § 30 UVgO –
+    # <Monat Jahr>“ (nur Monat, kein Tag) und Feldern (h4) Auftraggeber, beauftragtes Unternehmen, Verfahrensart, Art und Umfang,
+    # Zeitraum. Art aus dem Text (ex post beim beauftragten Unternehmen). Welle 53 (03.12.2026)
+    Stelle("bkk-akzo.de", "BKK Akzo Nobel Bayern", "BY", (Liste(
+        "/ueber-uns/ausschreibungen", r'<div id="c\d+" class="customframe[^"]*">\s*<header>\s*<h3', bereich=(r'class="t3-layout-fazit"', r"TYPO3SEARCH_end"),
+        titel=(r"Art und Umfang der Leistung",), art_muster=((r"Vergabebekanntmachung", _V),), auftraggeber=()),)),
+    # Sächsisches Krankenhaus Altscherbitz „Ausschreibungen“: unter „Vergebene Aufträge nach § 19 Abs. 2 VOL/A“ ein Absatz je
+    # Auftrag (Fachbereich, beauftragtes Unternehmen, Vergabeart, Art und Umfang, Leistungserbringung). Die laufende Ausschreibung
+    # darüber ist ein Link auf evergabe.sachsen.de (dort schon erfasst). Leistungserbringung ist kein Veröffentlichungsdatum.
+    # Welle 53 (03.12.2026)
+    Stelle("skh-altscherbitz.sachsen.de", "Sächsisches Krankenhaus Altscherbitz", "SN", (Liste(
+        "/ueber-uns/ausschreibungen", r"<p>(?:(?!</p>).)*?Beauftragtes Unternehmen", bereich=(r"Vergebene Aufträge nach", r"</div>"),
+        ende=r"</p>", titel=(r"Art und Umfang der vergebenen Leistung",), art=_V, auftraggeber=()),)),
+    # --- Welle 53 (03.12.2026) ---
+    # hanova WOHNEN „Vergaben & Ausschreibungen“: Aufklappkasten „Vergebene Aufträge“ (Modernisierungen, Neubau), je Auftrag ein
+    # Absatz „Vorhaltefrist: … / Objekt / Auftragsgegenstand / Auftragnehmer / Auftragsvolumen / Vergabeart“ (einmal „V</strong>
+    # <strong>orhaltefrist“). Die Vorhaltefrist ist das Ende der Veröffentlichung, kein Datum
+    Stelle("hanova.de", "hanova WOHNEN GmbH", "NI", (Liste(
+        "/vergaben-ausschreibungen/", r'<p class="wp-block-paragraph"><strong>V(?:</strong><strong>)?orhaltefrist',
+        bereich=(r">Vergebene Aufträge</p></summary>", r"</details>"), titel=(r"Auftragsgegenstand",), titel_zusatz=r"Objekt",
+        art=_V, auftraggeber=()),), www=False),
+    # Erfurter Sportbetrieb „Vergebene Aufträge“: Tabellen BAB, FVB, BAL, VVL (Vergabe-Nr., Maßnahme, Leistung, Ort, Zeitraum,
+    # Beauftragtes Unternehmen, Veröffentlichung); in der VVL-Tabelle sind Ort und Zeitraum gegenüber dem Kopf vertauscht
+    Stelle("erfurter-sportbetrieb.de", "Erfurter Sportbetrieb", "TH", (Liste(
+        "/vergebene-auftraege/", r"Vergabe-Nr", tabelle=True, titel=(r"Maßnahme",), datum_muster=r"^Ver[öo]ffentlich\w*:\s*\d{1,2}\.\d{1,2}\.\d{4}",
+        art=_V, auftraggeber=()),), www=False),
+    # MFPA Weimar „Ausschreibungen“: „Ergebnisse der Auftragsvergabe …“ als Aufklappliste, Kopf „NN-JJJJ | Gegenstand“, darunter
+    # Schlüssel-Wert-Tabelle (Vergabestelle, Vergabenummer, Verfahren, Gegenstand, Auftragnehmer, Zeitraum); kein Datum
+    Stelle("mfpa.de", "Materialforschungs- und -prüfanstalt an der Bauhaus-Universität Weimar (MFPA Weimar)", "TH", (Liste(
+        "/ausschreibungen.html", r'<section class="ce_accordionSingle', titel_vorspann=r"\d{1,2}-\d{4}\s*\|\s*", art=_V, auftraggeber=()),), www=False),
+    # Hochschule Flensburg (Drupal) „Vergabeinformationen“: je Vergabe ein Artikel mit Titel (Link auf die Detailseite), Vergabenummer,
+    # „Vergeben am“ (Zuschlag, kein Veröffentlichungsdatum), Vergabeordnung, Unternehmen. Zwei Lose mit gleichem Titel: die
+    # Vergabenummer steht hinter dem Titel
+    Stelle("hs-flensburg.de", "Hochschule Flensburg", "SH", (Liste(
+        "/hochschule/ausschreibungen/vergabeinformationen", r"<article data-history-node-id=", bereich=(r"<main\b", _W53D_FUSS),
+        titel_nachspann=r"\s+siehe hierzu\b.*$", titel_zusatz=r"Vergabenummer", art=_V, auftraggeber=()),), www=False),
+    # Stiftung Umwelt- und Naturschutz M-V „Auftragsvergabe“: Aufklappliste „Bekanntmachung Aufträge“, Kopf „TT.MM.JJJJ - Gegenstand“
+    # (Datum ohne Erklärung, fällt weg) bzw. „StUN_… - Gegenstand“, darin das Formblatt 341 (auch als „Auftragsbekanntmachung“ benannt).
+    # Die Einträge bis 2022 bleiben außen vor: im Archiv stehen dort auch „Bekanntmachung Vergabeabsicht“ (ex ante) ohne Kennzeichen
+    # auf der Seite
+    Stelle("stun-mv.de", "Stiftung Umwelt- und Naturschutz Mecklenburg-Vorpommern", "MV", (Liste(
+        "/auftragsvergabe/", r'<div class="wpr-accordion-item-wrap">', bereich=(r"Bekanntmachung Aufträge</h2>", r"<footer|elementor-location-footer"),
+        titel_vorspann=r"\d{1,2}\.\d{1,2}\.\d{4}\s*[-–]\s*", ausschluss=r"\d{1,2}\.\d{1,2}\.(?:201\d|202[0-2])\b", art=_V, auftraggeber=()),)),
+    # IT-Verbund Stormarn „Ausschreibungen“: Abschnitt „Information über erteilte Aufträge … § 30 UVgO“, je Auftrag Verfahrensart,
+    # Titel (h3), Auftragnehmer, Auftragsdatum (kein Veröffentlichungsdatum), Ausführungszeitraum, -ort, Rechtsgrundlage
+    Stelle("itv-stormarn.de", "IT-Verbund Stormarn AöR", "SH", (Liste(
+        "/ausschreibungen/", r'role="listitem"', bereich=(r"erteilte Aufträge nach Beschränkten Ausschreibungen", _W53D_FUSS),
+        titel_html=r"<h3\b[^>]*>(.*?)</h3>", art=_V, auftraggeber=()),)),
+    # VVG Vorpommern-Greifswald „Öffentliche Ausschreibung“: Zeilen „Vergabe VVG<Nr>/<Jahr> – Gegenstand – Bekanntmachung TED-EU Nr. …“
+    # unter „aktuelle Ausschreibungen“ (ex ante) bzw. „Bekanntmachungen vergebenen Aufträge“
+    Stelle("vvg-bus.de", "Verkehrsgesellschaft Vorpommern-Greifswald mbH", "MV", (Liste(
+        "/oeffentliche-ausschreibung/", r'<p><span style="color: #[0-9a-fA-F]{6};">Vergabe VVG', bereich=(r"aktuelle Ausschreibungen", r"</article>"),
+        rubrik=r"<h3>.*?</h3\s*>", art_muster=((r"vergebene", _V), (r"aktuelle Ausschreibungen", _A)),
+        titel_vorspann=r"Vergabe\s+VVG\w*/\d{4}\s*[–-]?\s*", titel_nachspann=r"\s*[–-]?\s*(?:Bekanntmach\w*\s+TED\b.*|\(D\d+\))$",
+        auftraggeber=()),), www=False),
+    # Handwerkskammer Lübeck (Neos) „Vergabeinformationen national“: Rubriken Liefer-/Dienstleistungen und Bauleistungen, je
+    # Vergabe eine Zeile (Vergabenummer, Leistung, Einstellungsdatum, PDF „Beauftragung <Ort> <Gewerk>“); die Kopfzeile der
+    # Bauleistungen steht als eigene Zeile davor (fällt weg). Das Einstellungsdatum ist die Veröffentlichung
+    Stelle("hwk-luebeck.de", "Handwerkskammer Lübeck", "SH", (Liste(
+        "/ueber-uns/vergabe/vergabeinformationen-national",
+        r'<div class="row(?:  margin-bottom-l)?">\s*<div class>\s*<div class="neos-contentcollection"><div class="col col-md-3',
+        bereich=(r"Liefer-/Dienstleistungen</h2>", r"Seite empfehlen"), ende=r"<section\b",
+        titel_html=r"<span class=\"link-text\">\s*<strong>(.*?)</strong>", titel_vorspann=r"(?:Beauftragung|Vergabe)\s+",
+        titel_nachspann=r"\s*\(\s*[\d.,]+\s*[kKM]B\s*\)$", datum_muster=r"^\d{1,2}\.\d{1,2}\.\d{4}$",
+        ausschluss=r"^Vergabenummer Vergabenummer$", art=_V, auftraggeber=()),)),
+    # Hochschule Nordhausen „Vergebene Aufträge“: je Vergabe ein Kasten mit Beschriftungen als eigene Zeilen (Art und Umfang,
+    # Auftraggeber, Unternehmen, Verfahren, Zeitraum, Einstellungsdatum = Veröffentlichung)
+    Stelle("hs-nordhausen.de", "Hochschule Nordhausen", "TH", (Liste(
+        "/service/ordnungen-und-amtliche-bekanntmachungen/vergebene-auftraege/", r'<div[^>]*id="Art-und-Umfang"',
+        bereich=(r'<div[^>]*id="Art-und-Umfang"', _W53D_FUSS), ende=r"<footer|</main>", titel=(r"Art und Umfang",),
+        datum_muster=r"^\d{1,2}\.\d{1,2}\.\d{4}$", art=_V),)),
+    # bidt „Vergabebekanntmachungen“ (§ 30 UVgO): unter „Aktuelle Bekanntmachungen“ je Vergabe eine Schlüssel-Wert-Tabelle
+    # (Unternehmen, Verfahrensart, Art und Umfang, Zeitraum); kein Datum
+    Stelle("bidt.digital", "Bayerisches Forschungsinstitut für Digitale Transformation (bidt)", "BY", (Liste(
+        "/vergabebekanntmachungen/", r'<figure class="wp-block-table">', bereich=(r"Aktuelle Bekanntmachungen</h2>", r"Mehr über das bidt"),
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # DITF Denkendorf (Contao) „Vergabeveröffentlichungen“: Abschnitt „Vergebene Aufträge / Abgeschlossene Vergaben“, je Vergabe
+    # Überschrift, Verfahrensart, „Datum & Ort der Ausführung“ (kein Veröffentlichungsdatum), „Beauftragt“
+    Stelle("ditf.de", "Deutsche Institute für Textil- und Faserforschung Denkendorf (DITF)", "BW", (Liste(
+        "/de/ditf/vergabeveroeffentlichungen/", r'<div class="layout_short arc_19', bereich=(r"Vergebene Aufträge / Abgeschlossene Vergaben</h2>", r"</main>"),
+        art=_V, auftraggeber=()),)),
+    # KZV Niedersachsen „Vergabeverfahren“: „Bereits erteilte Aufträge“ (§ 30 UVgO), je Auftrag Verfahrensart, Auftragsgegenstand,
+    # Ausführungszeitraum, Auftragsdatum (kein Veröffentlichungsdatum), Auftragnehmer, Verdingungsordnung
+    Stelle("kzvn.de", "Kassenzahnärztliche Vereinigung Niedersachsen", "NI", (Liste(
+        "/vergabeverfahren/", r"<p><strong>Verfahrensart</strong></p>", bereich=(r"Bereits erteilte Aufträge", r"eRechnung|<footer"),
+        titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    # SVLFG (Scrivito) „Ausschreibungen“, Reiter „Informationen über vergebene Aufträge“: je Auftrag Textbaustein (Gegenstand,
+    # Verfahrensart) und Download „Information nach § 20 Abs. 3 VOB/A bzw. § 30 Abs. 1 UVgO …“ auf cdn.svlfg.de; kein Datum
+    Stelle("svlfg.de", "Sozialversicherung für Landwirtschaft, Forsten und Gartenbau (SVLFG)", "HE", (Liste(
+        "/ausschreibungen", r'<div[^>]*class="module article widget w_text_image_widget ',
+        bereich=(r"Informationen über vergebene Aufträge </h3>", r"Das könnte Sie auch interessieren"),
+        titel_vorspann=r"Information nach § 20 Abs\. 3 VOB/A bzw\. § 30 Abs\. 1 UVgO über die Erteilung eines Auftrages:\s*", art=_V, auftraggeber=()),)),
+    # Studierendenwerk Ulm „Public Tenders“: Tabelle „Past Tenders (German Only)“ (Auftragsgegenstand, Verfahren, Zeitraum und Ort,
+    # beauftragtes Unternehmen); die Tabelle „Current Tenders“ hat keine Spalte Unternehmen. Kein Datum
+    Stelle("studierendenwerk-ulm.de", "Studierendenwerk Ulm", "BW", (Liste(
+        "/en/studierendenwerk/public-tenders/", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
+        art=_V, auftraggeber=()),), www=False),
+    # Stiftung Innovation in der Hochschullehre „Vergabeverfahren“: Abschnitt „Bekanntmachungen über Vergabeverfahren“, je Vergabe
+    # Überschrift (h4) und Sätze „… am … ausgeschrieben“, „Der Zuschlag wurde am … an … erteilt“ (Zuschlag, keine Veröffentlichung)
+    Stelle("stiftung-hochschullehre.de", "Stiftung Innovation in der Hochschullehre", "HH", (Liste(
+        "/ueber-uns/vergabeverfahren/", r"<h4>", bereich=(r"Bekanntmachungen über Vergabeverfahren</h3>", r"</main>"),
+        pflicht=r"Zuschlag wurde", art=_V, auftraggeber=()),), www=False),
+    # Technische Universität Nürnberg „Vergabebekanntmachungen“: Absätze Auftraggeber, Vergabeverfahren, Auftragsgegenstand,
+    # Auftragnehmer, Zeitraum; kein Datum (das Monatsarchiv der Seitenleiste ist das WordPress-Archiv)
+    Stelle("utn.de", "Technische Universität Nürnberg", "BY", (Liste(
+        "/vergabebekanntmachungen/", r'<p class="wp-block-paragraph"><strong>Auftraggeber:', bereich=(r">Folgende Aufträge", r"</article>"),
+        titel=(r"Auftragsgegenstand",), art=_V),)),
+    # Bundesstiftung Gleichstellung „Ausschreibungen und Vergaben“: „Vergebene Aufträge“ als Aufklappgruppen (unterhalb EU-Schwelle,
+    # EU-weit, Verhandlungsvergabe), je Vergabe ein Absatz „Leistung(en): … / Bieter*in, die den Zuschlag erhalten hat: … / Laufzeit“
+    Stelle("bundesstiftung-gleichstellung.de", "Bundesstiftung Gleichstellung", "BE", (Liste(
+        "/stiftung/ausschreibungen-und-vergaben/", r"<p><strong>Leistung(?:en)?</strong>\s*:", bereich=(r">Vergebene Aufträge </h2>", r"</article>"),
+        ende=r"</p>", titel=(r"Leistung(?:en)?",), art=_V, auftraggeber=()),)),
+    # Filmförderungsanstalt „Vergabebekanntmachung gemäß § 30 UVgO“: je Vergabe eine Schlüssel-Wert-Tabelle (Auftraggeber,
+    # Unternehmen, Verfahrensart, Art und Umfang, Zeitraum); kein Datum
+    Stelle("ffa.de", "Filmförderungsanstalt (FFA)", "BE", (Liste(
+        "/vergabebekanntmachung.html", r"<table\b", bereich=(r"<main\b|id=\"main\"", _W53D_FUSS), ende=r"</table>",
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # 114 Stadtwerke Metzingen (cEasy, in ZUSATZ["kommunal-ceasy-bw"]) „Ausschreibungen der Stadtwerke Metzingen nach VOB/VOL/etc.“:
+    # fortlaufende Absätze, je Eintrag „Art der Arbeiten:“ (älter „Ausschreibung:“) mit Auftraggeber bzw. Ausschreibender Stelle,
+    # Verfahren, „Auftragnehmer:“, Baubeginn und Bauende. Nur Einträge mit genanntem Auftragnehmer sind vergebene Aufträge (Pflicht);
+    # leere Auftragnehmer sind Ankündigungen („Ankündigung“, Freizeitbad) oder aufgehobene Verfahren („Das Vergabeverfahren wurde
+    # aufgehoben“) und fallen weg. Baubeginn ist kein Veröffentlichungsdatum (kein Datum je Eintrag). Einträge bis 2022 zurück.
+    # Welle 53 (03.12.2026)
+    Stelle("stadtwerke-metzingen.de", "Stadtwerke Metzingen", "BW", (Liste(
+        "/de/Ihre-Stadtwerke/Ausschreibungen", r"(?:<p>|<br />)\s*(?:<strong>\s*)?(?:Art der Arbeiten|Ausschreibung:)",
+        bereich=(r'id="mainContentArea"', r'id="madChickCss_footer|<footer'), titel=(r"Art der Arbeiten", r"Ausschreibung"),
+        titel_nachspann=r"\s+Ausschreibende Stelle\s*:.*$",  # EKVO 2022: Feld ohne Zeilenumbruch hinter dem Titel
+        pflicht=r"^Auftragnehmer[ \t]*:[ \t]*\S", art=_V, auftraggeber=(*AUFTRAGGEBER, r"Ausschreibende Stelle")),)),
+    # 217 Gemeinde Wentorf bei Hamburg (iKISS, in ZUSATZ["kommunal-ikiss"]) „Vergebene Aufträge“: Aufklappkästen
+    # ``h2.toggler-title`` „Auftragsvergabe - …“ bzw. „Vergebener Auftrag - …“ mit Tabelle Auftraggeber, Verfahren,
+    # Auftragsgegenstand, Erfüllungsort, „Name des beauftragten Unternehmers“ und TED-Link. Aufhebungsbekanntmachungen fallen weg.
+    # Kein Datum je Eintrag (Jahr nur über die TED-Nummer). Welle 53 (03.12.2026)
+    Stelle("wentorf.de", "Gemeinde Wentorf bei Hamburg", "SH", (Liste(
+        "/Rathaus/%C3%96ffentliche-Ausschreibungen/Vergebene-Auftr%C3%A4ge/", r'<h2 class="toggler-title">',
+        bereich=(r"<h2>Informationen zu vergebenen Auftr", r'<h3 class="primary-bg-color">|<footer'),
+        titel_vorspann=r"(?:Vergebener Auftrag|Auftragsvergabe)\s*-\s*", ausschluss=r"Aufhebung", art=_V, auftraggeber=()),)),
+    # 222 Amt Brück (Verwaltungsportal, in ZUSATZ["kommunal-verwaltungsportal"]) „Ausschreibungen“: Aufklappkasten „ex-post
+    # Bekanntmachungen | ex-ante Bekanntmachungen“ mit der Tabelle Auftragsgegenstand | gewähltes Vergabeverfahren | Ort der
+    # Ausführung | beauftragtes Unternehmen (die Ex-ante-Tabelle hat die Spalte „Link“ statt des Unternehmens und ist leer). Kein
+    # Datum je Zeile. Welle 53 (03.12.2026)
+    Stelle("amt-brueck.de", "Amt Brück", "BB", (Liste(
+        "/seite/624101/ausschreibungen.html", r"beauftragtes Unternehmen", tabelle=True, titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    # 220 Verbandsgemeinde Dannstadt-Schauernheim (IONAS, in ZUSATZ["kommunal-ionas"]) „Vergebene Aufträge“: die Übersicht verweist
+    # je Maßnahme auf eine Unterseite, darauf je Gewerk eine Überschrift (h3) mit Auftraggeber („Name und Anschrift: Ortsgemeinde …“),
+    # Verfahren, Auftragsgegenstand, Ort, beauftragtem Unternehmen und „Dannstadt-Schauernheim, den TT.MM.JJJJ“ (Unterschrift, kein
+    # Veröffentlichungsdatum). Unterseite „Sonstige Aufträge“ (§ 30 UVgO) mit „Art und Umfang der Leistung“. Die Unterseiten je
+    # Maßnahme wechseln: neue Maßnahmen brauchen eine neue Liste (Erweiterung „Unterseiten der Übersicht“, siehe Bericht).
+    # Welle 53 (03.12.2026)
+    Stelle("vg-dannstadt-schauernheim.de", "Verbandsgemeinde Dannstadt-Schauernheim", "RP", (
+        Liste("/service/ausschreibungen/vergebene-auftraege/anbau-kueche-kita-assenheim/", r'<h3 class="paragraph h3"',
+                 bereich=(r"id-content-first-column", r"</main>|<footer"), titel=(r"Auftragsgegenstand",), art=_V,
+                 auftraggeber=(r"Name und Anschrift",)),
+        Liste("/service/ausschreibungen/vergebene-auftraege/sonstige-auftraege/", r'<h3 class="paragraph h3" id="vergebener-auftrag',
+                 bereich=(r"id-content-first-column", r"</main>|<footer"), titel=(r"Art und Umfang der Leistung",), art=_V,
+                 auftraggeber=(r"Name und Anschrift",)))),
+    # 200 Stadt Rheinstetten (dvv, in STELLEN) „Ausschreibungen“: im Absatz „Ausschreibungen nach VOB“ nach „Vergebene Aufträge:“ je
+    # Auftrag eine Zeilenfolge Titel, Verfahren, VOB, „Firma: …“ mit Anschrift und teils „Vergeben am TT.MM.JJJJ“ (Tag der Vergabe,
+    # kein Veröffentlichungsdatum); Einträge durch Leerzeilen (``<br><br>``) getrennt. Die Ausschreibungen davor verweisen auf
+    # Subreport. Welle 53 (03.12.2026)
+    Stelle("rheinstetten.de", "Stadt Rheinstetten", "BW", (Liste(
+        "/rathaus-und-service/buergerservice/ausschreibungen", r"<br>\s*<br>(?!\s*<br>)",
+        bereich=(r"<strong>Vergebene Aufträge:</strong>", r"</p>"), art=_V, auftraggeber=()),)),
+    # 101 civillent GmbH (Komm.ONE-Tochter, dvv, in STELLEN) „Erteilte Aufträge“: je Auftrag eine eigene Tabelle ohne Kopf (der Kopf
+    # Verfahrensart | Art und Umfang der Leistung | Zeitraum der Leistungserbringung | Name des beauftragten Unternehmens steht in einer
+    # Tabelle davor), deshalb je Zeile ein Block mit dem Titel aus der zweiten Zelle. Kein Veröffentlichungsdatum.
+    # Welle 53 (03.12.2026)
+    Stelle("civillent.de", "civillent GmbH", "BW", (Liste(
+        "/ausschreibungen+und+vergaben/erteilte+auftraege", r"<tr>\s*<td>", bereich=(r"<h3[^>]*>Erteilte Aufträge</h3>", r"</article>"),
+        titel_html=r"<td>(?:(?!</td>).)*</td>\s*<td>(.*?)</td>", art=_V, auftraggeber=()),)),
+    # 205 Stadt Würselen (IONAS, in ZUSATZ["kommunal-ionas"]) „Ausschreibungen und Vergabe“, Abschnitt „Vergebene Aufträge“: je Auftrag
+    # eine Überschrift „Vergebener Auftrag JJJJ-NNN: <Gegenstand>“ (Nummer teils mit Zeilenumbruch, einmal „Vergeber Auftrag“), dann
+    # Auftraggeber, Inhalt und Link auf das Vergabeportal bzw. TED. Kein Datum, kein Auftragnehmer auf der Seite. Welle 53 (03.12.2026)
+    Stelle("wuerselen.de", "Stadt Würselen", "NW", (Liste(
+        "/rathaus-service/finanzen/ausschreibungen-und-vergabe/", r'<h3 class="paragraph h2[^"]*" id="verge',
+        bereich=(r'id="vergebene-auftraege-', r"Ihr Kontakt"), titel_html=r"<h3[^>]*>(.*?)</h3>",
+        titel_vorspann=r"Verge\w*\s+Auftrag\s+[^:]{3,25}:\s*", art=_V),)),
+    # 204 Stadt Haren (Ems) (NOLIS, in ZUSATZ["kommunal-nolis"]) „EX-Post Transparenz“: Aufklappkästen je Auftraggeber (Stadt Haren
+    # (Ems), GEG Haren, Eurohafen Emsland; die beiden letzten derzeit ohne Aufträge), darin je Auftrag die Maßnahme (fett,
+    # unterstrichen) und Verfahren, Auftragsgegenstand, Auftragnehmer, Auftragserteilung (Tag des Auftrags, kein
+    # Veröffentlichungsdatum), Volumen. Titel „Maßnahme – Auftragsgegenstand“, Auftraggeber aus dem Kasten. Welle 53 (03.12.2026)
+    Stelle("haren.de", "Stadt Haren (Ems)", "NI", (Liste(
+        "/wirtschaft-und-bauen/ausschreibungen/ex-post-transparenz/", r"<p><strong><u>", bereich=(r"nolis_content", r"history\.back"),
+        rubrik=r'<span class="manager_titel"[^>]*>.*?</a>', titel_zusatz=r"Auftragsgegenstand", ende=r"</div>",
+        pflicht=r"Auftragnehmers?\s*:", art=_V, auftraggeber=(), auftraggeber_rubrik=((r"Auftraggeber\s+(.+)", r"\1"),)),)),
+    # 209 Stadt Wilhelmshaven (NOLIS, in ZUSATZ["kommunal-nolis"]) „Ausschreibungen + Vergaben“: nur der dritte Kasten „Nachträgliche
+    # Veröffentlichung von beschränkten Ausschreibungen und Verhandlungsvergaben“, je Eintrag ein NOLIS-Textbaustein (Titel, Datum als
+    # „7. Oktober 2026“, Text mit „Vergabebekanntmachung gemäß §30 UVgO“, „Auftragnehmer:“ bzw. nur TED-Link). Das Datum mit
+    # Monatsnamen liest ``datum_muster`` nicht (Erweiterung, siehe Bericht). Auftraggeber im Text ist der Eigenbetrieb TBW.
+    # Welle 53 (03.12.2026)
+    Stelle("wilhelmshaven.de", "Stadt Wilhelmshaven", "NI", (Liste(
+        "/rathaus-verwaltung/ausschreibungen-vergaben/", r'<div class="style2 managerbox block-textbaustein',
+        bereich=(r'title="Nachträgliche Veröffentlichung von beschränkten', r'<aside id="info"'), art=_V, auftraggeber=(),
+        auftraggeber_text=((r"Technische Betriebe Wilhelmshaven|^Auftraggeber:\s*TBW\b", "Technische Betriebe Wilhelmshaven"),)),)),
+    # 210 Stadt Fürstenwalde/Spree (Verwaltungsportal, in ZUSATZ["kommunal-verwaltungsportal"]) „Vergebene Aufträge“: Abschnitte
+    # Lieferungen/Dienstleistungen (§ 30 UVgO, derzeit leer) und Bauleistungen (§ 20 Abs. 3 VOB/A); je Auftrag ein Aufklappkasten
+    # (``details``) mit Verfahren, Gegenstand, Ort, Umfang, Zeitraum, Auftragnehmer und „veröffentlicht: TT.MM.JJJJ“.
+    # Welle 53 (03.12.2026)
+    Stelle("fuerstenwalde-spree.de", "Stadt Fürstenwalde/Spree", "BB", (Liste(
+        "/seite/699748/vergebene-auftr%C3%A4ge.html", r'<details class="ds-wrap-collabsible">',
+        bereich=(r"<h1>Vergebene Aufträge", r'id="content_footer"'), datum_muster=r"^veröffentlicht:\s*\d{1,2}\.\d{1,2}\.\d{4}", art=_V, auftraggeber=()),)),
+    # --- Welle 53 (03.12.2026): Unternehmen, Landesbetriebe und Einrichtungen mit eigener Liste (Gruppe f_sonstige) ---
+    # Entsorgungsbetriebe Lübeck (LYNET Content Manager) „Bekanntmachungen“: je Vergabe eine Überschrift „Information zur Auftragsvergabe
+    # vom TT.MM.JJJJ“ mit einer Aufzählung (Auftraggeber, beauftragtes Unternehmen, Verfahren, Art und Umfang, Zeitraum), gruppiert nach
+    # „Bekanntmachungen <Monat> JJJJ“. Das Datum der Überschrift ist nicht sicher die Veröffentlichung (der Eintrag vom 14.01.2026 steht
+    # unter März): es bleibt in der Quell-ID, der Host gehört nach ``OHNE_DATUM``. „Information zu Vollmachten …“ passt nicht auf den Kopf
+    Stelle("entsorgung.luebeck.de", "Entsorgungsbetriebe Lübeck", "SH", (Liste(
+        "/ueber_uns/aktuelles/bekanntmachungen.html", r"<h3>[^<]{0,12}Information zur Auftragsvergabe", titel=(r"Art und Umfang der Leistung",),
+        datum_muster=r"^Information zur Auftragsvergabe vom \d{1,2}\.\d{1,2}\.\d{4}", pflicht=r"beauftragten Unternehmens", ende=r"</ol>",
+        art=_V),), www=False),
+    # Landesbetrieb für Straßenbau Saarland (Government Site Builder, saarland.de) „Vergebene Aufträge“ (§ 20 Abs. 3 VOB/A, § 30 UVgO):
+    # Absatzfolge je Vergabe, Kopf ``<p class="accordionheadline">`` (der erste ``startaccordion``), Felder Auftraggeber (lange Beschriftung
+    # mit Telefon und E-Mail), Verfahren, Auftragsgegenstand, Ort/Zeitraum, Unternehmen, am Ende nur Monat und Jahr (kein Datum).
+    # Gleichnamige Titel (Trassengutachten, Geotechnischer Bericht) bekommen „-2“
+    Stelle("saarland.de", "Landesbetrieb für Straßenbau Saarland (LfS)", "SL", (Liste(
+        "/lfs/DE/aktuelles/vergebene_auftraege", r'<p class="(?:startaccordion|accordionheadline)">',
+        bereich=(r"Vergebene Aufträge \(Zuschläge\)", r"Fusszeilennavigation|<footer|</main>"), ende=r"</div>",
+        pflicht=r"beauftragten Unternehmens", art=_V, auftraggeber=()),)),
+    # Hamburg Verkehrsanlagen GmbH „Bekanntmachung über vergebene Aufträge“: eine Tabelle (Vergabe/Referenznummer, Auftragsgegenstand,
+    # Vergabeart, Auftragnehmer, Datum) seit 07/2024, die Schaltfläche „Weitere Ausschreibungen anzeigen“ blendet nur ein (alle 73 Zeilen
+    # im HTML). Zeile mit Auftragnehmer „Aufhebung“ fällt weg. Die Spalte „Datum“ ist unbeschriftet (Zuschlag oder Veröffentlichung?):
+    # Vorschlag ``OHNE_DATUM``, damit sie nur in der Quell-ID bleibt
+    Stelle("hhva.de", "Hamburg Verkehrsanlagen GmbH", "HH", (Liste(
+        "/vergaben/vergebene-auftraege2", r"Auftragnehmer", tabelle=True, titel=(r"Auftragsgegenstand",),
+        pflicht=r"^Auftragnehmer:(?!\s*Aufhebung)", art=_V, auftraggeber=()),)),
+    # Staatliche Bau- und Liegenschaftsverwaltung MV „Vergebene Aufträge“: Akkordeon je Vergabe (Knopf mit Vergabe-Nr. und „Objekt, Gewerk |“),
+    # darin eine Definitionsliste (Vergabe-Nr., Veröffentlicht, Verfahrensart, Auftraggeber = SBL-Amt, Art und Umfang, Ort, Zeitraum,
+    # beauftragtes Unternehmen). „Veröffentlicht:“ steht als eigene Zeile, das Datum allein darunter (erste Zeile nur mit Datum)
+    Stelle("sbl-mv.de", "Staatliche Bau- und Liegenschaftsverwaltung Mecklenburg-Vorpommern", "MV", (Liste(
+        "/vergebene-auftr%C3%A4ge+2400++1024038", r'<div class="card-header"', bereich=(r'id="accordionVergabe"', r"</main>|<footer"),
+        titel_html=r'<span class="button-subtitle">(.*?)</span>', titel_nachspann=r"\s*\|\s*$", datum_muster=r"^\d\d\.\d\d\.\d{4}$",
+        pflicht=r"^Beauftragtes Unternehmen", art=_V),)),
+    # Bayerisches Landesamt für Umwelt „Ausschreibungen“, Abschnitt „2. Ex-Post-Transparenz gem. § 30 Abs. 1 UVGO“: Tabelle (Vergabeart,
+    # Art der Leistung / Leistungszeitraum, Auftragnehmer und Anschrift), rollierend; kein Datum
+    Stelle("lfu.bayern.de", "Bayerisches Landesamt für Umwelt", "BY", (Liste(
+        "/ausschreibungen/index.htm", r"Auftragnehmer und Anschrift", tabelle=True, bereich=(r"Ex-Post-Transparenz", r"<h2>3\.|</main>"),
+        titel=(r"Art der Leistung / Leistungszeitraum",), art=_V, auftraggeber=()),)),
+    # Abfallwirtschaftsbetrieb Unstrut-Hainich-Kreis „Aktuelle Vergabebekanntmachungen“ (Baukasten, Akkordeon): je Vergabe „Information
+    # nach § 30 Abs. 1 UVgO über die Erteilung eines Auftrages“ mit Vergabenummer „NAT n/2026 LD“, Verfahren, Leistung, Unternehmen; kein Datum
+    Stelle("abfallwirtschaft-uhk.de", "Abfallwirtschaftsbetrieb Unstrut-Hainich-Kreis", "TH", (Liste(
+        "/vergabebekanntmachungen", r'<li class="accordion-item">', bereich=(r"Aktuelle Vergabebekanntmachungen", r"</main>|<footer"),
+        ende=r"</ul>", pflicht=r"^Beauftragte", art=_V, auftraggeber=()),)),
+    # Weltkulturerbe Völklinger Hütte „Ausschreibungen“, Abschnitt „Informationen gemäß § 20 (3) VOB/A bzw. § 30 (1) UVgO über vergebene
+    # Aufträge“: je Vergabe ein Absatz mit Zeilenumbrüchen (Auftragnehmer, Verfahren, Gegenstand, Monat Jahr); der Gegenstand ist die dritte
+    # Zeile. Die übrigen Abschnitte (§ 19 Abs. 5 VOB/A) sind ex ante und derzeit leer
+    Stelle("voelklinger-huette.org", "Weltkulturerbe Völklinger Hütte – Europäisches Zentrum für Kunst und Industriekultur GmbH", "SL", (Liste(
+        "/de/ueber-uns/ausschreibungen/", r"<p>", bereich=(r"vergebene Aufträge im Rahmen", r"</div>"),
+        titel_html=r"^<p>(?:[^<]*<br\s*/?>){2}([^<]*)<br", ende=r"</p>", ausschluss=r"keine Informationen vorhanden", art=_V,
+        auftraggeber=()),), www=False),
+    # Studierendenwerk Rostock-Wismar „Ausschreibungen“: Rubriken „Aktuelle Ausschreibungen“ und „Vergebene Ausschreibungen“ (h2), je
+    # Eintrag Überschrift (h5), Beschreibung und „Bezuschlagter Bieter & Auftragswert“; kein Datum
+    Stelle("stw-rw.de", "Studierendenwerk Rostock-Wismar", "MV", (Liste(
+        "/de/studierendenwerk/ausschreibungen.html", r"<h5>", bereich=(r"<h2>Aktuelle Ausschreibungen</h2>", r"<footer"), rubrik=r"<h2>[^<]*</h2>",
+        titel_nachspann=r"\s*\(Ausschreibung gemäß\s+[^)]*\)\s*$", art_muster=((r"^Vergebene", _V), (r"^Aktuelle", _A)),
+        auftraggeber=()),)),
+    # Bundesamt für Justiz (Government Site Builder) „Ausschreibungen“: nach „Das Bundesamt für Justiz hat folgende Aufträge vergeben:“
+    # je eine Tabelle „Vergabebekanntmachungen nach § 30 UVgO“ und „… nach § 39 VgV“ (Datum, Bezeichnung); das Datum ist das der
+    # Vergabebekanntmachung. Die Tabelle „Ausgeschriebene Forschungsvorhaben“ darüber (Verweis auf evergabe-online) bleibt außen vor
+    Stelle("bundesjustizamt.de", "Bundesamt für Justiz", "NW", (Liste(
+        "/DE/Service/Ausschreibungen/Ausschreibungen_node.html", r"Bezeichnung", tabelle=True, bereich=(r"hat folgende\s*(?:<[^>]+>)?\s*Aufträge", r"</main>"),
+        titel=(r"Bezeichnung",), ausschluss=r"Derzeit keine", art=_V, auftraggeber=()),)),
+    # Hallesche Verkehrs-AG „Vergebene Aufträge“: je Vergabe Überschrift „Vergabenummer: A JJJJ/n“, „Auftragsgegenstand: …“ und ein PDF
+    # (Begleitdatei); kein Datum. Sektorenauftraggeber; Ausschreibungen (TED) auf der Elternseite
+    Stelle("havag.com", "Hallesche Verkehrs-AG (HAVAG)", "ST", (Liste(
+        "/service-infos-themen/geschaeftskunden/ausschreibungen/vergebene-auftraege", r"<h3[^>]*>\s*Vergabenummer:", titel=(r"Auftragsgegenstand",),
+        ende=r"</main>", art=_V, auftraggeber=()),), www=False),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

@@ -11,5 +11,6 @@ Group=@USER@
 WorkingDirectory=@PROJEKT@
 Environment=HOME=@HOME@
 ExecStart=/usr/bin/bash "@PROJEKT@/scripts/unterlagen.sh"
-TimeoutStartSec=15h
+# seit 03.12.2026: Start 19:05, Warten auf den Nachtlauf (rund 6 h), Laden bis 09:00, Übergabe bis 90 min
+TimeoutStartSec=16h
 Nice=15

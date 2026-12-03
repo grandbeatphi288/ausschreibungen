@@ -35,7 +35,7 @@ ul.knapp { margin: 0; padding-left: 18px; }
 
 <section class="karte">
   <h1>{{ modell.titel }}</h1>
-  <div class="leise">{{ modell.auftraggeber_name }}{% if modell.auftraggeber and modell.auftraggeber.ort %}, {{ modell.auftraggeber.ort }}{% endif %}</div>
+  <div class="leise"><span title="Nummer der Bekanntmachung, suchbar als „Nr. {{ zeile.id }}“">Nr. {{ zeile.id }}</span> · {{ modell.auftraggeber_name }}{% if modell.auftraggeber and modell.auftraggeber.ort %}, {{ modell.auftraggeber.ort }}{% endif %}</div>
   <div style="margin-top:6px">{% for k, name in kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ name }}</a>{% endfor %}</div>
   <div class="links">
     <a href="{{ modell.quell_url }}" rel="noreferrer noopener" target="_blank">Originalseite ({{ modell.quelle }}) ↗</a>

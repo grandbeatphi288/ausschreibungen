@@ -1,10 +1,11 @@
-# Täglich 03:00 Ortszeit (GOAL.md Abschnitt 6). Persistent=true holt einen verpassten Lauf nach,
+# Täglich 19:00 Ortszeit (seit 03.12.2026, vorher 03:00; GOAL.md Abschnitt 6): Nachtlauf rund 6 h, danach die
+# Vergabeunterlagen bis 09:00, bis etwa 10:00 ist alles übergeben. Persistent=true holt einen verpassten Lauf nach,
 # sobald die WSL-Instanz wieder läuft (z. B. nach dem Einschalten des Notebooks am Morgen).
 [Unit]
-Description=Ausschreibungen: Nachtlauf um 03:00
+Description=Ausschreibungen: Nachtlauf um 19:00
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=*-*-* 19:00:00
 Persistent=true
 AccuracySec=1min
 Unit=ausschreibungen-nacht.service

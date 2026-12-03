@@ -24,6 +24,10 @@ Als EU gilt eine Zeile mit ``eu_status = true`` (aus Quelle, TED-Nummer, Vergabe
 abgeleitet, ``model/eu_status.py``). Maßgeblich ist die Gruppe: ist eine Bekanntmachung der Gruppe
 EU, gilt das für alle (sonst käme beim Ausblenden die Plattform-Dublette einer EU-Ausschreibung durch).
 Bekanntmachungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar.
+
+Nummer (03.12.2026): jede Bekanntmachung zeigt ihre Nummer (``id`` der Zeile, „Nr. 58518“). ``direkt`` findet zum
+Suchtext die Bekanntmachung mit dieser Nummer oder dieser Kennung der Quelle (``quell_id``), jeweils in der neuesten
+Version; eine neue Version bekommt eine neue Nummer, die alte führt weiter auf die neueste.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ UMKREISE = (5, 10, 25, 50, 100, 200)
 WORT = re.compile(r"[^\W_]+")
 ODER = frozenset({"oder", "or", "|"})
 MARKE_AN, MARKE_AUS = "\x02", "\x03"  # Hervorhebung aus ts_headline, im Template zu <mark>
+NUMMER = re.compile(r"^(?:(nr\.?|#)\s*)?(\d{1,9})$", re.IGNORECASE)  # „58518“, „Nr. 58518“, „#58518“
 
 
 @dataclass
@@ -146,6 +151,40 @@ class Suchergebnis:
     @property
     def seiten(self) -> int:
         return max(1, -(-self.gesamt // SEITENGROESSE))
+
+
+@dataclass
+class Direkt:
+    """Bekanntmachung, deren Nummer oder Kennung der Quelle der Suchtext ist (neueste Version)."""
+
+    id: int
+    titel: str
+    quelle: str
+    quell_id: str
+    aeltere: int | None = None  # gesuchte Nummer, wenn sie zu einer älteren Version gehört
+
+
+def direkt(sitzung: Session, q: str) -> tuple[list[Direkt], bool]:
+    """(Treffer, ausdrücklich als Nummer gesucht). Eine Zahl allein kann auch ein Suchwort sein (Jahr, PLZ, CPV);
+    nur „Nr. 58518“ oder „#58518“ ist ausdrücklich eine Nummer."""
+    q = q.strip()
+    m = NUMMER.match(q)
+    ausdruecklich = bool(m and m.group(1))
+    nummer = int(m.group(2)) if m else None
+    paare: set[tuple[str, str]] = set()
+    if nummer is not None:
+        paare |= {(r.quelle, r.quell_id) for r in sitzung.execute(select(B.quelle, B.quell_id).where(B.id == nummer))}
+    # Kennungen der Quellen enthalten Ziffern; reine Wörter fragen die Datenbank nicht
+    if not ausdruecklich and 3 <= len(q) <= 200 and not any(c.isspace() for c in q) and any(c.isdigit() for c in q):
+        paare |= {(r.quelle, r.quell_id) for r in sitzung.execute(select(B.quelle, B.quell_id).where(B.quell_id == q).distinct().limit(10))}
+    ergebnis = []
+    for quelle, quell_id in sorted(paare):
+        z = sitzung.execute(
+            select(B.id, B.titel).where(B.quelle == quelle, B.quell_id == quell_id).order_by(B.version.desc()).limit(1)
+        ).one()
+        aeltere = nummer if nummer is not None and quell_id != q and z.id != nummer else None
+        ergebnis.append(Direkt(z.id, z.titel, quelle, quell_id, aeltere))
+    return ergebnis, ausdruecklich
 
 
 def tsquery_text(gruppen: list[list[tuple[str, bool]]]) -> str:

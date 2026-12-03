@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 
 from ausschreibungen.model.tabellen import BekanntmachungZeile
 
-FAMILIEN = ("eo", "cx", "ns", "rib")
+FAMILIEN = ("eo", "cx", "ns", "rib", "sb")
 MINDESTREST = timedelta(hours=6)  # kürzer vor Fristende nicht mehr anfangen
-_CX = re.compile(r"/(?:Center|VMPCenter|Satellite|VMPSatellite)/notice/(CX[A-Z0-9]+)", re.I)
+# Kontext meist Center/Satellite (mit VMP-Vorsilbe); BLB NRW: /Vergabe/notice/ (3.12.2026)
+_CX = re.compile(r"/[\w-]+/notice/(CX[A-Z0-9]+)", re.I)
+_SB = re.compile(r"^/IMPORTE/Ausschreibungen/((?:[\w-]+/)*[\w-]+)\.html$")
 _NS = re.compile(r"^54321-(?:Net)?Tender-([0-9a-f]+-[0-9a-f]+)$", re.I)
 _RIB = re.compile(r"^/public/publications/(\d+)")
 
@@ -54,7 +56,18 @@ def erkennen(url: str | None) -> tuple[str, str, str] | None:
         return None
     if host == "meinauftrag.rib.de" and (m := _RIB.match(teile.path)):
         return "rib", m.group(1), f"https://meinauftrag.rib.de/public/publications/{m.group(1)}"
+    if host == "service.bund.de" and (m := _SB.match(teile.path)):
+        # Meldung von service.bund.de: die Unterlagen liegen auf der Plattform, die die Seite verlinkt (Weg „sb“);
+        # Importe aus der e-Vergabe des Bundes tragen die Nummer von evergabe-online.de
+        if e := re.fullmatch(r"eVergabe/(\d+)", m.group(1)):
+            return "eo", e.group(1), f"https://www.evergabe-online.de/tenderdocuments.html?id={e.group(1)}"
+        return "sb", m.group(1), f"https://www.service.bund.de{teile.path}"
     return None
+
+
+def _umweg(url: str | None) -> bool:
+    """Adressen, die nur auf die eigentliche Plattform verweisen: deren Zeile ist nicht „plattformeigen“."""
+    return (urlsplit((url or "").strip()).hostname or "").removeprefix("www.") == "service.bund.de"
 
 
 def auftraege(sitzung: Session, jetzt: datetime | None = None) -> list[Auftrag]:
@@ -68,7 +81,10 @@ def auftraege(sitzung: Session, jetzt: datetime | None = None) -> list[Auftrag]:
     )
     ergebnis: dict[tuple[str, str], Auftrag] = {}
     for quelle, quell_id, quell_url, unterlagen_url, frist in sitzung.execute(abfrage):
-        gefunden = erkennen(quell_url) or erkennen(unterlagen_url)
+        aus_quelle, aus_unterlagen = erkennen(quell_url), erkennen(unterlagen_url)
+        umweg = aus_quelle is not None and _umweg(quell_url)
+        # eine direkte Unterlagen-Adresse schlägt den Umweg über die Meldungsseite
+        gefunden = (aus_unterlagen or aus_quelle) if umweg else (aus_quelle or aus_unterlagen)
         if gefunden is None:
             continue
         familie, schluessel, url = gefunden
@@ -76,7 +92,7 @@ def auftraege(sitzung: Session, jetzt: datetime | None = None) -> list[Auftrag]:
             frist = frist.replace(tzinfo=timezone.utc)
         alt = ergebnis.get((familie, schluessel))
         # die plattformeigene Zeile behält Quelle und Quell-ID, nur die Frist rückt nach
-        eigen = erkennen(quell_url) is not None
+        eigen = aus_quelle is not None and not umweg
         spaeteste = frist.isoformat()  # aufsteigend gelesen: die letzte ist die späteste
         if alt is None or eigen:
             ergebnis[familie, schluessel] = Auftrag(familie, schluessel, quelle, quell_id, url, spaeteste)

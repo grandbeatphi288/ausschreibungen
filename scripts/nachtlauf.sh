@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nächtlicher Lauf in WSL (systemd-Timer 03:00, deploy/wsl/): alle crawlbaren Plattformen
+# Nächtlicher Lauf in WSL (systemd-Timer 19:00 seit 03.12.2026, vorher 03:00; deploy/wsl/): alle crawlbaren Plattformen
 # inkrementell abrufen, fehlende Bekanntmachungs-PDFs nachladen (volltext-nachladen), dann die
 # Rohdateien an den Server übergeben (weckt ihn), dann bestätigte
 # Rohdateien nach der Vorhaltefrist aufräumen. GOAL.md Abschnitt 6, Phase 5.

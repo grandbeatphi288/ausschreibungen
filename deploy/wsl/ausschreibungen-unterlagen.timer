@@ -1,8 +1,10 @@
+# Seit 03.12.2026: 19:05, kurz nach dem Nachtlauf; scripts/unterlagen.sh wartet auf dessen Ende und lädt bis 09:00.
+# Kein Nachholen (Persistent=false): ein verpasster Abend fällt aus, der nächste holt den Rückstand.
 [Unit]
-Description=Ausschreibungen: Vergabeunterlagen um 11:30
+Description=Ausschreibungen: Vergabeunterlagen nach dem Nachtlauf (Start 19:05)
 
 [Timer]
-OnCalendar=*-*-* 11:30:00
+OnCalendar=*-*-* 19:05:00
 Persistent=false
 AccuracySec=1min
 Unit=ausschreibungen-unterlagen.service

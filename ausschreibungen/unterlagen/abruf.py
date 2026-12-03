@@ -6,6 +6,7 @@ import hashlib
 import html
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urljoin, urlsplit
@@ -117,6 +118,7 @@ class Fund:
     referer: str
     seite: httpx.Response | None = None
     extern: str = ""  # Host der fremden Plattform, wenn die Seite nur auf sie verweist
+    weiter: Auftrag | None = None  # Verweis auf ein Verfahren einer bekannten Familie; ``abrufen`` folgt ihm einmal
 
 
 def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
@@ -130,16 +132,17 @@ def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
 
 def _weiter(abrufer: Abrufer, auftrag: Auftrag, seite: httpx.Response, tiefe: int) -> Fund | None:
     """Verweis- oder Rahmenseite (2.12.2026): cosinex „externe Projekte“ nennen die Plattform, auf der das Verfahren
-    läuft, had.de bettet vergabe.had.de per iframe ein. Führt das Ziel zu einer bekannten Familie, wird dort gesucht."""
+    läuft, had.de bettet vergabe.had.de per iframe ein, service.bund.de verlinkt die Plattform (3.12.2026). Führt das
+    Ziel zu einer bekannten Familie, sucht ``abrufen`` dort weiter."""
     if tiefe > 0:
         return None
     for roh in re.findall(r'(?:href|src)="(https?://[^"]+)"', seite.text):
         url = html.unescape(roh)
         if (urlsplit(url).hostname or "") == (seite.url.host or ""):
             continue
-        if gefunden := erkennen(url):
+        if (gefunden := erkennen(url)) and gefunden[0] != "sb":
             familie, schluessel, start = gefunden
-            return WEGE[familie](abrufer, replace(auftrag, familie=familie, schluessel=schluessel, url=start), tiefe + 1)
+            return Fund([], str(seite.url), seite, weiter=replace(auftrag, familie=familie, schluessel=schluessel, url=start))
     return None
 
 
@@ -165,10 +168,10 @@ def _cx(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
         return _weiter(abrufer, auftrag, seite, tiefe) or Fund([], str(seite.url), seite, _extern_host(seite) or "unbekannt")
     if "/overview" in ziel:
         seite = _seite(abrufer, ziel.replace("/overview", "/documents"))
-    elif re.search(r"/(?:Center|VMPCenter|Satellite|VMPSatellite)/notice/", ziel):
+    elif m := re.search(r"/([\w-]+)/notice/", urlsplit(ziel).path):
         teile = urlsplit(ziel)
-        satellit = "/VMPSatellite" if "/VMP" in teile.path else "/Satellite"
-        seite = _seite(abrufer, f"https://{teile.netloc}{satellit}/notice/{auftrag.schluessel}/documents")
+        kontext = {"center": "Satellite", "vmpcenter": "VMPSatellite"}.get(m.group(1).lower(), m.group(1))
+        seite = _seite(abrufer, f"https://{teile.netloc}{teile.path[: m.start()]}/{kontext}/notice/{auftrag.schluessel}/documents")
     m = re.search(r'href="(\./documents/archive/[^"]+)"', seite.text)
     return Fund([urljoin(str(seite.url), html.unescape(m.group(1)))] if m else [], str(seite.url), seite)
 
@@ -216,7 +219,21 @@ def _rib(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     return Fund(rib_links(seite.text), str(seite.url), seite)
 
 
-WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib}
+_SB_FREMD = re.compile(r"(^|\.)(bund\.de|twitter\.com|x\.com|facebook\.com|linkedin\.com|xing\.com|instagram\.com|youtube\.com|mastodon\.social|bsky\.app)$")
+
+
+def _sb(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
+    """Meldung auf service.bund.de: keine eigenen Unterlagen, nur der Verweis auf die Vergabeplattform."""
+    seite = _seite(abrufer, auftrag.url)
+    if seite.status_code != 200:
+        return Fund([], str(seite.url), seite)
+    if weiter := _weiter(abrufer, auftrag, seite, tiefe):
+        return weiter
+    hosts = [(urlsplit(html.unescape(u)).hostname or "").removeprefix("www.") for u in re.findall(r'href="(https?://[^"]+)"', seite.text)]
+    return Fund([], str(seite.url), seite, next((h for h in hosts if h and not _SB_FREMD.search(h)), ""))
+
+
+WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb}
 
 _GRUENDE = (  # Reihenfolge zählt: das Genauere zuerst
     (r"Ein interner Fehler ist aufgetreten|HTTP-Fehler: 5\d\d", "Fehlerseite der Plattform"),
@@ -263,12 +280,20 @@ def signatur(ordner: Path, dateien: list[Datei]) -> str:
     return hashlib.sha256("\n".join(sorted(posten)).encode()).hexdigest()
 
 
-def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_VERFAHREN) -> Abruf:
-    """Unterlagen eines Auftrags in ``ordner``. Nie halb: außer bei ``geladen`` bleibt nichts liegen."""
+def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_VERFAHREN,
+            doppelt: Callable[[Auftrag], bool] = lambda ziel: False) -> Abruf:
+    """Unterlagen eines Auftrags in ``ordner``. Nie halb: außer bei ``geladen`` bleibt nichts liegen.
+
+    ``doppelt`` sagt, ob das Ziel eines Verweises schon als eigener Auftrag geführt wird; dann lädt dieser es."""
     ordner.mkdir(parents=True, exist_ok=True)
     dateien: list[Datei] = []
     try:
         fund = WEGE[auftrag.familie](abrufer, auftrag)
+        if (ziel := fund.weiter) is not None:
+            if doppelt(ziel):
+                ordner.rmdir()
+                return Abruf("doppelt", hinweis=f"gleiches Verfahren wie {ziel.familie} {ziel.schluessel}")
+            fund = WEGE[ziel.familie](abrufer, ziel, 1)
         links, referer = fund.links, fund.referer
         if not links:
             ergebnis = Abruf("keine", hinweis=grund(fund))

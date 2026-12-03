@@ -103,6 +103,14 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
     sperre = threading.Lock()
     # Mindestabstand je Host gilt über alle Plattformen und Ketten: Verweisseiten führen auf Hosts anderer Familien
     letzte: dict[str, float] = {}
+    eigene = {(a.familie, a.schluessel) for a in auftraege}
+
+    def doppelt(ziel: Auftrag) -> bool:
+        """Ziel eines Verweises: wird es selbst geführt oder ist schon geladen, lädt es nicht der Verweis noch einmal."""
+        if (ziel.familie, ziel.schluessel) in eigene:
+            return True
+        alt = stand.lesen(ziel)
+        return bool(alt and alt["version"])
 
     def kette(familie: str) -> None:
         abrufer: dict[str, Abrufer] = {}
@@ -133,7 +141,7 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
                 ordner = ordnername(a, version)
                 if (wurzel / ordner).exists():
                     shutil.rmtree(wurzel / ordner)  # Rest eines abgebrochenen Laufs
-                r = abruf.abrufen(abrufer[p.kennung], a, wurzel / ordner)
+                r = abruf.abrufen(abrufer[p.kennung], a, wurzel / ordner, doppelt=doppelt)
                 gesperrt[p.kennung] = gesperrt[p.kennung] + 1 if r.zustand == "gesperrt" else 0
                 zustand, ablage, versuche = r.zustand, None, (alt["versuche"] if alt else 0)
                 if r.zustand == "geladen" and alt and alt["signatur"] == r.signatur:
