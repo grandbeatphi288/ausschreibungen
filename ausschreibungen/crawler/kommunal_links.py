@@ -1176,7 +1176,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     if seite is not None and liste.titel_text and (m := re.search(liste.titel_text, text, re.S)):
         titel = h.norm(m.group(1).replace("\n", " ")) or titel
     if liste.datum_detail and (d := re.search(liste.datum_detail, re.sub(r"[\u200b\u2060]", "", text), re.S)):
-        e.datum = h.datum_de(d.group(1))
+        e.datum = h.datum_de(d.group(1)) or datum_lang(d.group(1))  # 03.12.2026 Amt Züssow „23. November 2026“
     # Braunschweig: Linktext = Verfahrensart („Offenes Verfahren“), Gegenstand im Rest des Eintrags
     if seite is None and linktext and titel.startswith(linktext) and wb._verfahren(linktext):
         titel = titel[len(linktext):].strip(" -–:,") or titel
@@ -1770,7 +1770,8 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
 
 HIRSCH_WOELFL = replace(HIRSCH_WOELFL, stellen=HIRSCH_WOELFL.stellen + (
     Stelle("kisslegg.de", "Gemeinde Kißlegg", "BW", (_hw("/buerger/gemeindeinfo-wirtschaft/gemeindeentwicklung/ausschreibungen"),)),
-    Stelle("neckartailfingen.de", "Gemeinde Neckartailfingen", "BW", (_hwp("/gemeinde-wirtschaft/wirtschaft/ausschreibungen"),)),
+    # 03.12.2026: neuer Pfad (alter HTTP 404)
+    Stelle("neckartailfingen.de", "Gemeinde Neckartailfingen", "BW", (_hwp("/gemeinde-wirtschaft-1/wirtschaft/ausschreibungen"),)),
     Stelle("rauenberg.de", "Stadt Rauenberg", "BW", (_hw("/buergerbuero-online/rathaus-aktuell/ausschreibungen"),)),
 ))
 
@@ -1920,15 +1921,20 @@ LK_NORDHAUSEN = Familie(
     datei_parameter="file",
 )
 
-# OpenCms: je Rubrik eine Seite mit Kästen (Datum, „Gemeinde …: Maßnahme“, darunter die PDFs je Leistung)
-_ZU = "/bekanntmachungen/Ausschreibungen-Vergaben/"
-_ZU_AG = r"^((?:Stadt|Gemeinde|Amt)\s[^:]+?)\s*(?::|\s-\s)"  # „Gemeinde Bandelin: …“, „Stadt Gützkow - …“
+# 03.12.2026: Die OpenCms-Rubriken (je Rubrik eine Seite mit Kästen und PDFs unter /export/sites/amtzuessow/download/) sind
+# seit dem IT-Sicherheitsvorfall beim Internetdienstleister weg (HTTP 404). Die Ersatz-Website (WordPress) führt alle
+# Bekanntmachungen als Beiträge unter /bekanntmachungen/ mit Folgeseiten (?query-31-page=n); Vergaben heißen
+# „Gemeinde …: Maßnahme – erfolgte Vergabe“. Die PDFs der Beiträge liegen auf zuessow.sfaw.de, der Host antwortet nicht →
+# der Beitrag (Titel, „Veröffentlicht am“) ist die Bekanntmachung. Die ``<h1>`` ist der Name der Website.
+_ZU_AG = r"^((?:Stadt|Gemeinde|Amt)\s[^:–]+?)\s*(?::|\s[-–]\s)"  # „Gemeinde Bandelin: …“, „Stadt Gützkow - …“, „Gemeinde Gribow – …“
 AMT_ZUESSOW = Familie(
     kennung="amt-zuessow-vergaben",
-    stellen=(Stelle("amt-zuessow.de", "Amt Züssow", "MV", tuple(
-        Liste(_ZU + pfad, r"^/export/sites/amtzuessow/download/.+\.pdf$", art, kontext="teaser", auftraggeber_titel=_ZU_AG)
-        for pfad, art in (("beabsichtigte-ausschreibungen/", _P), ("erfolgte-vergaben/", _V),
-                          ("binnenmarktrelevante-auftraege-oder-ex-ante-veroeffentlichungen-binnenmarktrelevanz/", _P)))),),
+    stellen=(Stelle("amt-zuessow.de", "Amt Züssow", "MV", (Liste(
+        "/bekanntmachungen/", r"^/bekanntmachungen/[^/]*(?:vergabe|ausschreibung|binnenmarkt|ex-ante)[^/]*/?$",
+        art_muster=((r"erfolgte[- ]vergabe|vergebene", _V), (r"beabsichtigt|ex-ante|binnenmarkt", _P)),
+        auftraggeber_titel=_ZU_AG, titel_quelle="//h2[contains(@class, 'entry-title')]",
+        folgeseite_muster=r'href="([^"]*query-31-page=\d+)"[^>]*wp-block-query-pagination-next',
+        datum_detail=r"Veröffentlicht am\s+(\d{1,2}\.\s*[A-Za-zÄäÖöÜü]+\s+\d{4})"),)),),
     inhalt=("//main", "//body"),
 )
 
@@ -3303,8 +3309,8 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # Zeile nach der Rechtsgrundlage)
     Stelle("gadebusch.de", "Amt Gadebusch", "MV", (_no18("/verwaltung/vergaben/abgeschlosse-vergaben/", art="vergabebekanntmachung",
         titel_text=r"(?:\nHier:\s*|Richtlinie 2014/24/EU\n)(.+?)\n"),)),
-    # Fredenbeck: je Maßnahme eine Meldung mit mehreren Gewerken („Datum der Beauftragung“)
-    Stelle("fredenbeck.de", "Samtgemeinde Fredenbeck", "NI", (_no18("/buerger-service/amtliche-bekanntmachungen/vergabe-bekanntmachung/",
+    # Fredenbeck: je Maßnahme eine Meldung mit mehreren Gewerken („Datum der Beauftragung“); 03.12.2026 Pfad im Plural (alter HTTP 404)
+    Stelle("fredenbeck.de", "Samtgemeinde Fredenbeck", "NI", (_no18("/buerger-service/amtliche-bekanntmachungen/vergabe-bekanntmachungen/",
         art="vergabebekanntmachung", bereich=_OHNE_KAESTEN, ausschluss=r"Struktur der Arbeitsweise"),)),
 ))
 
@@ -3396,7 +3402,9 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     Stelle("moelln.de", "Stadt Mölln", "SH", (_t313("/buergerservice-politik/bekanntmachungen/auftragsvergaben", art="vergabebekanntmachung"),)),
 ))
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
-    Stelle("haldensleben.de", "Stadt Haldensleben", "ST", (_ik18("/Kurzmen%C3%BC/Informationen-%C3%BCber-vergebene-Auftr%C3%A4ge/", art="vergabebekanntmachung",
+    # 03.12.2026: die Seite heißt jetzt „….php?object=tx,2048.1861.1“ (Link unter Bauen-Umwelt/Ausschreibungen); die alte Adresse
+    # antwortet mit HTTP 403 (keine Sperre: auch die Kurzform mit Latin-1 und die Startseite mit 200 geprüft)
+    Stelle("haldensleben.de", "Stadt Haldensleben", "ST", (_ik18("/Kurzmen%C3%BC/Informationen-%C3%BCber-vergebene-Auftr%C3%A4ge.php?object=tx,2048.1861.1&kuo=1&sub=0", art="vergabebekanntmachung",
         ausschluss=r"Gastgeberverzeichnis|Bauturbo"),)),
     Stelle("xn--nordpflzerland-bib.de", "Verbandsgemeinde Nordpfälzer Land", "RP", (_ik18("/rathaus/ausschreibungen/", ausschluss=r"^hier$|Bieterverzeichnis",
         titel_vorspann=r"Vergabebekanntmachung:\s*", titel_nachspann=r"\s+\d{1,2}\.\d{1,2}\.\d{4}\s+Mehr$"),)),
@@ -3494,6 +3502,12 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     Stelle("amt-anklam-land.de", "Amt Anklam-Land", "MV", (_so18(
         "/bauleistungen-laut-vob-a-und-haushaltsrecht/bauleistungen-laut-vob-a-und-haushaltsrecht/", r"^/wp-content/uploads/\d{4}/\d\d/[^/]+\.pdf$",
         kontext="ueberschrift", ausschluss=r"Termine Amtsblatt|Wegenutzungsvertrag"),), www=False),
+    # --- Welle 52 (03.12.2026) ---
+    # Flughafen München „Aktuelle Ausschreibungen“ je Bereich (Konzernbedarf, Technik & IT, Planung & Bau): je Verfahren ein kurzes PDF
+    # „Ausschreibung <LV-Nr.>“ mit dem Verweis auf DTVP; die übrigen Dateien der Seite (Leitfäden, Bedingungen) passen nicht auf das Muster
+    Stelle("munich-airport.de", "Flughafen München GmbH", "BY", (Liste(
+        "/vergabe-und-beschaffungsportal-855722", r"^/_b/[0-9a-f]{32}/20\d\d-\d{7}\.pdf$", art=_A,
+        titel_vorspann=r"(?:PDF\s+[\d.,]+\s*[kKM]B\s+\d{1,2}\.\d{1,2}\.\d{4}\s+)?LV-Nr\.\s*[\d-]+\s*-\s*"),)),  # Dateiangaben des Listenpunkts
 ))
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # Amt Mecklenburgische Schweiz „Bekanntgabe über die Zuschlagserteilungen“: davor eine NOLIS-Hinweisseite (Freigabe des Nutzers

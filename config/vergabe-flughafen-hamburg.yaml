@@ -1,18 +1,22 @@
 # vergabe-flughafen-hamburg: AI-NetServer-Instanz (AI-Hosting), Erkundung 12.11.2026: 5 Ausschreibungen, 1 vergebener Auftrag, keine robots.txt.
 # Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
+# 03.12.2026: Umzug auf das neue AI-Vergabeportal an der Wurzel desselben Hosts (/notices, crawler/ai_vergabeportal.py); der alte
+# NetServer-Servlet liefert HTTP 404. Am 03.12. listet das Portal eine Bekanntmachung, frühere Verfahren sind nicht übernommen.
 kennung: vergabe-flughafen-hamburg
-name: Flughafen Hamburg – Vergabeplattform
-basis_url: https://fham-vp-prod.ai-hosting.de/NetServer/
+name: Flughafen Hamburg – Vergabeportal
+basis_url: https://fham-vp-prod.ai-hosting.de/
 land: DE
 region: Hamburg
 zugangsart: html
-produktfamilie: AI Vergabemanager / NetServer
+produktfamilie: AI Vergabeportal
 rate_limit_sekunden: 5.0
 prioritaet: 2
 welle: 4
 status: aktiv
 befund_nutzung: unbekannt
-befund_robots: keine
-befund_datum: 2026-11-12
+# 03.12.2026: robots.txt jetzt vorhanden, „User-agent: * / Disallow: /“ (seit dem Nachtlauf 02.12. „Liste nicht abrufbar“).
+# Testphase: robots-Befund wird bewusst ausgesetzt (Nutzerentscheidung 11.11./21.11.2026, gilt für den ganzen Test).
+befund_robots: verbot
+befund_datum: 2026-12-03
 befund_quelle: https://fham-vp-prod.ai-hosting.de/robots.txt
 freigabe: testphase

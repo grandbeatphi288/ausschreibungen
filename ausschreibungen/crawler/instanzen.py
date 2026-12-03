@@ -91,7 +91,7 @@ NETSERVER: dict[str, str] = {
     # saarvpsl.vmstart.de = vergabe-saarland, sbvpbw.vmstart.de = vergabe-landbw, vergabe.versorgungskassen.de =
     # vergabe-lvr, frh-vp-prod.ai-hosting.de = vergabe-fraunhofer, auftragsboerse.de → vergabe.vmstart.de.
     "vergabe-stuttgart-vpbw": "https://lhs-vpbw.vmstart.de/NetServer",
-    "vergabe-flughafen-hamburg": "https://fham-vp-prod.ai-hosting.de/NetServer",
+    # vergabe-flughafen-hamburg: seit 02.12.2026 neues AI-Vergabeportal (crawler/ai_vergabeportal.py), dort auch die alte Basis
     "vergabe-erzbistum-muenchen": "https://eom-vp-prod.ai-hosting.de/NetServer",
     "vergabe-hamburgwasser": "https://vergabe.hamburgwasser.de/NetServer",
     "ausschreibungen-ls-brandenburg": "https://www.ausschreibungen.ls.brandenburg.de/NetServer",

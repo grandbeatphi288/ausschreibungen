@@ -141,3 +141,9 @@ from ausschreibungen.crawler import instanzen  # noqa: E402
 
 for _kennung, (_parser, _mit_dateiname) in instanzen.dateiparser().items():
     registrieren(_kennung, _parser, mit_dateiname=_mit_dateiname)
+
+# 03.12.2026: neues AI-Vergabeportal (Flughafen Hamburg); liest auch die alten NetServer-Rohdateien
+from ausschreibungen.crawler import ai_vergabeportal  # noqa: E402
+
+for _kennung, (_parser, _mit_dateiname) in ai_vergabeportal.dateiparser().items():
+    registrieren(_kennung, _parser, mit_dateiname=_mit_dateiname)

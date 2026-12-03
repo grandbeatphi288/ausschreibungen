@@ -131,6 +131,13 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("forchheim.de", "Stadt Forchheim", "BY", "/rathaus-service/aktuelles/ausschreibungen-vergaben", r"/20\d\d-\d\d_Info[^|]*\.pdf",
            textmuster=r"(?P<gegenstand>[^\n]+(?:\n(?!\s*\n)[^\n]+)*?)\s*\nVergabe/Nr\.:?\s*(?P<nummer>[^\n]+?)\s*\nName u(?:\.|nd) Anschrift des "
                       r"Auftragnehmers:\s*(?P<unternehmen>[^\n]+(?:\n(?!\s*\n)[^\n]+)*)"),
+    # Welle 52 (03.12.2026): Universität Hildesheim „Ex-Post-Transparenz“, die Listen des Dezernats 2 (Liefer- und Dienstleistungen,
+    # je Jahr eine Datei mit Tabellenraster). Die Listen des Dezernats 1 (Bau) haben kein Raster und bleiben vorerst außen vor
+    Stelle("uni-hildesheim.de", "Stiftung Universität Hildesheim", "NI", "/dez1/ex-post-transparenz/", r"ExPost_20\d\d_Dezernat_2"),
+    # Berliner Bäder-Betriebe „Bekanntmachung vergebene Aufträge“ (§ 20 Abs. 3 VOB/A, § 30 Abs. 1 UVgO): eine fortgeschriebene Datei,
+    # Zeilen ohne Datum (nur Zeitraum der Leistung als Monat), sie gehören zum Stand der Datei
+    Stelle("berlinerbaeder.de", "Berliner Bäder-Betriebe AöR", "BE", "/unternehmen/einkauf/ausschreibungen/", r"/vergebene_Auftraege/[^|]+\.pdf",
+           stand_fuer_alle=r"."),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 

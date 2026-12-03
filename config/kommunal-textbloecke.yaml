@@ -20,7 +20,9 @@ prioritaet: 3
 welle: 17
 status: aktiv
 befund_nutzung: unbekannt
-befund_robots: erlaubt
-befund_datum: 2026-11-20
+# 03.12.2026: Lügde sperrt in robots.txt alles außer für Suchmaschinen („User-agent: * / Disallow: /“) → teilweise; Testphase setzt
+# den Befund bewusst aus (Nutzerentscheidung 11.11./21.11.2026, robots.txt gilt im ganzen Test nicht). 30 s Abstand bleiben.
+befund_robots: teilweise
+befund_datum: 2026-12-03
 befund_quelle: https://www.immendingen.de/robots.txt
 freigabe: testphase

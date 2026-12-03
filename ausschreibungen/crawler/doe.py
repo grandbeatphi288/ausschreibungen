@@ -366,7 +366,9 @@ def _fabriken() -> dict:
         xvergabe,
     )
 
-    return kommunal_zusatz.adapter_erweitern(instanzen.adapter_klassen() | {k.kennung: k for k in eva_coindms.ADAPTER} | kommunal_links.ADAPTER | {
+    from ausschreibungen.crawler import ai_vergabeportal  # 03.12.2026, Flughafen Hamburg
+
+    return kommunal_zusatz.adapter_erweitern(instanzen.adapter_klassen() | ai_vergabeportal.adapter_klassen() | {k.kennung: k for k in eva_coindms.ADAPTER} | kommunal_links.ADAPTER | {
         xvergabe.KENNUNG: xvergabe.XvergabeAdapter,
         xvergabe.EVOPORTAL_KENNUNG: xvergabe.StaatsanzeigerEvoportalAdapter,
         swm_einkauf.KENNUNG: swm_einkauf.SwmEinkaufAdapter,

@@ -4,6 +4,7 @@
 Datei ``tests/golden/<kennung>.yaml``::
 
     kennung: doe
+    weniger_eintraege_weil: …     # optional (03.12.2026): Begründung, wenn die Plattform weniger als 5 prüfbare Einträge hat
     eintraege:
       - quell_id: f0bec066-…
         url: https://…            # Originalseite, gegen die verifiziert wurde
@@ -78,6 +79,10 @@ class GoldenSet:
     kennung: str
     pfad: Path
     eintraege: tuple[GoldenEintrag, ...]
+    # 03.12.2026 (Nutzerentscheidung „Ausnahme mit Begründung“): Begründung, warum die Plattform weniger als
+    # ``MINDESTENS_EINTRAEGE`` prüfbare Bekanntmachungen hat (z. B. neues Portal mit einer Bekanntmachung). Gilt nur, wo sie
+    # in der Datei steht (``weniger_eintraege_weil: …``); mindestens ein Eintrag bleibt Pflicht.
+    weniger_eintraege_weil: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +176,8 @@ def lade_golden(pfad: Path) -> GoldenSet:
     eintraege = []
     for i, roh in enumerate(daten.get("eintraege") or [], start=1):
         eintraege.append(_eintrag(roh, f"{pfad.name} Eintrag {i}"))
-    return GoldenSet(kennung=kennung, pfad=pfad, eintraege=tuple(eintraege))
+    weil = str(daten.get("weniger_eintraege_weil") or "").strip() or None
+    return GoldenSet(kennung=kennung, pfad=pfad, eintraege=tuple(eintraege), weniger_eintraege_weil=weil)
 
 
 def _eintrag(roh: Any, ort: str) -> GoldenEintrag:
@@ -204,7 +210,9 @@ def _eintrag(roh: Any, ort: str) -> GoldenEintrag:
 def pruefe_golden(golden: GoldenSet) -> list[str]:
     """Formale Mängel eines Golden-Sets (leer = in Ordnung)."""
     maengel = []
-    if len(golden.eintraege) < MINDESTENS_EINTRAEGE:
+    if not golden.eintraege:
+        maengel.append(f"{golden.pfad.name}: keine Einträge (mindestens einer, auch mit weniger_eintraege_weil)")
+    elif len(golden.eintraege) < MINDESTENS_EINTRAEGE and not golden.weniger_eintraege_weil:
         maengel.append(f"{golden.pfad.name}: nur {len(golden.eintraege)} Einträge, mindestens {MINDESTENS_EINTRAEGE} nötig")
     ids = [e.quell_id for e in golden.eintraege]
     if len(set(ids)) != len(ids):

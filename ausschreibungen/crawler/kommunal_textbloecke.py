@@ -119,6 +119,9 @@ class Liste:
     rubrik_im_text: bool = False  # Angaben der Rubrik (Verfahren, Ort) gehören zum Text des Eintrags
     titel_html: str | None = None  # Regex auf das HTML des Eintrags, Gruppe 1 ist der Titel (Reutlingen ``<em>…</em>`` mit dem Gewerk)
     auftraggeber_text: tuple[tuple[str, str], ...] = ()  # (Regex auf den Text, Auftraggeber): Eigenbetriebe der Stelle
+    # Welle 52 (03.12.2026, Stadtwerke Schwerin): Regex auf das HTML einer Tabellenzeile; die Treffer fallen vor dem Lesen weg
+    # (Spaltenbeschriftung für Handys ``<span class="th-mobile …">Bezeichnung</span>`` in jeder Zelle). Die Rohdatei bleibt byte-genau
+    zelle_ohne: str | None = None
 
 
 @dataclass(frozen=True)
@@ -343,6 +346,11 @@ def _tabellenzeilen(roh: bytes, von: int, bis: int, liste: Liste) -> Iterator[tu
             yield von + t.start() + z.start(), z.group(0), kopf, gruppe
 
 
+def _ohne(html: bytes, liste: Liste) -> bytes:
+    """Welle 52: HTML der Tabellenzeile ohne die Treffer von ``liste.zelle_ohne``."""
+    return re.sub(liste.zelle_ohne.encode(), b"", html, flags=re.I | re.S) if liste.zelle_ohne else html
+
+
 def _bis_ende(fragment: bytes, liste: Liste) -> bytes:
     m = re.search(liste.ende.encode(), fragment, re.I | re.S) if liste.ende else None
     return fragment[: m.start()] if m else fragment
@@ -363,7 +371,7 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
     aus: list[Block] = []
     gesehen: dict[str, int] = {}
     for _, fragment, kopf, rubrik in kandidaten:
-        z = tabellen_zeilen(kopf, fragment, liste.spalten) if kopf is not None else zeilen(fragment)
+        z = tabellen_zeilen(kopf, _ohne(fragment, liste), liste.spalten) if kopf is not None else zeilen(fragment)
         if not z:
             continue
         titel = _titel(liste, z, rubrik, fragment)
@@ -1492,6 +1500,31 @@ STELLEN: tuple[Stelle, ...] = (
         "/de/Einkauf/Erteilte-Auftraege/", r"<h1>Information &uuml;ber vergebene Auftr&auml;ge</h1>", titel=(r"Auftragsgegenstand",),
         datum_muster=r"^Veröffentlichungszeitraum:?\s*\d{1,2}\.\d{1,2}\.\d{4}", pflicht=r"beauftragten Unternehmens", ende=r"</table>",
         art=_V, auftraggeber=()),)),
+    # --- Welle 52 (03.12.2026): Unternehmen und Einrichtungen mit eigener Liste ---
+    # Stadtwerke Schwerin, Sammelseiten „Vergebene Ausschreibungen“ (die letzten 100) und „Aktuelle Ausschreibungen“ für SWS, WGS, WAG,
+    # NGS, Nahverkehr, SAE, SDS, KSM u. a.: Tabelle Veröffentlicht, Frist, Bezeichnung (Verweis auf DTVP), Typ, Veröffentlicher; jede
+    # Zelle trägt zusätzlich die Spaltenbeschriftung für Handys (``zelle_ohne``). Der Veröffentlicher ist der Auftraggeber
+    Stelle("stadtwerke-schwerin.de", "Stadtwerke Schwerin GmbH", "MV", tuple(Liste(
+        f"/das-unternehmen/zentraler-einkauf/{teil}", r"Bezeichnung", tabelle=True, titel=(r"Bezeichnung",), datum_muster=r"^Veröffentlicht:.*",
+        auftraggeber=(r"Veröffentlicher",), zelle_ohne=r'<span class="th-mobile[^"]*">.*?</span>', art=art)
+        for teil, art in (("vergebene-ausschreibungen", _V), ("aktuelle-ausschreibungen", None)))),
+    # Stadtwerke Lübeck Gruppe „Zentraler Einkauf“: Tabelle „Aktuelle Ausschreibungen“ (Projektnummer, Kurzbeschreibung, Verfahrensstart)
+    # und je Jahr seit 2014 „Vergebene Aufträge / abgeschlossene Verfahren“ (Projektnummer, Kurzbeschreibung, Vergabedatum); das
+    # Vergabedatum ist keine Veröffentlichung und steht nur im Text
+    Stelle("swhl.de", "Stadtwerke Lübeck Gruppe GmbH", "SH", (Liste(
+        "/gruppe/zentraler-einkauf/", r"Kurzbeschreibung", tabelle=True, titel=(r"Kurzbeschreibung",),
+        art_muster=((r"Vergabedatum", _V), (r"Verfahrensstart", _A)), auftraggeber=()),)),
+    # RWTH Aachen, Zentraleinkauf „Beschaffungsabsichten“ (Datum, gewähltes Vergabeverfahren, geschätzter Auftragswert,
+    # „Aufttragsgegenstand“ [sic], BANF-Nummer): angekündigte Vergaben, auch Direktaufträge
+    Stelle("rwth-aachen.de", "RWTH Aachen", "NW", (Liste(
+        "/cms/root/wir/Einrichtungen/Verwaltung/Dezernate/7-0-Finanzen/Abteilung-7-3-Zentraleinkauf/~eaoj/Beschaffungsabsicht/",
+        r"BANF", tabelle=True, titel=(r"Auft+ragsgegenstand",), datum_muster=r"^Datum:.*", art=_P, auftraggeber=()),)),
+    # Kreiskliniken Kassel „Vergabeabsicht“: eine Seite mit einem Textabsatz (Verhandlungsvergabe mit Teilnahmewettbewerb, Angebote an
+    # den Eigenbetrieb)
+    Stelle("kreisklinikenkassel.de", "Eigenbetrieb Kliniken des Landkreises Kassel", "HE", (Liste(
+        "/vergabeabsicht/", r'<div class="elementor-element [^"]*elementor-widget-text-editor"',
+        bereich=(r"<h1[^>]*>Vergabeabsicht", r"elementor-location-footer"), titel_vorspann=r"Der EB KLK beabsichtigt (?:die )?",
+        titel_nachspann=r"\s+im Rahmen einer", art=_A, auftraggeber=()),), www=False),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -1704,7 +1737,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     seiten_url, schluessel, block, rubrik_html = entbuendeln(rohdaten)
     stelle, liste = stelle_und_liste(seiten_url)
     kopf = kopf_aus(rohdaten)
-    z = tabellen_zeilen(kopf, block, liste.spalten) if kopf is not None else zeilen(block)
+    z = tabellen_zeilen(kopf, _ohne(block, liste), liste.spalten) if kopf is not None else zeilen(block)
     if not z:
         raise ValueError(f"{KENNUNG}: leerer Eintrag ({schluessel})")
     titel = _titel(liste, z, rubrik_html, block)
