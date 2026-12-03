@@ -1477,6 +1477,21 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("dhbw-loerrach.de", "Duale Hochschule Baden-Württemberg Lörrach", "BW", (Liste(
         "/dhbw-loerrach/aktuelles/auftragsvergaben", r"Name des beauftragten Unternehmens", tabelle=True, titel=(r"Auftrag",),
         titel_zusatz=r"Art und Umfang", art=_V, auftraggeber=()),), www=False),
+    # --- Welle 51 (03.12.2026): Kliniken und Stadtwerke mit eigener Liste vergebener Aufträge ---
+    # RoMed Kliniken (Rosenheim) „Abgeschlossene Vergabeverfahren nach § 30 Abs. 1 UVgO“: je Vergabe ein Kasten mit Überschrift,
+    # Beschaffungsstelle, Auftragnehmer, Vergabeart, Leistung und Zeit (der Kasten davor ist die Rubrik ohne Auftragnehmer)
+    Stelle("romed-kliniken.de", "Kliniken der Stadt und des Landkreises Rosenheim GmbH (RoMed Kliniken)", "BY", (Liste(
+        "/de/romed/kontakt/einkauf/abgeschlossene-vergabeverfahren.htm", r'<div class="ceWrapper ', pflicht=r"^Auftragnehmer",
+        ende=r'<div class="foldwrap">', art=_V, auftraggeber=()),)),
+    # Ilm-Kreis-Kliniken Arnstadt-Ilmenau „Unsere Vergaben“: Tabelle (interne Nummer, Leistung, Unternehmen, Zeitraum, Verfahrensart)
+    Stelle("ilm-kreis-kliniken.de", "Ilm-Kreis-Kliniken Arnstadt-Ilmenau gGmbH", "TH", (Liste(
+        "/unsere-kliniken/organisation/vergaben/", r"Beauftragtes Unternehmen", tabelle=True,
+        titel=(r"Art und Umfang der Leistung",), art=_V, auftraggeber=()),)),
+    # Stadtwerke Heidelberg „Erteilte Aufträge“ (§ 20 Abs. 3 VOB/A): eine Tabelle je Vergabe mit Veröffentlichungszeitraum
+    Stelle("swhd.de", "Stadtwerke Heidelberg GmbH", "BW", (Liste(
+        "/de/Einkauf/Erteilte-Auftraege/", r"<h1>Information &uuml;ber vergebene Auftr&auml;ge</h1>", titel=(r"Auftragsgegenstand",),
+        datum_muster=r"^Veröffentlichungszeitraum:?\s*\d{1,2}\.\d{1,2}\.\d{4}", pflicht=r"beauftragten Unternehmens", ende=r"</table>",
+        art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

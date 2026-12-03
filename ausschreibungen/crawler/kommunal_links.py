@@ -3483,6 +3483,17 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     Stelle("badlangensalza.de", "Stadt Bad Langensalza", "TH", (_so18(
         "/rathaus/ausschreibungen/vergebene-auftraege/", r"^/wp-content/uploads/sites/2/\d{4}/\d\d/[^/]+\.pdf$", art=_V,
         ausschluss=r"Netzbetreiber"),), www=False),
+    # --- Welle 51 (03.12.2026) ---
+    # Ruhr Tourismus GmbH „Bekanntmachung vergebener Aufträge“ (§ 19 Abs. 2 VOL/A, § 3 TVgG NRW): Aufklappliste, je Auftrag eine Datei
+    Stelle("ruhr-tourismus.de", "Ruhr Tourismus GmbH", "NW", (Liste(
+        "/ruhr-tourismus/ausschreibungen/", r"^/wp-content/uploads/\d{4}/\d\d/[^/]+\.pdf$", art=_V,
+        titel_vorspann=r"Bekanntmachung vergebener Auftrag\s*[-–]\s*"),)),
+    # Amt Anklam-Land „Bauleistungen laut VOB/A und Haushaltsrecht“: eine WordPress-Seite mit Dateien je Gemeinde (Überschrift), vorn die
+    # Ausschreibungen, darunter die Auftragsvergaben; das Amt schreibt für seine Gemeinden aus. Dateien auf der alten Domain
+    # amt-anklam-land.info (2021) bleiben außen vor; ohne Terminplan des Amtsblatts und Gas-Wegenutzungsverträge (Konzessionen)
+    Stelle("amt-anklam-land.de", "Amt Anklam-Land", "MV", (_so18(
+        "/bauleistungen-laut-vob-a-und-haushaltsrecht/bauleistungen-laut-vob-a-und-haushaltsrecht/", r"^/wp-content/uploads/\d{4}/\d\d/[^/]+\.pdf$",
+        kontext="ueberschrift", ausschluss=r"Termine Amtsblatt|Wegenutzungsvertrag"),), www=False),
 ))
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # Amt Mecklenburgische Schweiz „Bekanntgabe über die Zuschlagserteilungen“: davor eine NOLIS-Hinweisseite (Freigabe des Nutzers
