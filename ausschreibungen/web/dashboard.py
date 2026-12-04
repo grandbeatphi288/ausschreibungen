@@ -10,13 +10,13 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 
 from markupsafe import Markup
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from ausschreibungen.dashboard.kennzahlen import Tageswert, berliner_tag, tageszahlen
 from ausschreibungen.dashboard.konfig import DashboardKonfig
 from ausschreibungen.dashboard.warnungen import crawlbare_kennungen
-from ausschreibungen.model.tabellen import LaufprotokollZeile, WarnungZeile
+from ausschreibungen.model.tabellen import BekanntmachungZeile, LaufprotokollZeile, WarnungZeile
 
 WOCHENTAGE = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 
@@ -162,11 +162,83 @@ class Dashboard:
     letzte_uebergabe: LaufprotokollZeile | None
     letzte_pruefung: LaufprotokollZeile | None
     betrieb: list[Betriebstag] = field(default_factory=list)
+    texte: dict[int, tuple[list[Textverweis], int]] = field(default_factory=dict)  # je Warnung (warnung_texte)
 
     @property
     def platz(self) -> dict[str, int | None]:
         details = (self.letzte_uebergabe.details or {}) if self.letzte_uebergabe else {}
         return {"Notebook": details.get("platz_notebook_prozent"), "Server": details.get("platz_server_prozent")}
+
+
+@dataclass(frozen=True)
+class Textverweis:
+    """Text, den eine Warnung betrifft (04.12.2026): ``id`` der neuesten Version in der Datenbank oder None, wenn
+    die Datei nie importiert wurde; ``kennung`` ist die Quell-ID (bzw. der Dateiname), ``pfad`` die Rohdatei."""
+
+    id: int | None
+    kennung: str
+    pfad: str | None = None
+
+
+TEXTE_JE_WARNUNG = 5
+
+
+def _stamm(pfad: str) -> str:
+    """Quell-ID aus dem Dateinamen der Rohdatei (``quelle/tag/<quell_id>[.<zähler>].<endung>``)."""
+    name = pfad.rsplit("/", 1)[-1]
+    stamm = name.rsplit(".", 1)[0] if "." in name else name
+    vorne, punkt, zaehler = stamm.rpartition(".")
+    return vorne if punkt and zaehler.isdigit() else stamm
+
+
+def warnung_texte(sitzung: Session, warnungen: list[WarnungZeile]) -> dict[int, tuple[list[Textverweis], int]]:
+    """{Warnungs-ID: (Texte, Zahl weiterer)} für Warnungen, deren Lauf einzelne Texte nennt: Import (nicht
+    importierbare Rohdateien, Quellen ohne Pflichtangabe) und Golden-Set der Validierung (abweichende oder nicht
+    geladene Einträge)."""
+    lauf_ids = {w.lauf_id for w in warnungen if w.lauf_id and w.art in ("import", "validierung")}
+    if not lauf_ids:
+        return {}
+    laeufe = {l.id: l for l in sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.id.in_(lauf_ids)))}
+    roh: dict[int, tuple[list[tuple[str | None, str, str | None]], int]] = {}
+    for w in warnungen:
+        lauf = laeufe.get(w.lauf_id)
+        if lauf is None:
+            continue
+        details = lauf.details or {}
+        eintraege: list[tuple[str | None, str, str | None]] = []
+        if w.art == "import":
+            beispiele = details.get("quellenfehlerbeispiele" if "Pflichtangabe" in w.nachricht else "fehlerbeispiele") or []
+            for b in beispiele:
+                pfad = b.get("pfad") or ""
+                quelle = pfad.split("/", 1)[0] if "/" in pfad else (w.quelle or lauf.quelle)
+                eintraege.append((quelle, _stamm(pfad), pfad))
+        elif w.art == "validierung" and w.nachricht.startswith("Golden-Set"):
+            golden = details.get("golden") or {}
+            gesehen: list[str] = []
+            for e in (golden.get("abweichungen") or []) + (golden.get("nicht_geladen") or []):
+                if e.get("quell_id") and e["quell_id"] not in gesehen:
+                    gesehen.append(e["quell_id"])
+            eintraege = [(w.quelle or lauf.quelle, i, None) for i in gesehen]
+        if eintraege:
+            roh[w.id] = (eintraege[:TEXTE_JE_WARNUNG], max(0, len(eintraege) - TEXTE_JE_WARNUNG))
+    paare = {(q, i) for liste, _ in roh.values() for q, i, _ in liste if q}
+    pfade = {p for liste, _ in roh.values() for _, _, p in liste if p}
+    B = BekanntmachungZeile
+    neueste: dict[tuple[str, str], tuple[int, int]] = {}
+    if paare:
+        bedingung = or_(*(and_(B.quelle == q, B.quell_id == i) for q, i in paare))
+        for zid, q, i, version in sitzung.execute(select(B.id, B.quelle, B.quell_id, B.version).where(bedingung)):
+            if (q, i) not in neueste or version > neueste[(q, i)][1]:
+                neueste[(q, i)] = (zid, version)
+    je_pfad = dict(sitzung.execute(select(B.rohdatei, B.id).where(B.rohdatei.in_(pfade))).all()) if pfade else {}
+    ergebnis = {}
+    for wid, (liste, weitere) in roh.items():
+        verweise = []
+        for q, i, p in liste:
+            zid = neueste[(q, i)][0] if (q, i) in neueste else je_pfad.get(p)
+            verweise.append(Textverweis(zid, i, p))
+        ergebnis[wid] = (verweise, weitere)
+    return ergebnis
 
 
 VERWAIST_NACH = timedelta(hours=6)
@@ -215,7 +287,7 @@ def dashboard_daten(sitzung: Session, konfig: DashboardKonfig, jetzt: datetime |
         zeile = Plattformzeile(q, tage, zahlen.get(q, {}), konfig.einbruch.messgroesse, einbrueche=einbrueche.get(q, set()))
         zeile.letzter_lauf = _letzter(sitzung, "crawl", quelle=q)
         # Zustand der Tageszahlen: nur Einbruch und Ausfall (Validierung und Übergabe stehen in der Warnliste)
-        zeile.offene_warnungen = sum(1 for w in warnungen if w.quelle == q and w.stufe == "warnung" and w.art in ("einbruch", "ausfall"))
+        zeile.offene_warnungen = sum(1 for w in warnungen if w.quelle == q and w.stufe == "warnung" and w.art in ("einbruch", "ausfall", "import_wenig"))
         plattformen.append(zeile)
     return Dashboard(
         jetzt=jetzt,
@@ -232,4 +304,5 @@ def dashboard_daten(sitzung: Session, konfig: DashboardKonfig, jetzt: datetime |
         ),
         letzte_pruefung=_letzter(sitzung, "warnungen"),
         betrieb=betriebstage(sitzung, heute - timedelta(days=13)),
+        texte=warnung_texte(sitzung, warnungen),
     )

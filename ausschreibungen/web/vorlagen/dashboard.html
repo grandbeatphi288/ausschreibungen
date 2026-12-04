@@ -16,6 +16,13 @@ svg.verlauf rect:hover { opacity: .7; }
 .punkt { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .punkt.warnung { background: var(--kritisch); } .punkt.info { background: var(--warnung); } .punkt.ok { background: var(--gut); }
 details.tag summary { font-weight: 500; font-size: 14px; }
+svg.importe { width: 100%; height: auto; display: block; }
+svg.importe rect.balken { fill: var(--balken); } svg.importe rect.einbruch { fill: var(--kritisch); } svg.importe rect.leer { fill: var(--linie); }
+svg.importe rect:hover { opacity: .7; }
+svg.importe line.raster { stroke: var(--linie); stroke-width: 1; }
+svg.importe text.achse { fill: var(--leise); font-size: 11px; font-variant-numeric: tabular-nums; }
+form.importwahl { display: flex; gap: 8px 12px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
+form.importwahl label { display: flex; flex-direction: column; font-size: 13px; color: var(--leise); }
 {% endblock %}
 {% block inhalt %}
 <h1>Dashboard</h1>
@@ -36,7 +43,7 @@ details.tag summary { font-weight: 500; font-size: 14px; }
   <h2>Warnungen der letzten 14 Tage <a class="klein" href="/dashboard/warnungen" style="font-weight:400">alle Warnungen</a></h2>
   {% if d.warnungen %}
   <div class="tabelle-rahmen"><table class="zahlen">
-    <tr><th>Stufe</th><th>Datum</th><th>Plattform</th><th>Art</th><th>erwartet</th><th>tatsächlich</th><th>Auslösegrund</th></tr>
+    <tr><th>Stufe</th><th>Datum</th><th>Plattform</th><th>Art</th><th>erwartet</th><th>tatsächlich</th><th>Auslösegrund</th><th>Texte</th></tr>
     {% for w in d.warnungen %}
     <tr>
       <td><span class="zustand"><span class="punkt {{ 'warnung' if w.stufe == 'warnung' else 'info' }}"></span>{{ "Warnung" if w.stufe == "warnung" else "Hinweis" if w.stufe == "info" else w.stufe }}</span></td>
@@ -44,10 +51,26 @@ details.tag summary { font-weight: 500; font-size: 14px; }
       <td>{{ w.quelle or "–" }}</td><td>{{ w.art }}</td>
       <td>{{ w.erwartet or "" }}</td><td>{{ w.tatsaechlich or "" }}</td>
       <td style="white-space:normal">{{ w.grund or w.nachricht }}</td>
+      <td style="white-space:normal">{% set tx = d.texte.get(w.id) %}{% if tx %}{% for t in tx[0] %}{% if t.id %}<a href="/bekanntmachung/{{ t.id }}" target="_blank" rel="noopener" title="{{ t.kennung }}">Nr. {{ t.id }}</a>{% else %}<span class="leise" title="{{ t.pfad or t.kennung }}">{{ t.kennung | truncate(40, True, "…", 0) }} (nicht in der Datenbank)</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if tx[1] %} <span class="leise">+{{ tx[1] }} weitere</span>{% endif %}{% endif %}</td>
     </tr>
     {% endfor %}
   </table></div>
   {% else %}<p class="leise">Keine Warnungen.</p>{% endif %}
+</section>
+
+{% set i = importe %}
+<section class="karte" id="importe">
+  <h2>Importierte Texte</h2>
+  <form class="importwahl" method="get" action="/dashboard#importe">
+    <label>von<input type="date" name="imp_von" value="{{ i.von.isoformat() }}"></label>
+    <label>bis<input type="date" name="imp_bis" value="{{ i.bis.isoformat() }}"></label>
+    <label>Plattform<select name="imp_quelle"><option value="">Gesamt</option>{% for q in i.quellen %}<option value="{{ q }}" {% if q == i.quelle %}selected{% endif %}>{{ q }}</option>{% endfor %}</select></label>
+    <button type="submit">Anzeigen</button>
+    <span class="klein">{% for name, link in schnell %}<a href="{{ link }}">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</span>
+  </form>
+  <p class="klein" style="margin:0 0 6px"><strong>{{ "{:,}".format(i.gesamt).replace(",", ".") }}</strong> Texte vom {{ i.von | zeitpunkt }} bis {{ i.bis | zeitpunkt }} · {{ i.quelle or "alle Plattformen" }}</p>
+  {{ i.svg() }}
+  <p class="leise klein">Neue Zeilen in der Datenbank je Tag (neue Bekanntmachungen und neue Versionen; ein Reparse zählt nicht). Graue Marke: kein Importlauf an diesem Tag.{% if i.quelle %} Rot: auffällig wenig importiert (Warnung „import_wenig“).{% else %} Tage mit auffällig wenig Importen einer Plattform stehen im Tooltip; rot markiert in der Ansicht der Plattform.{% endif %} Regel: unter {{ d.konfig.import_einbruch.schwelle_prozent | int }} % des Medians derselben Wochentage der letzten {{ d.konfig.import_einbruch.wochen }} Wochen mit Import, wenn dieser mindestens {{ d.konfig.import_einbruch.mindestens }} beträgt.</p>
 </section>
 
 <section class="karte">

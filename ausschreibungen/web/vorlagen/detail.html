@@ -9,6 +9,9 @@ th { overflow-wrap: normal; }
 td { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .karte > table th { width: 38%; overflow-wrap: anywhere; hyphens: auto; } }
 ul.knapp { margin: 0; padding-left: 18px; }
+table.gruppe th, table.gruppe td { width: auto; }
+table.gruppe tr.selbst td { background: var(--akzent-leicht); }
+table.gruppe td.nr { white-space: nowrap; }
 /* Anzeigefassung des PDF-Volltexts (importer/pdf_struktur.py) */
 .volltext { margin-top: 8px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .volltext h4 { font-size: 14px; margin: 14px 0 4px; }
@@ -44,6 +47,25 @@ ul.knapp { margin: 0; padding-left: 18px; }
     {% for name in begleitdateien %}<a href="/bekanntmachung/{{ zeile.id }}/begleit/{{ name }}">Bekanntmachungs-PDF {{ loop.index }}</a>{% endfor %}
     <a href="/api/bekanntmachung/{{ zeile.id }}">JSON</a>
   </div>
+</section>
+
+<section class="karte" id="gruppe">
+  <h2>{% if zeile.gruppe_id %}Gruppe Nr. {{ zeile.gruppe_id }}{% else %}Gruppe{% endif %}{% if zeile.verfahren_id %} <span class="leise klein" style="font-weight:400">· Verfahren Nr. {{ zeile.verfahren_id }}</span>{% endif %}</h2>
+  {% if gruppe | length > 1 %}
+  <div style="overflow-x:auto"><table class="gruppe">
+    <tr><th>Nr.</th><th>Art</th><th>Quelle</th><th>Titel</th><th>Datum</th><th>gehört dazu als</th></tr>
+    {% for g in gruppe %}
+    <tr{% if g.selbst %} class="selbst"{% endif %}>
+      <td class="nr">{% if g.selbst %}<strong>Nr. {{ g.id }}</strong>{% elif g.id %}<a href="/bekanntmachung/{{ g.id }}" target="_blank" rel="noopener">Nr. {{ g.id }}</a>{% else %}–{% endif %}</td>
+      <td>{{ g.art }}</td><td>{{ g.quelle }}</td>
+      <td>{% if g.dateien %}{{ g.titel }}<div class="klein">{% for name, link in g.dateien %}<a href="{{ link }}" target="_blank" rel="noopener">{{ name }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>
+        {% elif g.selbst %}{{ g.titel }}{% else %}<a href="/bekanntmachung/{{ g.id }}" target="_blank" rel="noopener">{{ g.titel }}</a>{% endif %}</td>
+      <td>{{ g.datum | zeitpunkt if g.datum else "–" }}</td><td>{{ g.beziehung }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <p class="leise klein">Gruppe: dieselbe Ausschreibung bei mehreren Quellen. Verfahren: alle Stufen eines Vergabeverfahrens (ex ante, Ausschreibung, ex post). Links öffnen in einem neuen Fenster.</p>
+  {% else %}<p class="leise">Zu diesem Text gibt es keine weiteren Texte und keine Vergabeunterlagen.</p>{% endif %}
 </section>
 
 {% if unterlagen %}
@@ -118,24 +140,4 @@ ul.knapp { margin: 0; padding-left: 18px; }
 </section>
 {% endif %}
 
-{% if dubletten %}
-<section class="karte">
-  <h2>Dieselbe Ausschreibung bei anderen Quellen</h2>
-  <ul class="knapp">
-    {% for d in dubletten %}<li><a href="/bekanntmachung/{{ d.id }}">{{ d.quelle }}</a> · {{ d.titel }}{% if d.veroeffentlicht_am %} · {{ d.veroeffentlicht_am | zeitpunkt }}{% endif %}</li>{% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{% if verfahren %}
-<section class="karte">
-  <h2>Dasselbe Vergabeverfahren</h2>
-  {% for stufe, liste in verfahren %}
-  <h3>{{ stufe }}</h3>
-  <ul class="knapp">
-    {% for d in liste %}<li><a href="/bekanntmachung/{{ d.id }}">{{ d.quelle }}</a> · {{ d.titel }}{% if d.veroeffentlicht_am %} · {{ d.veroeffentlicht_am | zeitpunkt }}{% endif %}</li>{% endfor %}
-  </ul>
-  {% endfor %}
-</section>
-{% endif %}
 {% endblock %}

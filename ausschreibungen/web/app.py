@@ -15,7 +15,8 @@ Start im Container (deploy/docker-compose.yml)::
 from __future__ import annotations
 
 import hashlib
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlencode
@@ -24,7 +25,7 @@ from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import Engine, func, select, text
+from sqlalchemy import Engine, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from ausschreibungen import __version__
@@ -261,6 +262,65 @@ def _verfahren(sitzung: Session, zeile: BekanntmachungZeile) -> list[tuple[str, 
     return [(STUFEN_BEZEICHNUNG[s], je_stufe[s]) for s in ("exante", "ausschreibung", "expost") if s in je_stufe]
 
 
+# Art eines Textes in der Gruppenübersicht (04.12.2026): Stufe im Vergabeverfahren in der Sprache des Projekts
+ARTEN_GRUPPE = {
+    "vorinformation": "ex ante · Vorinformation",
+    "auftragsbekanntmachung": "Ausschreibung",
+    "berichtigung": "Ausschreibung · Berichtigung",
+    "vergabebekanntmachung": "ex post · Vergabe",
+}
+_REIHENFOLGE = {"vorinformation": 0, "auftragsbekanntmachung": 1, "berichtigung": 2, "vergabebekanntmachung": 3}
+
+
+@dataclass
+class Gruppeneintrag:
+    art: str
+    quelle: str
+    titel: str
+    datum: datetime | date | None
+    id: int | None = None  # Bekanntmachung; None bei Vergabeunterlagen
+    selbst: bool = False
+    beziehung: str = ""  # „dieselbe Ausschreibung“ (Dubletten-Gruppe) oder „dasselbe Verfahren“
+    dateien: list[tuple[str, str]] = field(default_factory=list)  # Vergabeunterlagen: (Titel, Adresse)
+
+
+def _gruppe(sitzung: Session, zeile: BekanntmachungZeile, unterlagen: list[UnterlagenZeile]) -> list[Gruppeneintrag]:
+    """Alle Texte, die zu dieser Bekanntmachung gehören: der Text selbst, seine Dubletten (gleiche Gruppe) und die
+    übrigen Texte desselben Verfahrens (ex ante, Ausschreibung, ex post), je (quelle, quell_id) die neueste Version,
+    nach Stufe und Datum; danach die Vergabeunterlagen."""
+    B = BekanntmachungZeile
+    bedingungen = []
+    if zeile.gruppe_id:
+        bedingungen.append(B.gruppe_id == zeile.gruppe_id)
+    if zeile.verfahren_id:
+        bedingungen.append(B.verfahren_id == zeile.verfahren_id)
+    neueste: dict[tuple[str, str], BekanntmachungZeile] = {}
+    if bedingungen:
+        for andere in sitzung.scalars(select(B).where(or_(*bedingungen))):
+            schluessel = (andere.quelle, andere.quell_id)
+            if schluessel not in neueste or andere.version > neueste[schluessel].version:
+                neueste[schluessel] = andere
+    neueste.pop((zeile.quelle, zeile.quell_id), None)
+
+    def eintrag(z: BekanntmachungZeile, selbst: bool = False) -> Gruppeneintrag:
+        beziehung = "dieser Text" if selbst else "dieselbe Ausschreibung" if zeile.gruppe_id and z.gruppe_id == zeile.gruppe_id else "dasselbe Verfahren"
+        return Gruppeneintrag(ARTEN_GRUPPE.get(z.bekanntmachungsart, z.bekanntmachungsart), z.quelle, z.titel, z.veroeffentlicht_am or z.eingang_am,
+                              z.id, selbst, beziehung)
+
+    def ordnung(z: BekanntmachungZeile):
+        zeit = z.veroeffentlicht_am or z.eingang_am or z.importiert_am
+        zeit = zeit if zeit is None or zeit.tzinfo else zeit.replace(tzinfo=timezone.utc)
+        return (_REIHENFOLGE.get(z.bekanntmachungsart, 9), zeit is None, zeit or datetime.min.replace(tzinfo=timezone.utc), z.quelle)
+
+    texte = sorted([zeile, *neueste.values()], key=ordnung)
+    liste = [eintrag(z, z is zeile) for z in texte]
+    for u in unterlagen:
+        liste.append(Gruppeneintrag("Vergabeunterlagen", u.quelle, f"Version {u.version}, {len(u.dateien)} Datei(en), {u.bytes / 1e6:.1f} MB".replace(".", ","),
+                                    u.abgerufen_am, beziehung="Unterlagen",
+                                    dateien=[(d.get("titel") or d.get("name") or f"Datei {n + 1}", f"/unterlagen/{u.id}/{n}") for n, d in enumerate(u.dateien)]))
+    return liste
+
+
 def _archiv() -> Path:
     return datenverzeichnis() / "raw" / "archive"
 
@@ -308,11 +368,10 @@ def detail(request: Request, zeile_id: int) -> HTMLResponse:
             "kategorien": [(k, katalog.kategorien[k].name if k in katalog.kategorien else k) for k in modell.kategorien],
             "versionen": (versionen := _versionen(sitzung, zeile)),
             "unterschiede": _unterschiede(versionen) if len(versionen) > 1 else {},
-            "dubletten": _dubletten(sitzung, zeile),
-            "verfahren": _verfahren(sitzung, zeile),
             "rohdatei_da": _rohdatei_pfad(zeile) is not None,
             "begleitdateien": _begleitdateien(zeile),
-            "unterlagen": zu_bekanntmachung(sitzung, zeile),
+            "unterlagen": (unterlagen := zu_bekanntmachung(sitzung, zeile)),
+            "gruppe": _gruppe(sitzung, zeile, unterlagen),
         }
         return vorlagen.TemplateResponse(request, "detail.html", kontext)
 
@@ -369,13 +428,41 @@ def _dashboard_konfig():
     return lade_konfig()
 
 
+def _importlink(request: Request, von: date, bis: date) -> str:
+    werte = {k: v for k, v in request.query_params.items() if v and k not in ("imp_von", "imp_bis")}
+    werte |= {"imp_von": von.isoformat(), "imp_bis": bis.isoformat()}
+    return "?" + urlencode(werte) + "#importe"
+
+
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request) -> HTMLResponse:
+    from ausschreibungen.dashboard.importe import importdiagramm, zeitraum
+    from ausschreibungen.dashboard.kennzahlen import berliner_tag
     from ausschreibungen.web.dashboard import dashboard_daten, lauf_status
 
+    p = request.query_params
     with _sitzung() as sitzung:
         daten = dashboard_daten(sitzung, _dashboard_konfig())
-        return vorlagen.TemplateResponse(request, "dashboard.html", {"d": daten, "lauf_status": lauf_status})
+        heute = berliner_tag(daten.jetzt)
+        von, bis = zeitraum(p.get("imp_von"), p.get("imp_bis"), heute)
+        diagramm = importdiagramm(sitzung, von, bis, (p.get("imp_quelle") or "").strip() or None)
+        schnell = [(f"{n} Tage", _importlink(request, heute - timedelta(days=n - 1), heute)) for n in (7, 30, 90, 365)]
+        return vorlagen.TemplateResponse(request, "dashboard.html", {"d": daten, "lauf_status": lauf_status, "importe": diagramm, "schnell": schnell})
+
+
+@app.get("/api/importe")
+def api_importe(request: Request) -> JSONResponse:
+    """Importierte Texte je Tag (``von``, ``bis`` als JJJJ-MM-TT, höchstens ein Jahr; ``quelle`` optional)."""
+    from ausschreibungen.dashboard.importe import importdiagramm, zeitraum
+    from ausschreibungen.dashboard.kennzahlen import berliner_tag
+
+    p = request.query_params
+    von, bis = zeitraum(p.get("von"), p.get("bis"), berliner_tag(datetime.now(timezone.utc)))
+    with _sitzung() as sitzung:
+        d = importdiagramm(sitzung, von, bis, (p.get("quelle") or "").strip() or None)
+    return JSONResponse({"von": von.isoformat(), "bis": bis.isoformat(), "quelle": d.quelle, "gesamt": d.gesamt,
+                         "tage": {t.isoformat(): d.werte.get(t, 0) for t in d.tage}, "ohne_import": sorted(t.isoformat() for t in d.tage if t not in d.lauftage),
+                         "auffaellig_wenig": {t.isoformat(): g for t, g in sorted(d.wenig.items())}})
 
 
 @app.get("/dashboard/warnungen", response_class=HTMLResponse)
@@ -391,14 +478,17 @@ def warnungen_seite(request: Request) -> HTMLResponse:
         abfrage = abfrage.where(WarnungZeile.art == p["art"])
     if p.get("quelle"):
         abfrage = abfrage.where(WarnungZeile.quelle == p["quelle"])
+    from ausschreibungen.web.dashboard import warnung_texte
+
     with _sitzung() as sitzung:
         gesamt = sitzung.scalar(select(func.count()).select_from(abfrage.subquery())) or 0
         warnungen = list(sitzung.scalars(abfrage.order_by(WarnungZeile.erstellt_am.desc(), WarnungZeile.id.desc()).limit(100).offset((seite - 1) * 100)))
+        texte = warnung_texte(sitzung, warnungen)
         arten = sorted(sitzung.scalars(select(WarnungZeile.art).distinct()))
         quellen = sorted(q for q in sitzung.scalars(select(WarnungZeile.quelle).distinct()) if q)
         return vorlagen.TemplateResponse(
             request, "warnungen.html",
-            {"warnungen": warnungen, "gesamt": gesamt, "seite": seite, "seiten": max(1, -(-gesamt // 100)), "arten": arten, "quellen": quellen,
+            {"warnungen": warnungen, "texte": texte, "gesamt": gesamt, "seite": seite, "seiten": max(1, -(-gesamt // 100)), "arten": arten, "quellen": quellen,
              "art": p.get("art") or "", "quelle": p.get("quelle") or "", "seitenlink": lambda s: _seitenlink(request, s)},
         )
 
@@ -423,7 +513,8 @@ def api_dashboard() -> JSONResponse:
             ],
             "warnungen": [
                 {"id": w.id, "erstellt_am": _iso(w.erstellt_am), "stufe": w.stufe, "art": w.art, "quelle": w.quelle, "bezugstag": _iso(w.bezugstag),
-                 "erwartet": w.erwartet, "tatsaechlich": w.tatsaechlich, "grund": w.grund, "nachricht": w.nachricht}
+                 "erwartet": w.erwartet, "tatsaechlich": w.tatsaechlich, "grund": w.grund, "nachricht": w.nachricht,
+                 "texte": [{"id": t.id, "kennung": t.kennung, "pfad": t.pfad} for t in d.texte.get(w.id, ([], 0))[0]]}
                 for w in d.warnungen
             ],
         })

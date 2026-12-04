@@ -4,6 +4,7 @@ Ablauf: Laufprotokoll des Notebooks übernehmen (``laeufe.py``) → Tageszahlen 
 Befunde für die Prüftage (``pruef_tage`` bis einschließlich gestern, Europe/Berlin):
 
 * **einbruch**: Einbruchsregel aus ``kennzahlen.py`` (Hinweis statt Warnung bei zu wenig Historie)
+* **import_wenig**: auffällig wenig importierte Texte einer Plattform (``importe.py``, 04.12.2026)
 * **ausfall**: crawlbare Plattform ohne Crawl-Lauf an einem Tag, obwohl sie davor schon lief
 * **uebergabe**: die letzten ``uebergabe_fehlschlaege`` Übergaben alle fehlgeschlagen
 * **platz**: Notebook (aus der letzten Übergabe) oder Server (Datenverzeichnis) ≥ ``platz_schwelle_prozent``
@@ -32,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from ausschreibungen.config import lade_alle_plattformen
 from ausschreibungen.crawler.ablage import datenverzeichnis
+from ausschreibungen.dashboard.importe import wenig_importiert
 from ausschreibungen.dashboard.kennzahlen import Tageswert, berliner_tag, einbruch, tageszahlen
 from ausschreibungen.dashboard.konfig import DashboardKonfig, lade_konfig
 from ausschreibungen.dashboard.laeufe import fundstellen_uebernehmen, laeufe_uebernehmen
@@ -132,6 +134,9 @@ def _befunde(sitzung: Session, konfig: DashboardKonfig, plattformen: list[str], 
             if b.art == "hinweis":
                 grund += f"; erst {len(b.referenz)} von {regel.wochen} Vergleichswochen, daher Hinweis statt Warnung"
             befunde.append(Befund("einbruch", quelle, tag, f"{b.erwartet:g}", str(b.tatsaechlich), grund, f"einbruch|{quelle}|{tag}", "warnung" if b.art == "einbruch" else "info"))
+    for b in wenig_importiert(sitzung, konfig.import_einbruch, tage):
+        befunde.append(Befund("import_wenig", b.quelle, b.tag, f"{b.erwartet:g}", str(b.tatsaechlich), b.grund, f"import_wenig|{b.quelle}|{b.tag}",
+                              "info" if b.hinweis else "warnung"))
     for quelle in plattformen:
         erster = sitzung.scalar(select(func.min(LaufprotokollZeile.gestartet_am)).where(LaufprotokollZeile.art == "crawl", LaufprotokollZeile.quelle == quelle))
         if erster is None:

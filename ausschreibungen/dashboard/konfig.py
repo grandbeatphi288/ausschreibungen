@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 STANDARD_PFAD = Path(__file__).resolve().parents[2] / "config" / "dashboard.yaml"
-WarnArt = Literal["einbruch", "ausfall", "uebergabe", "platz", "validierung"]
+WarnArt = Literal["einbruch", "ausfall", "uebergabe", "platz", "validierung", "import_wenig"]
 
 
 class Einbruch(BaseModel):
@@ -18,6 +18,15 @@ class Einbruch(BaseModel):
     schwelle_prozent: float = Field(50, gt=0, le=100)
     wochen: int = Field(4, ge=1, le=12)
     messgroesse: Literal["neu", "verarbeitet"] = "neu"
+
+
+class ImportEinbruch(BaseModel):
+    """Auffällig wenig importierte Texte einer Plattform (``dashboard/importe.py``, 04.12.2026)."""
+
+    model_config = ConfigDict(extra="forbid")
+    schwelle_prozent: float = Field(50, gt=0, le=100)
+    wochen: int = Field(4, ge=1, le=12)
+    mindestens: int = Field(5, ge=0)  # Median darunter: keine Warnung (kleine Quellen schwanken)
 
 
 class Unterdrueckung(BaseModel):
@@ -44,6 +53,7 @@ class Unterdrueckung(BaseModel):
 class DashboardKonfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     einbruch: Einbruch = Einbruch()
+    import_einbruch: ImportEinbruch = ImportEinbruch()
     pruef_tage: int = Field(7, ge=1, le=60)
     platz_schwelle_prozent: int = Field(80, ge=1, le=100)
     uebergabe_fehlschlaege: int = Field(3, ge=1)

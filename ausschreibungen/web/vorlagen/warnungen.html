@@ -17,12 +17,13 @@ form.filter label { display: flex; flex-direction: column; font-size: 13px; colo
     <button type="submit">Anzeigen</button>
   </form>
   <div style="overflow-x:auto"><table class="zahlen">
-    <tr><th>erstellt</th><th>Stufe</th><th>Datum</th><th>Plattform</th><th>Art</th><th>erwartet</th><th>tatsächlich</th><th>Meldung</th></tr>
+    <tr><th>erstellt</th><th>Stufe</th><th>Datum</th><th>Plattform</th><th>Art</th><th>erwartet</th><th>tatsächlich</th><th>Meldung</th><th>Texte</th></tr>
     {% for w in warnungen %}
     <tr><td>{{ w.erstellt_am | zeitpunkt }}</td><td>{{ "Warnung" if w.stufe == "warnung" else "Hinweis" if w.stufe == "info" else w.stufe }}</td>
       <td>{{ w.bezugstag | zeitpunkt if w.bezugstag else "" }}</td><td>{{ w.quelle or "–" }}</td><td>{{ w.art }}</td>
-      <td>{{ w.erwartet or "" }}</td><td>{{ w.tatsaechlich or "" }}</td><td>{{ w.grund or w.nachricht }}</td></tr>
-    {% else %}<tr><td colspan="8" class="leise">Keine Warnungen.</td></tr>{% endfor %}
+      <td>{{ w.erwartet or "" }}</td><td>{{ w.tatsaechlich or "" }}</td><td>{{ w.grund or w.nachricht }}</td>
+      <td style="white-space:normal">{% set tx = texte.get(w.id) %}{% if tx %}{% for t in tx[0] %}{% if t.id %}<a href="/bekanntmachung/{{ t.id }}" target="_blank" rel="noopener" title="{{ t.kennung }}">Nr. {{ t.id }}</a>{% else %}<span class="leise" title="{{ t.pfad or t.kennung }}">{{ t.kennung | truncate(40, True, "…", 0) }} (nicht in der Datenbank)</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if tx[1] %} <span class="leise">+{{ tx[1] }} weitere</span>{% endif %}{% endif %}</td></tr>
+    {% else %}<tr><td colspan="9" class="leise">Keine Warnungen.</td></tr>{% endfor %}
   </table></div>
 </section>
 {% if seiten > 1 %}

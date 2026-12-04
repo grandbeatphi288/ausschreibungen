@@ -8,6 +8,14 @@ einbruch:
   # Tageswert: Summe dieser Größe aus den Crawl-Läufen des Tages (neu | verarbeitet)
   messgroesse: neu
 
+import_einbruch:
+  # Auffällig wenig importierte Texte (neue Zeilen in der Datenbank) einer Plattform an einem Tag mit Importlauf:
+  # weniger als schwelle_prozent % des Medians derselben Wochentage der letzten `wochen` Wochen mit Import;
+  # nur wenn dieser Median mindestens `mindestens` beträgt (Warnungsart import_wenig)
+  schwelle_prozent: 50
+  wochen: 4
+  mindestens: 5
+
 # Geprüfte Tage bis einschließlich gestern (spätere Prüfungen holen ausgelassene Tage nach;
 # jede Warnung entsteht nur einmal)
 pruef_tage: 7
@@ -23,5 +31,5 @@ verlauf_tage: 30
 
 # Unterdrückung einzelner Warnungen, nur mit Begründung. Unterdrückte Warnungen werden als „info“
 # mit dieser Begründung gespeichert, nicht verworfen. Felder: art (einbruch | ausfall | uebergabe |
-# platz | validierung), optional quelle, optional bis (JJJJ-MM-TT, einschließlich), begruendung.
+# platz | validierung | import_wenig), optional quelle, optional bis (JJJJ-MM-TT, einschließlich), begruendung.
 unterdrueckungen: []
