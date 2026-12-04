@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 
 from ausschreibungen.model.tabellen import BekanntmachungZeile
 
-FAMILIEN = ("eo", "cx", "ns", "rib", "sb")
+FAMILIEN = ("eo", "cx", "ns", "rib", "sb", "de", "sr")
+_DE = re.compile(r"/dashboards/dashboard_off/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
+_DE_DEEPLINK = re.compile(r"/subproject/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
+_SR = re.compile(r"(E\d{6,})")
 MINDESTREST = timedelta(hours=6)  # kürzer vor Fristende nicht mehr anfangen
 # Kontext meist Center/Satellite (mit VMP-Vorsilbe); BLB NRW: /Vergabe/notice/ (3.12.2026)
 _CX = re.compile(r"/[\w-]+/notice/(CX[A-Z0-9]+)", re.I)
@@ -62,6 +65,15 @@ def erkennen(url: str | None) -> tuple[str, str, str] | None:
         if e := re.fullmatch(r"eVergabe/(\d+)", m.group(1)):
             return "eo", e.group(1), f"https://www.evergabe-online.de/tenderdocuments.html?id={e.group(1)}"
         return "sb", m.group(1), f"https://www.service.bund.de{teile.path}"
+    # Deutsche eVergabe (4.12.2026): Detail per GUID; der Bieterzugang leitet über einen eigenen Deeplink dorthin
+    if host in ("portal.deutsche-evergabe.de", "deutsche-evergabe.de") and (m := _DE.search(teile.path)):
+        return "de", m.group(1).lower(), f"https://portal.deutsche-evergabe.de/dashboards/dashboard_off/{m.group(1).lower()}"
+    if host == "bieterzugang.deutsche-evergabe.de" and (m := _DE_DEEPLINK.search(teile.path)):
+        return "de", m.group(1).lower(), f"https://bieterzugang.deutsche-evergabe.de{teile.path}"
+    # subreport ELViS (4.12.2026): www.subreport.de/E… oder …subreport-elvis.de/…#ELVISID:E…
+    if host in ("subreport.de", "subreport-elvis.de"):
+        if (m := _SR.fullmatch(teile.path.strip("/"))) or (m := re.search(r"ELVISID:(E\d{6,})", teile.fragment)):
+            return "sr", m.group(1), f"https://www.subreport.de/{m.group(1)}"
     return None
 
 

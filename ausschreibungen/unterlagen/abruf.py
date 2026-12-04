@@ -67,8 +67,10 @@ def _titel(antwort: httpx.Response, url: str) -> str:
     return unquote(urlsplit(url).path.rsplit("/", 1)[-1]) or "datei"
 
 
-def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str, rest: int) -> Datei:
-    """Eine Datei im Strom laden; ``rest`` ist, was vom Größenrahmen des Verfahrens übrig ist."""
+def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str, rest: int, formular: dict | None = None,
+                html_datei: bool = False) -> Datei:
+    """Eine Datei im Strom laden; ``rest`` ist, was vom Größenrahmen des Verfahrens übrig ist. Mit ``formular`` als POST,
+    wie die Plattform selbst den Download auslöst (subreport ELViS)."""
     if not abrufer._robots_erlaubt(url):
         raise RobotsVerbot(f"robots.txt von {urlsplit(url).netloc} untersagt {urlsplit(url).path}")
     letzter: Exception | None = None
@@ -76,7 +78,7 @@ def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str,
         abrufer._warten(urlsplit(url).netloc)
         teil = ordner / f"{nr:03}.teil"
         try:
-            with abrufer.client.stream("GET", url, timeout=120, headers={"Referer": referer}) as antwort:
+            with abrufer.client.stream("POST" if formular else "GET", url, timeout=120, headers={"Referer": referer}, data=formular) as antwort:
                 abrufer.anfragen += 1
                 if antwort.headers.get("x-amzn-waf-action") == "challenge" or antwort.status_code in (418, 403, 401):
                     raise BotSperre(f"HTTP {antwort.status_code} für {urlsplit(url).netloc}")
@@ -84,7 +86,7 @@ def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str,
                     raise httpx.ReadError(f"HTTP {antwort.status_code}")
                 if antwort.status_code != 200:
                     raise NichtLadbar(f"HTTP {antwort.status_code}")
-                if "text/html" in antwort.headers.get("content-type", ""):
+                if "text/html" in antwort.headers.get("content-type", "") and not html_datei:
                     raise NichtLadbar("Seite statt Datei (Anmeldung?)")
                 if int(antwort.headers.get("content-length") or 0) > rest:
                     raise ZuGross()
@@ -119,6 +121,9 @@ class Fund:
     seite: httpx.Response | None = None
     extern: str = ""  # Host der fremden Plattform, wenn die Seite nur auf sie verweist
     weiter: Auftrag | None = None  # Verweis auf ein Verfahren einer bekannten Familie; ``abrufen`` folgt ihm einmal
+    formular: dict | None = None  # Downloads als POST mit diesen Feldern
+    grund: str = ""  # Grund für „keine“, wenn ihn die Familie selbst kennt
+    html_datei: bool = False  # HTML-Antworten sind Dateien (sonst Zeichen einer Anmeldeseite)
 
 
 def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
@@ -229,11 +234,105 @@ def _sb(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
         return Fund([], str(seite.url), seite)
     if weiter := _weiter(abrufer, auftrag, seite, tiefe):
         return weiter
-    hosts = [(urlsplit(html.unescape(u)).hostname or "").removeprefix("www.") for u in re.findall(r'href="(https?://[^"]+)"', seite.text)]
-    return Fund([], str(seite.url), seite, next((h for h in hosts if h and not _SB_FREMD.search(h)), ""))
+    ziele = [urlsplit(html.unescape(u)) for u in re.findall(r'href="(https?://[^"]+)"', seite.text)]
+    ziele = [z for z in ziele if z.hostname and not _SB_FREMD.search(z.hostname.removeprefix("www."))]
+    # ein Link mit Pfad (das Verfahren) vor dem auf eine Startseite
+    ziel = next((z for z in ziele if z.path.strip("/")), ziele[0] if ziele else None)
+    return Fund([], str(seite.url), seite, ziel.hostname.removeprefix("www.") if ziel else "")
 
 
-WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb}
+DE_PORTAL = "https://portal.deutsche-evergabe.de"
+_DE_GUID = re.compile(r"/dashboards/dashboard_off/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
+
+
+def _de(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
+    """Deutsche eVergabe (Befund 4.12.2026): das Detailfenster sagt „Sie können die Unterlagen ohne Anmeldung
+    herunterladen“; die Dateiliste kommt als JSON, jede Datei über den Addon-Dienst mit dem Schlüssel ``o`` aus dem
+    Fenster. Deeplinks des Bieterzugangs leiten auf die GUID der Bekanntmachung weiter."""
+    guid = auftrag.schluessel
+    if "/subproject/" in auftrag.url:
+        seite = _seite(abrufer, auftrag.url)
+        m = _DE_GUID.search(str(seite.url))
+        if m is None:
+            return Fund([], str(seite.url), seite)
+        guid = m.group(1).lower()
+        if tiefe == 0:
+            return Fund([], str(seite.url), seite, weiter=replace(auftrag, schluessel=guid, url=f"{DE_PORTAL}/dashboards/dashboard_off/{guid}"))
+        # schon Ziel eines Verweises (service.bund → Bieterzugang): direkt weiter, ohne zweiten Verweis
+    fenster = _seite(abrufer, f"{DE_PORTAL}/verfahren/BekSummaryModal/{guid}?isProd=true&FullSize=false&DashOff=true&UID=")
+    if fenster.status_code != 200:
+        return Fund([], auftrag.url, fenster)
+    schluessel = re.search(r"DirectDocload/\?o=([^&\"'\s]+)", fenster.text)
+    liste = _seite(abrufer, f"{DE_PORTAL}/Verfahren/dxVUFilesForSupplier/{guid}")
+    try:
+        dateien = liste.json() if liste.status_code == 200 else []
+    except ValueError:
+        dateien = []
+    if schluessel is None or not isinstance(dateien, list) or not dateien:
+        return Fund([], auftrag.url, fenster, grund="keine Dateien freigegeben" if schluessel else "")
+    ids = dict.fromkeys(d["DokIDStr"] for d in dateien if isinstance(d, dict) and re.fullmatch(r"[0-9A-Fa-f-]{36}", str(d.get("DokIDStr", ""))))
+    # zu den Unterlagen gehören auch Nachrichten an alle Bieter als HTML-Datei (Befund 4.12.2026)
+    return Fund([f"https://addon-service.deutsche-evergabe.de/home/DirectDocload/?o={schluessel.group(1)}&id={i}" for i in ids], auftrag.url, fenster, html_datei=True)
+
+
+# subreport ELViS (Befund 4.12.2026): GWT-Anwendung; ohne Anmeldung bietet sie „Download ohne vorherige Anmeldung“ an.
+# Kennungen der ausgelieferten Programmversion: ändert subreport die Anwendung, antwortet die Schnittstelle mit einem
+# Fehler (Abruf „fehler“, Hinweis nennt die Antwort) – dann Permutation und Policy aus dem Browser neu ablesen.
+SR_MODUL = "https://www.subreport-elvis.de/elvisOther/"
+SR_PERMUTATION = "81B62A942E827A0B6A78A15288F04F10"
+SR_POLICY = "94D3AC453B6F30545E482AC42CF900A3"
+_SR_INTEGER = "java.lang.Integer/3438268394"
+
+
+class SrAbgelehnt(Exception):
+    pass
+
+
+def _sr_rpc(abrufer: Abrufer, xsrf: str, aktion: str, zusatz: list[str], rest: str) -> tuple[list[int], list[str]]:
+    """Eine Aktion der ELViS-Schnittstelle; Rückgabe: Ganzzahlen der Antwort (in Antwortreihenfolge) und Zeichenketten."""
+    tabelle = [SR_MODUL, SR_POLICY, "de.subreport.elvis.shared.action.ActionInvocationHandlerService", "invokeAction",
+               "de.subreport.elvis.shared.model.AuthUserOnClientDto/166963219", "net.customware.gwt.dispatch.shared.Action",
+               "java.lang.String/2004016611", aktion, *zusatz]
+    rumpf = f"7|0|{len(tabelle)}|{'|'.join(tabelle)}|1|2|3|4|3|5|6|7|5|0|0|8|{rest}"
+    antwort = abrufer.post(SR_MODUL + "actionService", content=rumpf.encode(), headers={
+        "X-XSRF-TOKEN": xsrf, "Content-Type": "text/x-gwt-rpc; charset=utf-8", "X-GWT-Permutation": SR_PERMUTATION, "X-GWT-Module-Base": SR_MODUL})
+    text = antwort.text
+    if antwort.status_code == 200 and text.startswith("//EX") and "ActionInvocationException" in text:
+        raise SrAbgelehnt(text[:100])  # die Anwendung lehnt die Aktion für dieses Verfahren ab (Befund 4.12.2026)
+    if antwort.status_code != 200 or not text.startswith("//OK"):
+        raise NichtLadbar(f"ELViS-Schnittstelle HTTP {antwort.status_code}: {text[:100]}")
+    m = re.search(r",\[((?:\"(?:[^\"\\]|\\.)*\",?)*)\],\d+,\d+\]$", text)
+    namen = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1)) if m else []
+    if _SR_INTEGER not in namen:
+        return [], namen
+    typ = str(namen.index(_SR_INTEGER) + 1)
+    teile = text[len("//OK["): m.start()].split(",") if m else []
+    return [int(a) for a, b in zip(teile, teile[1:]) if b == typ and re.fullmatch(r"\d+", a)], namen
+
+
+def _sr(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
+    """ELViS-ID → Los (``FetchLoseAction``) → Dokumente (``FetchLvdokumenteAction``) → alle Unterlagen als ein ZIP."""
+    seite = _seite(abrufer, auftrag.url)  # setzt das XSRF-Cookie
+    xsrf = next((c.value for c in abrufer.client.cookies.jar if c.name == "XSRF-TOKEN"), "")
+    if seite.status_code != 200 or not xsrf:
+        return Fund([], str(seite.url), seite)
+    try:
+        lose, _ = _sr_rpc(abrufer, xsrf, "de.subreport.elvis.shared.action.ausschreibung.FetchLoseAction/1643441335", [auftrag.schluessel], "9|0|0|")
+        lose = [z for z in lose if z > 1000]
+        if not lose:
+            return Fund([], str(seite.url), seite, grund="keine Unterlagen bei subreport hinterlegt")
+        zahlen, namen = _sr_rpc(abrufer, xsrf, "de.subreport.elvis.shared.action.ausschreibung.FetchLvdokumenteAction/2168697805", [_SR_INTEGER], f"9|{lose[0]}|0|0|")
+    except SrAbgelehnt:
+        return Fund([], str(seite.url), seite, grund="subreport gibt zu diesem Verfahren keine Unterlagen heraus")
+    zahlen = [z for z in zahlen if z > 1000]
+    if not zahlen or not any(n.lower().endswith(".zip") for n in namen):
+        return Fund([], str(seite.url), seite, grund="keine Unterlagen bei subreport hinterlegt")
+    # die erste Ganzzahl der Antwort ist das Archiv „alle Dokumente der Vergabeunterlagen als ZIP-Datei“
+    url = f"https://www.subreport-elvis.de/bewerber/securedownload.pl?archiv=true&DokumentID={zahlen[0]}&lvId={lose[0]}&Passwort=null"
+    return Fund([url], "https://www.subreport-elvis.de/browseVerdingungsunterlagen.html", seite, formular={"_csrf": xsrf})
+
+
+WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb, "de": _de, "sr": _sr}
 
 _GRUENDE = (  # Reihenfolge zählt: das Genauere zuerst
     (r"Ein interner Fehler ist aufgetreten|HTTP-Fehler: 5\d\d", "Fehlerseite der Plattform"),
@@ -250,6 +349,8 @@ _GRUENDE = (  # Reihenfolge zählt: das Genauere zuerst
 
 def grund(fund: Fund) -> str:
     """Warum keine Unterlagen: für die Auswertung und die Anzeige, nicht für die Steuerung."""
+    if fund.grund:
+        return fund.grund
     if fund.extern:
         return f"nur Bekanntmachung, Verfahren auf {fund.extern}"
     seite = fund.seite
@@ -302,7 +403,7 @@ def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_
         else:
             rest = grenze
             for nr, url in enumerate(links, 1):
-                d = datei_laden(abrufer, url, ordner, nr, referer, rest)
+                d = datei_laden(abrufer, url, ordner, nr, referer, rest, fund.formular, fund.html_datei)
                 dateien.append(d)
                 rest -= d.bytes
             return Abruf("geladen", dateien, signatur=signatur(ordner, dateien))

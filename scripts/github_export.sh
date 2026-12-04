@@ -11,6 +11,7 @@
 # Historie enthält Fixtures und Messergebnisse und wird nie gepusht.
 #
 # Enthalten: Paket ausschreibungen/, scripts/, deploy/, config/ (Plattform-Konfigurationen ohne Zugangsdaten),
+# tools/ (Server-Konsole für Windows, seit 04.12.2026 auf Wunsch des Nutzers),
 # Projektdateien (pyproject.toml, uv.lock, alembic.ini, README.md, Ignore-Dateien).
 # Nicht enthalten: tests/ (Testcode mit Werten und Kontaktadressen aus aufgezeichneten Seiten, läuft nur mit
 # den Fixtures), tests/fixtures/ und tests/golden/ (Aufzeichnungen der Testphase und daraus übernommene
@@ -21,7 +22,7 @@ set -euo pipefail
 QUELLE="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 ZIEL="${GITHUB_EXPORT:-$HOME/github/ausschreibungen}"
 REF="${GITHUB_EXPORT_REF:-HEAD}"
-PFADE=(ausschreibungen scripts deploy config pyproject.toml uv.lock .python-version alembic.ini README.md .gitignore .gitattributes .dockerignore)
+PFADE=(ausschreibungen scripts deploy config tools pyproject.toml uv.lock .python-version alembic.ini README.md .gitignore .gitattributes .dockerignore)
 # Daten statt Code (27.11.2026): das GeoNames-Ortsverzeichnis (2,3 MB, CC BY 4.0) lädt man selbst, siehe
 # config/orte/README.md; ohne diese Ausnahme brach der Export seit dem 25.11. an der Größengrenze ab
 OHNE=(config/orte/geonames-plz-de.txt)

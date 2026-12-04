@@ -12,7 +12,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -88,10 +88,25 @@ def ordnername(a: Auftrag, version: int) -> str:
     return f"{a.familie}/{kurz[:2]}/{rein}_{kurz}/v{version}"
 
 
+# Plattformen, die nur für die Vergabeunterlagen abgefragt werden (kein Crawler, keine Konfigurationsdatei im Inventar).
+# Befund und Freigabe stehen hier wie sonst in config/<kennung>.yaml.
+NUR_UNTERLAGEN = {
+    # subreport ELViS (4.12.2026): robots.txt von subreport-elvis.de „Disallow: /“, subreport.de ohne robots.txt;
+    # die Seite bietet ausdrücklich „Download ohne vorherige Anmeldung“ an. Testphasen-Freigabe (Nutzer 21.11.2026:
+    # alle Plattformen im Test, robots vermerkt), Mindestabstand 5 s.
+    "subreport-elvis": PlattformKonfiguration(
+        kennung="subreport-elvis", name="subreport ELViS (nur Vergabeunterlagen)", basis_url="https://www.subreport.de/", zugangsart="js",
+        produktfamilie="subreport ELViS", rate_limit_sekunden=5.0, prioritaet=2, status="aktiv", befund_nutzung="unbekannt",
+        befund_robots="verbot", befund_datum=date(2026, 12, 4), befund_quelle="https://www.subreport-elvis.de/robots.txt",
+        freigabe="testphase", weitere_hosts=["subreport-elvis.de"]),
+}
+
+
 def konfiguration_fuer(a: Auftrag, plattformen: dict[str, PlattformKonfiguration]) -> PlattformKonfiguration | None:
     """Plattform mit Freigabe zum Host der Adresse; ohne Konfiguration wird nichts abgerufen (Invariante 5)."""
     host = (urlsplit(a.url).hostname or "").removeprefix("www.")
-    passend = [p for p in plattformen.values() if host in p.hosts and p.freigabe != "keine" and p.befund_datum is not None and p.status in ("welle", "aktiv")]
+    alle = [*plattformen.values(), *(p for k, p in NUR_UNTERLAGEN.items() if k not in plattformen)]
+    passend = [p for p in alle if host in p.hosts and p.freigabe != "keine" and p.befund_datum is not None and p.status in ("welle", "aktiv")]
     # mehrere Plattformen auf einem Host: die vorsichtigste (größter Abstand) gilt
     return max(passend, key=lambda p: (p.rate_limit_sekunden, p.kennung == a.quelle), default=None)
 

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server-Konsole</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --fl: #ffffff; --text: #1d1d1b; --leise: #6b6b66; --rand: #deded8;
+    --akzent: #2c5fa8; --akzent-text: #ffffff; --ok: #2e7d32; --warn: #b26a00; --aus: #a33a2f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181a; --fl: #202124; --text: #e8e8e4; --leise: #9a9a94; --rand: #34353a;
+            --akzent: #7aa7e8; --akzent-text: #10141a; --ok: #6cc070; --warn: #e0a64a; --aus: #e57a6e; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px;
+           background: var(--fl); border-bottom: 1px solid var(--rand); }
+  h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .punkt { width: 10px; height: 10px; border-radius: 50%; background: var(--leise); flex: none; }
+  .punkt.ok { background: var(--ok); } .punkt.warn { background: var(--warn); } .punkt.aus { background: var(--aus); }
+  .warn .punkt, .punkt.warn { animation: puls 1.2s ease-in-out infinite; }
+  @keyframes puls { 50% { opacity: .35; } }
+  #statustext { color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rechts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, a.knopf { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--rand);
+           background: var(--fl); color: var(--text); cursor: pointer; text-decoration: none; }
+  button:hover, a.knopf:hover { border-color: var(--leise); }
+  button.haupt { background: var(--akzent); color: var(--akzent-text); border-color: var(--akzent); }
+  button:disabled { opacity: .5; cursor: default; }
+  label.schalter { display: flex; align-items: center; gap: 6px; color: var(--leise); cursor: pointer; }
+  nav { display: flex; gap: 2px; padding: 0 16px; background: var(--fl); border-bottom: 1px solid var(--rand);
+        overflow-x: auto; }
+  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+               padding: 10px 14px; color: var(--leise); }
+  nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--akzent); font-weight: 600; }
+  main { flex: 1; position: relative; min-height: 0; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); display: none; }
+  iframe.sichtbar { display: block; }
+  .hinweis { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; gap: 12px; color: var(--leise); text-align: center; padding: 16px; }
+  .hinweis strong { color: var(--text); font-size: 16px; }
+  .hinweis[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ausschreibungen · Server</h1>
+  <div class="status"><span class="punkt" id="punkt"></span><span id="statustext">prüfe …</span></div>
+  <div class="rechts">
+    <label class="schalter" title="Setzt /srv/ausschreibungen/.keep-awake, damit sich der Server nicht nach etwa 30 Minuten abschaltet">
+      <input type="checkbox" id="wach" disabled> wach halten
+    </label>
+    <button id="neu" title="Aktuellen Tab neu laden">Neu laden</button>
+    <a class="knopf" id="extern" target="_blank" rel="noopener" title="Aktuellen Tab im Browser öffnen">↗</a>
+    <button class="haupt" id="starten">Server starten</button>
+  </div>
+</header>
+<nav role="tablist">
+  <button role="tab" data-pfad="/" aria-selected="true">Suche</button>
+  <button role="tab" data-pfad="/dashboard" aria-selected="false">Dashboard</button>
+  <button role="tab" data-pfad="/dashboard/warnungen" aria-selected="false">Warnungen</button>
+  <button role="tab" data-pfad="/health" aria-selected="false">Health</button>
+</nav>
+<main id="inhalt">
+  <div class="hinweis" id="hinweis">
+    <strong id="hinweistitel">Server wird geprüft …</strong>
+    <span id="hinweistext"></span>
+  </div>
+</main>
+<script>
+const SERVER = 'http://192.168.2.100:8000';
+const WECK_FRIST_MS = 8 * 60 * 1000;
+const el = id => document.getElementById(id);
+const rahmen = {};
+let aktiv = '/';
+let erreichbar = false;
+let geweckt = null;      // Zeitpunkt des letzten Magic Packets
+let wachZustand = null;  // 'konsole' | 'fremd' | 'nein' | null
+
+function zeigeTab(pfad) {
+  aktiv = pfad;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.pfad === pfad));
+  el('extern').href = SERVER + pfad;
+  if (erreichbar && !rahmen[pfad]) {
+    const f = document.createElement('iframe');
+    f.src = SERVER + pfad;
+    f.title = pfad;
+    el('inhalt').appendChild(f);
+    rahmen[pfad] = f;
+  }
+  Object.entries(rahmen).forEach(([p, f]) => f.classList.toggle('sichtbar', erreichbar && p === pfad));
+  el('hinweis').hidden = erreichbar;
+}
+
+function setzeStatus(art, text) {
+  el('punkt').className = 'punkt ' + art;
+  el('statustext').textContent = text;
+}
+
+async function json(url, opt) {
+  const r = await fetch(url, opt);
+  return r.json();
+}
+
+async function pruefe() {
+  let s;
+  try { s = await json('/api/status'); }
+  catch { setzeStatus('aus', 'Konsole nicht erreichbar – server-konsole.cmd starten'); return; }
+  const vorher = erreichbar;
+  erreichbar = s.erreichbar;
+  if (erreichbar) {
+    geweckt = null;
+    const h = s.health || {};
+    const ok = s.code === 200 && h.status === 'ok';
+    setzeStatus(ok ? 'ok' : 'warn', ok ? `läuft · Revision ${h.revision ?? '?'}` : `antwortet mit ${s.code} (${h.status ?? 'unbekannt'})`);
+    el('starten').disabled = true;
+    el('starten').textContent = 'Server läuft';
+    if (!vorher) { pruefeWach(); }
+  } else {
+    el('wach').disabled = true;
+    el('starten').disabled = false;
+    if (geweckt && Date.now() - geweckt < WECK_FRIST_MS) {
+      const sek = Math.round((Date.now() - geweckt) / 1000);
+      setzeStatus('warn', `startet … ${sek} s seit dem Wecken`);
+      el('starten').textContent = 'Erneut wecken';
+      el('hinweistitel').textContent = 'Server startet …';
+      el('hinweistext').textContent = 'Das dauert meist ein bis drei Minuten. Die Seiten erscheinen, sobald der Server antwortet.';
+    } else {
+      if (geweckt) { setzeStatus('aus', 'nach 8 Minuten noch nicht erreichbar'); }
+      else { setzeStatus('aus', 'aus'); }
+      geweckt = null;
+      el('starten').textContent = 'Server starten';
+      el('hinweistitel').textContent = 'Server ist aus';
+      el('hinweistext').textContent = 'Mit „Server starten“ wecken (Wake-on-LAN).';
+    }
+  }
+  if (vorher !== erreichbar) {
+    if (!erreichbar) { Object.values(rahmen).forEach(f => f.remove()); for (const k in rahmen) delete rahmen[k]; }
+    zeigeTab(aktiv);
+  }
+}
+
+async function pruefeWach() {
+  try {
+    const r = await json('/api/wach');
+    wachZustand = r.ok ? r.zustand : null;
+  } catch { wachZustand = null; }
+  const box = el('wach');
+  box.checked = wachZustand === 'konsole' || wachZustand === 'fremd';
+  box.disabled = !erreichbar || wachZustand === null || wachZustand === 'fremd';
+  box.parentElement.title = wachZustand === 'fremd'
+    ? 'Ein Deploy, Sync oder Scrub hält den Server gerade wach; diese Sperre lässt die Konsole stehen.'
+    : 'Setzt /srv/ausschreibungen/.keep-awake, damit sich der Server nicht nach etwa 30 Minuten abschaltet';
+}
+
+el('starten').addEventListener('click', async () => {
+  el('starten').disabled = true;
+  try {
+    await json('/api/wecken', { method: 'POST' });
+    geweckt = Date.now();
+  } catch { setzeStatus('aus', 'Wecken fehlgeschlagen'); }
+  pruefe();
+});
+
+el('wach').addEventListener('change', async e => {
+  e.target.disabled = true;
+  try { await json('/api/wach?an=' + (e.target.checked ? 1 : 0), { method: 'POST' }); } catch {}
+  pruefeWach();
+});
+
+el('neu').addEventListener('click', () => {
+  if (rahmen[aktiv]) rahmen[aktiv].src = SERVER + aktiv;
+  pruefe();
+});
+
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => zeigeTab(b.dataset.pfad)));
+
+zeigeTab('/');
+pruefe();
+setInterval(pruefe, 5000);
+setInterval(() => { if (erreichbar) pruefeWach(); }, 60000);
+</script>
+</body>
+</html>
