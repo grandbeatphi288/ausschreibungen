@@ -22,7 +22,13 @@ Auswahl: Zeilen ohne eigenes Datum zählen nur, wenn ihr Jahr ab ``JAHR_AB`` lie
 Linktext „Auftragsvergaben 2026“) oder die Stelle alle Zeilen dem Stand zuordnet (``Stelle.stand_fuer_alle``, Hermeskeil
 VOB/A). Nicht angebunden: Großenkneten (19 Zeilen ohne Datum über mehrere Jahre; seit Welle 53 doch angebunden, die Liste vom
 24.08.2026 führt nur laufende Maßnahmen), Butjadingen (Stelle schon in
-``kommunal-verwaltungsportal``), Droyßiger-Zeitzer Forst und Weser-Aue (kein Tabellenraster), Zetel (Text ohne Datum).
+``kommunal-verwaltungsportal``), Droyßiger-Zeitzer Forst und Weser-Aue (kein Tabellenraster, keine Linien je Zeile, Zellen über
+mehrere Textzeilen verrutscht), Zetel (Text ohne Datum), HafenCity Hamburg (Quartals-PDFs nur als Bild, Texterkennung liest keine
+reinen Scans).
+
+Welle 54 (04.12.2026): Tabellen ohne vollständiges Raster über eine andere Strategie (``Stelle.strategie``, „lines_strict“), gekippte
+Tabellen (``quer``), Spalten über feste x-Grenzen je Wort (``spalten_x``), ``<base href>`` der Vergabeseite, weitere Gruppen im
+``textmuster`` und Hosts ohne www (``ohne_www``).
 
 Quell-ID ``<host><Pfad der Vergabeseite>#<Prüfsumme>``; die Prüfsumme geht über Auftraggeber, Maßnahme, Gegenstand, Umfang,
 Ort, Unternehmen, Nummer und Datumsspalte (nur Buchstaben und Ziffern), so behält dieselbe Zeile in einer neuen „Stand“-Datei ihre Quell-ID. Rohdatei: ZIP mit
@@ -58,11 +64,11 @@ KOEPFE: tuple[tuple[str, str], ...] = (
     (r"Auftragsgegenstand|Gegenstand|Projekt|Gewerk", "gegenstand"),  # Mayen „Auftragsgegenstand und Vergabenummer“
     (r"Vergabenummer|Vergabe-?Nr", "nummer"),
     (r"beauftragt|Auftragnehmer|Unternehmen", "unternehmen"),
-    (r"Vergabeart|Vergabeverfahren|Verfahrensart|^\s*(?:Gewähltes\s+)?Verfahren", "verfahren"),
+    (r"Vergabeart|Vergabe-?\s*verfahren|Verfahrensart|^\s*(?:Gewähltes\s+)?Verfahren", "verfahren"),
     (r"Art und .*Umfang", "umfang"),
     (r"Ort der", "ort"),
     (r"Zeitraum", "zeitraum"),
-    (r"datum|online seit|eingestellt ab|Zuschlagserteilung|Auftrag vom", "datum"),
+    (r"datum|online seit|eingestellt ab|Zuschlagserteilung|Auftrag vom|ver[öo]ffentlicht\s+am", "datum"),  # Welle 54: WIRO, GFZ
     (r"Auftraggeber|Name,\s*Anschrift", "auftraggeber"),
 )
 KOPFWORT = re.compile("|".join(m for m, _ in KOEPFE) + r"|lfd\.?\s*Nr", re.I)
@@ -94,10 +100,21 @@ class Stelle:
     textmuster: str | None = None
     eine_kopfzeile: bool = False  # Welle 44 (Laatzen): kurze Zeilen mit leerer Spalte („Maurerarbeiten | Firma |“) sind kein Kopf
     weitere: tuple[str, ...] = ()  # Welle 39 (29.11.2026, VG Speicher): weitere Vergabeseiten derselben Stelle mit eigenem Sammel-PDF
+    # Welle 54 (04.12.2026): Tabellen ohne vollständiges Raster (nur waagrechte Linien oder Kästen) über eine andere Strategie von
+    # ``find_tables`` lesen („lines_strict“: WIRO, GFZ); ``quer``: die Tabelle steht gekippt, Felder in Zeilen, Vergaben in Spalten
+    # (Dataport, Querformat); ``ohne_www``: die Stelle hat keinen www-Host (konzern.wiro.de)
+    strategie: str | None = None
+    quer: bool = False
+    ohne_www: bool = False
+    # Welle 54 (Universität Hildesheim, Dezernat 1): Linien nur waagrecht und an den Rändern, ``find_tables`` liefert die Zeilen,
+    # aber keine Spalten. Dann die Wörter je Zeile über feste linke Grenzen zuordnen: (Feld, x in pt, Kopf), Feld „-“ = übergehen.
+    # ``spalten_x_datei``: nur für Dateien, deren „Adresse | Linktext“ dazu passt (andere Dateien derselben Stelle normal)
+    spalten_x: tuple[tuple[str, float, str], ...] = ()
+    spalten_x_datei: str | None = None
 
     @property
     def basis(self) -> str:
-        return f"https://www.{self.host}" if not self.host.startswith("www.") else f"https://{self.host}"
+        return f"https://www.{self.host}" if not (self.host.startswith("www.") or self.ohne_www) else f"https://{self.host}"
 
 
 STELLEN: tuple[Stelle, ...] = (
@@ -133,8 +150,16 @@ STELLEN: tuple[Stelle, ...] = (
            textmuster=r"(?P<gegenstand>[^\n]+(?:\n(?!\s*\n)[^\n]+)*?)\s*\nVergabe/Nr\.:?\s*(?P<nummer>[^\n]+?)\s*\nName u(?:\.|nd) Anschrift des "
                       r"Auftragnehmers:\s*(?P<unternehmen>[^\n]+(?:\n(?!\s*\n)[^\n]+)*)"),
     # Welle 52 (03.12.2026): Universität Hildesheim „Ex-Post-Transparenz“, die Listen des Dezernats 2 (Liefer- und Dienstleistungen,
-    # je Jahr eine Datei mit Tabellenraster). Die Listen des Dezernats 1 (Bau) haben kein Raster und bleiben vorerst außen vor
-    Stelle("uni-hildesheim.de", "Stiftung Universität Hildesheim", "NI", "/dez1/ex-post-transparenz/", r"ExPost_20\d\d_Dezernat_2"),
+    # je Jahr eine Datei mit Tabellenraster). Welle 54 (04.12.2026): auch die Listen des Dezernats 1 (Bau, „Ex-Post Transparenz 2026“,
+    # Dateiname „…_Ex-Post.pdf“) ohne senkrechte Linien, über ``spalten_x`` (Auftragsdatum, Verfahren, Gegenstand, Volumen übergangen,
+    # „Ort der Ausführung“ = Bauvorhaben als Maßnahme, Unternehmen). Das Auftragsdatum ist keine Veröffentlichung. Die Datei 2025
+    # (nur Vergaben vor 2026, anderes Linienbild) bleibt außen vor
+    Stelle("uni-hildesheim.de", "Stiftung Universität Hildesheim", "NI", "/dez1/ex-post-transparenz/",
+           r"ExPost_20\d\d_Dezernat_2|_Ex-Post\.pdf \| Ex-Post Transparenz 20(?:2[6-9]|[3-9]\d)\b",
+           spalten_x=(("datum", 40, "Auftragsdatum"), ("verfahren", 115, "Gewähltes Vergabeverfahren"), ("gegenstand", 200, "Auftragsgegenstand"),
+                      ("-", 345, "Auftragsvolumen (ohne USt.)"), ("massnahme", 395, "Ort der Ausführung"),
+                      ("unternehmen", 520, "Name des beauftragten Unternehmens")),
+           spalten_x_datei=r"_Ex-Post\.pdf"),
     # Berliner Bäder-Betriebe „Bekanntmachung vergebene Aufträge“ (§ 20 Abs. 3 VOB/A, § 30 Abs. 1 UVgO): eine fortgeschriebene Datei,
     # Zeilen ohne Datum (nur Zeitraum der Leistung als Monat), sie gehören zum Stand der Datei
     Stelle("berlinerbaeder.de", "Berliner Bäder-Betriebe AöR", "BE", "/unternehmen/einkauf/ausschreibungen/", r"/vergebene_Auftraege/[^|]+\.pdf",
@@ -187,6 +212,35 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("lotto-thueringen.de", "Thüringer Staatslotterie AöR", "TH", "/ueber-uns/ausschreibungen/ausschreibungen.html",
               r"vergabeinformation-nach-", stand_fuer_alle=r".",
               textmuster=r"(?s)Umfang der Leistung\n+(?P<gegenstand>.+?)\n+Beauftragtes\nUnternehmen\n+(?P<unternehmen>.+?)\n+Vergabeverfahren(?P<nummer>)"),
+    # === Welle 54 (04.12.2026): Sammel-PDFs, die in Welle 53 an fehlenden Optionen scheiterten ===
+    # 160 WIRO Wohnen in Rostock (Konzern-Website ohne www) „Vergebene Aufträge“: fortgeschriebene Liste „Stand_JJ-MM-TT_.pdf“ (8 Seiten,
+    # veröffentlicht am, Auftraggeber = Konzerngesellschaft, Verfahren, Auftragsart, Gegenstand, Ort, Unternehmen) mit waagrechten Linien
+    # ohne vollständiges Raster: ``lines_strict``. „veröffentlicht am“ ist die Veröffentlichung. Die Halbjahres-Archive 2019–2025 bleiben
+    # außen vor (die laufende Liste reicht bis 07/2025 zurück)
+    Stelle("konzern.wiro.de", "WIRO Wohnen in Rostock Wohnungsgesellschaft mbH", "MV", "/ausschreibungen-rechnungen/vergebene-auftraege.html",
+           r"/Vergebene_Auftr[^/|]*/Stand_[^/|]*\.pdf", strategie="lines_strict", ohne_www=True),
+    # 040 Dataport AöR „Vergabeverfahren“: „Gesamtliste Vergabebekanntmachung ab 25.000 Euro“ (11 Seiten Querformat, Felder in Zeilen,
+    # Vergaben in Spalten: ``quer``); Auftragsdatum ist kein Veröffentlichungsdatum. Auftraggeber immer Dataport
+    Stelle("dataport.de", "Dataport AöR", "SH", "/vergabeverfahren/", r"vergabebekanntmachungen_ab_25\.000_euro[^/|]*\.pdf",
+           strategie="lines_strict", quer=True, koepfe=((r"Ausführungs-?\s*ort", "ort"),)),
+    # 045 GFZ Helmholtz-Zentrum für Geoforschung „Vergabebekanntmachungen und Ausschreibungen“: zwei Sammel-PDFs auf media.gfz.de
+    # (§ 30 UVgO und § 20 Abs. 3 VOB/A) mit Spalte „veröffentlicht am“ (und „löschen am“), nur waagrechte Linien: ``lines_strict``
+    Stelle("gfz.de", "GFZ Helmholtz-Zentrum für Geoforschung", "BB",
+           "/ueber-uns/organisation/struktur/verwaltung/vergabebekanntmachungen-und-ausschreibungen",
+           r"media\.gfz\.de/[^|]*(?:vergebene_Auftraege|Veroeffentlichung_VOB)[^|]*\.pdf", strategie="lines_strict"),
+    # 122 Klinikum St. Georg Leipzig „Ausschreibungen“: „Übersicht vergebene Aufträge“ VOB und VOL („Stand: 30.09.2026“, Raster, Zeilen
+    # ohne Datum gehören zum Stand). Die Links sind relativ zu ``<base href="https://www.sanktgeorg.de/">`` (seit Welle 54 beachtet)
+    Stelle("sanktgeorg.de", "Klinikum St. Georg gGmbH", "SN", "/partner-einweiser/ausschreibungen.html", r"/Vergebene_Auftraege/[^|]*\.pdf",
+           stand_fuer_alle=r"."),
+    # 214 Landratsamt Schmalkalden-Meiningen „Ausschreibungen“: „Information nach Zuschlagserteilung erstes Halbjahr 2026“ ohne Raster,
+    # Feldblöcke (Vergabeverfahren, Ort der Ausführung = Maßnahme, Auftragsgegenstand = Gewerk, Unternehmen) über ``textmuster`` mit den
+    # seit Welle 54 möglichen Gruppen; Titel „Grundschule Vachdorf – Tiefbau“. Alle Zeilen gehören zum Halbjahr der Datei. Die
+    # Jahreslisten 2023/2024 (Raster, vor 2026) bleiben außen vor
+    Stelle("lra-sm.de", "Landratsamt Schmalkalden-Meiningen", "TH", "/veroeffentlichungen/ausschreibungen/",
+           r"Vergabe-Information-nach-Zuschlagserteilung-(?:erstes|zweites)-Halbjahr-20\d\d", stand_fuer_alle=r"Halbjahr",
+           textmuster=r"Vergabeverfahren:\s*\n\s*(?P<verfahren>[^\n]+?)\s*\n\s*Ort der Ausführung:\s*\n\s*(?P<massnahme>[^\n]+?)\s*\n\s*"
+                      r"Auftragsgegenstand:\s*\n\s*(?P<gegenstand>[^\n]+?)\s*\n\s*Name des beauftragten Unternehmens:\s*\n\s*"
+                      r"(?P<unternehmen>[^\n]+)(?P<nummer>)"),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -270,43 +324,83 @@ def _zuordnung(kopf: list[str], koepfe: tuple[tuple[str, str], ...] = ()) -> dic
     return felder
 
 
-def _rohtabellen(seite, silbentrennung: bool = False) -> list[list[list[str]]]:
+def _rohtabellen(seite, silbentrennung: bool = False, strategie: str | None = None, quer: bool = False) -> list[list[list[str]]]:
     """Tabellen der Seite mit allen Spalten (``find_tables``, nur bei Tabellenraster wie ``pdf_struktur._tabellen``). Leere
-    Hilfsspalten bleiben stehen, damit die Spaltennummern auf allen Seiten gleich sind (Mettlach: Folgeseiten ohne Kopf)."""
+    Hilfsspalten bleiben stehen, damit die Spaltennummern auf allen Seiten gleich sind (Mettlach: Folgeseiten ohne Kopf).
+    Mit ``strategie`` (Welle 54) ohne Vorprüfung des Rasters; ``quer`` kippt die Tabelle (Zeile i = Spalte i)."""
     from ausschreibungen.importer import pdf_struktur as ps
 
-    senkrecht, waagrecht = ps._tabellenlinien(seite.get_drawings())
-    if senkrecht < 3 or waagrecht < 3:
-        return []
+    if strategie is None:
+        senkrecht, waagrecht = ps._tabellenlinien(seite.get_drawings())
+        if senkrecht < 3 or waagrecht < 3:
+            return []
     try:
-        gefunden = seite.find_tables().tables
+        gefunden = (seite.find_tables(strategy=strategie) if strategie else seite.find_tables()).tables
     except Exception:  # noqa: BLE001 - ohne Tabelle keine Zeilen
         return []
     tabellen = []
     for tab in gefunden:
         daten = [[_zelle(c, silbentrennung) for c in z] for z in tab.extract()]
+        if quer and daten:
+            breite = max(len(z) for z in daten)
+            daten = [[z[i] if i < len(z) else "" for z in daten] for i in range(breite)]
         daten = [z for z in daten if any(z)]
         if len(daten) >= 1 and max(len(z) for z in daten) >= 3:
             tabellen.append(daten)
     return tabellen
 
 
-def tabellen_zeilen(pdf: bytes, stelle: Stelle) -> list[Zeile]:
-    """Auftragszeilen aller Tabellen des PDFs."""
+def _wort_tabellen(seite, grenzen: tuple[tuple[str, float, str], ...]) -> list[list[list[str]]]:
+    """Zeilen aus ``find_tables`` (waagrechte Linien), Zellen aus den Wörtern über feste linke Grenzen (Welle 54). Ganze Wörter,
+    anders als ``strategy="text"``, das Wörter an Spaltenrändern zerschneidet („Werni | gerode“)."""
+    try:
+        gefunden = seite.find_tables().tables
+    except Exception:  # noqa: BLE001 - ohne Tabelle keine Zeilen
+        return []
+    woerter = seite.get_text("words")
+    tabellen = []
+    for tab in gefunden:
+        hoehe = tab.bbox[3] - tab.bbox[1]
+        daten = []
+        for reihe in tab.rows:
+            _, oben, _, unten = reihe.bbox
+            if len(tab.rows) > 2 and unten - oben > hoehe / 2:
+                continue  # Rahmen um die ganze Tabelle, keine Zeile
+            zellen: list[list[tuple]] = [[] for _ in grenzen]
+            for w in woerter:
+                if oben <= (w[1] + w[3]) / 2 <= unten and w[0] >= tab.bbox[0] - 1:
+                    i = max((j for j, (_, x, _) in enumerate(grenzen) if w[0] >= x), default=None)
+                    if i is not None:
+                        zellen[i].append(w)
+            zeile = [h.norm(" ".join(w[4] for w in sorted(z, key=lambda w: (round(w[3] / 3), w[0])))) or "" for z in zellen]
+            if any(zeile):
+                daten.append(zeile)
+        if daten:
+            tabellen.append(daten)
+    return tabellen
+
+
+def tabellen_zeilen(pdf: bytes, stelle: Stelle, datei: str = "") -> list[Zeile]:
+    """Auftragszeilen aller Tabellen des PDFs (``datei``: „Adresse | Linktext“, nur für ``Stelle.spalten_x_datei``)."""
     import pymupdf
 
     doc = pymupdf.open(stream=pdf, filetype="pdf")
     if stelle.textmuster:
         return _text_zeilen("\n".join(s.get_text() for s in doc), stelle)
+    worte = bool(stelle.spalten_x) and (not stelle.spalten_x_datei or bool(re.search(stelle.spalten_x_datei, datei, re.I)))
     zeilen: list[Zeile] = []
     kopf: list[str] | None = None
     felder: dict[str, int] = {}
+    if worte:
+        kopf = [k for _, _, k in stelle.spalten_x]
+        felder = {f: i for i, (f, _, _) in enumerate(stelle.spalten_x) if f != "-"}
     for seite in doc:
-        for daten in _rohtabellen(seite, stelle.silbentrennung):
+        roh = _wort_tabellen(seite, stelle.spalten_x) if worte else _rohtabellen(seite, stelle.silbentrennung, stelle.strategie, stelle.quer)
+        for daten in roh:
             kopfzeilen = []
             while daten and _ist_kopf(daten[0]) and not (stelle.eine_kopfzeile and (kopfzeilen or not KOPFWORT.search(daten[0][0]))):
                 kopfzeilen.append(daten.pop(0))
-            if kopfzeilen:
+            if kopfzeilen and not worte:
                 breite = max(len(z) for z in kopfzeilen)
                 kopf = [" ".join(z[i] for z in kopfzeilen if i < len(z) and z[i]) for i in range(breite)]
                 felder = dict(stelle.spalten) or _zuordnung(kopf, stelle.koepfe)
@@ -337,13 +431,22 @@ def tabellen_zeilen(pdf: bytes, stelle: Stelle) -> list[Zeile]:
     return zeilen
 
 
+# Felder, die ``Stelle.textmuster`` als benannte Gruppen liefern kann (Reihenfolge = Reihenfolge im Volltext); Welle 54: über
+# gegenstand, nummer, unternehmen hinaus auch Maßnahme, Verfahren, Ort, Umfang, Zeitraum, Auftraggeber (Landratsamt Schmalkalden-
+# Meiningen: „Ort der Ausführung“ nennt die Maßnahme, der Gegenstand nur das Gewerk)
+_TEXT_KOEPFE = {"massnahme": "Maßnahme", "gegenstand": "Auftragsgegenstand", "nummer": "Vergabenummer",
+                "unternehmen": "Auftragnehmer", "verfahren": "Vergabeverfahren", "ort": "Ort der Ausführung",
+                "umfang": "Art und Umfang", "zeitraum": "Zeitraum", "auftraggeber": "Auftraggeber"}
+
+
 def _text_zeilen(text: str, stelle: Stelle) -> list[Zeile]:
     """Forchheim: Absätze statt einer Tabelle; das Datum der Unterschrift („Forchheim, den 03.11.2026“) gibt nur das Jahr."""
     text = re.sub(r"[ \t]+\n", "\n", text)
     jahr = re.search(r"\bden\s+\d{1,2}\.\d{1,2}\.(20\d\d)", text)
-    koepfe = {"gegenstand": "Auftragsgegenstand", "nummer": "Vergabenummer", "unternehmen": "Auftragnehmer"}
-    return [Zeile({f: h.norm(m.group(f)) or "" for f in koepfe}, dict(koepfe), jahr=int(jahr.group(1)) if jahr else None)
-            for m in re.finditer(stelle.textmuster, text)]
+    muster = re.compile(stelle.textmuster)
+    koepfe = {f: k for f, k in _TEXT_KOEPFE.items() if f in muster.groupindex}
+    return [Zeile({f: h.norm(m.group(f) or "") or "" for f in koepfe}, dict(koepfe), jahr=int(jahr.group(1)) if jahr else None)
+            for m in muster.finditer(text)]
 
 
 def stand_der_datei(pdf: bytes, url: str, linktext: str) -> date | None:
@@ -393,7 +496,7 @@ def eintraege_der_datei(pdf: bytes, stelle: Stelle, url: str, linktext: str) -> 
     listenjahr = jahr_der_liste(linktext, url)
     alle_zum_stand = bool(stelle.stand_fuer_alle and re.search(stelle.stand_fuer_alle, linktext, re.I))
     ergebnis: dict[str, Eintrag] = {}
-    for z in tabellen_zeilen(pdf, stelle):
+    for z in tabellen_zeilen(pdf, stelle, f"{url} | {linktext}"):
         if z.datum is None:
             jahr = z.jahr or listenjahr or (stand.year if alle_zum_stand and stand else None)
             if jahr is None or jahr < JAHR_AB:
@@ -517,6 +620,9 @@ _VERFAHREN = (
 def pdf_links(seite: bytes, seiten_url: str, stelle: Stelle) -> list[tuple[str, str]]:
     """(Adresse, Linktext) der Sammel-PDFs auf der Vergabeseite, ohne Doppelte."""
     text = seite.decode("utf-8", "replace")
+    # Welle 54: relative Links gelten gegen ``<base href>``, wenn die Seite eins setzt (Sankt Georg, Engagement Global)
+    if b := re.search(r'<base\b[^>]*href="([^"]+)"', text, re.I):
+        seiten_url = urljoin(seiten_url, html_modul.unescape(b.group(1)))
     links: dict[str, str] = {}
     for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', text, re.S | re.I):
         url = urljoin(seiten_url, html_modul.unescape(m.group(1)))

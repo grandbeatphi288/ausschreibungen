@@ -122,6 +122,13 @@ class Liste:
     # Welle 52 (03.12.2026, Stadtwerke Schwerin): Regex auf das HTML einer Tabellenzeile; die Treffer fallen vor dem Lesen weg
     # (Spaltenbeschriftung für Handys ``<span class="th-mobile …">Bezeichnung</span>`` in jeder Zelle). Die Rohdatei bleibt byte-genau
     zelle_ohne: str | None = None
+    # Welle 54 (04.12.2026, Wilhelmshaven „7. Oktober 2026“): ``datum_muster`` trifft auch ein Datum mit Monatsnamen. Es gilt nur
+    # als Veröffentlichung, nicht in der Quell-ID (die bestehenden Einträge behalten ihre Quell-ID ohne Datum)
+    datum_lang: bool = False
+    # Welle 54 (Stadtwerke Neustadt in Holstein, Elementor „price-table“): die Tabelle steht spaltenweise, je Spalte ein Block mit
+    # Kopf und Werten. (Regex auf einen Spaltenblock, Regex mit Gruppe 1 = Kopf, Regex mit Gruppe 1 = Wert); Wert i aller Spalten
+    # ist eine Zeile, sie wird wie eine Tabellenzeile gelesen (Rohdatei: daraus gebaute ``<tr>`` für Kopf und Zeile)
+    spalten_bloecke: tuple[str, str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -247,10 +254,29 @@ OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de
                         "catalysis.de", "entsorgung.luebeck.de", "hhva.de"})
 
 
-def veroeffentlichung(zeilen_: list[str], muster: str | None, host: str, ordnertag: datetime | None = None) -> datetime | None:
+_MONATE = {m: i for i, m in enumerate(("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september",
+                                       "oktober", "november", "dezember"), start=1)}
+
+
+def _datum_lang(zeilen_: list[str], muster: str) -> date | None:
+    """Welle 54: erstes Datum „7. Oktober 2026“ im Treffer der ersten passenden Zeile (``Liste.datum_lang``)."""
+    for z in zeilen_:
+        if (m := re.search(muster, z, re.I)) and (d := re.search(r"(\d{1,2})\.\s*([A-Za-zäÄ]+)\s+(20\d\d)", m.group(0))):
+            if (monat := _MONATE.get(d.group(2).lower())):
+                try:
+                    return date(int(d.group(3)), monat, int(d.group(1)))
+                except ValueError:
+                    return None
+    return None
+
+
+def veroeffentlichung(zeilen_: list[str], muster: str | None, host: str, ordnertag: datetime | None = None,
+                      lang: bool = False) -> datetime | None:
     """Veröffentlichung eines Blocks: das Datum des Blocks, wenn es eine ist. Tag der Erteilung (Kirchlinteln „(erteilt am …“),
     Unterschrift („Schiltach, den …“) und die Stellen in ``OHNE_DATUM`` sind keine; dann gilt auch der Ordnertag nicht, denn
-    er trug bisher dieses Datum. Ohne Datum im Block der Ordnertag (Liste der Quelle)."""
+    er trug bisher dieses Datum. Ohne Datum im Block der Ordnertag (Liste der Quelle). ``lang``: ``Liste.datum_lang``."""
+    if lang and muster and host not in OHNE_DATUM and (d := _datum_lang(zeilen_, muster)):
+        return kd._berlin(d)
     datum, echt = datum_mit_art(zeilen_, muster)
     if datum is None:
         return None if host in OHNE_DATUM else ordnertag
@@ -349,6 +375,22 @@ def _tabellenzeilen(roh: bytes, von: int, bis: int, liste: Liste) -> Iterator[tu
             yield von + t.start() + z.start(), z.group(0), kopf, gruppe
 
 
+def _spalten_zeilen(roh: bytes, von: int, bis: int, liste: Liste) -> Iterator[tuple[int, bytes, bytes]]:
+    """Welle 54: (Position, Zeile, Kopfzeile) aus spaltenweisen Blöcken (``liste.spalten_bloecke``), als ``<tr>`` gebaut."""
+    block, kopf_m, wert_m = (x.encode() for x in liste.spalten_bloecke)
+    spalten = []
+    for m in re.finditer(block, roh[von:bis], re.I | re.S):
+        k = re.search(kopf_m, m.group(0), re.I | re.S)
+        spalten.append((von + m.start(), k.group(1).strip() if k else b"",
+                        [w.group(1).strip() for w in re.finditer(wert_m, m.group(0), re.I | re.S)]))
+    if not spalten:
+        return
+    kopf = b"<tr>" + b"".join(b"<th>" + k + b"</th>" for _, k, _ in spalten) + b"</tr>"
+    for i in range(max(len(w) for _, _, w in spalten)):
+        zeile = b"<tr>" + b"".join(b"<td>" + (w[i] if i < len(w) else b"") + b"</td>" for _, _, w in spalten) + b"</tr>"
+        yield spalten[0][0], zeile, kopf
+
+
 def _ohne(html: bytes, liste: Liste) -> bytes:
     """Welle 52: HTML der Tabellenzeile ohne die Treffer von ``liste.zelle_ohne``."""
     return re.sub(liste.zelle_ohne.encode(), b"", html, flags=re.I | re.S) if liste.zelle_ohne else html
@@ -364,7 +406,9 @@ def bloecke(roh: bytes, seiten_url: str, liste: Liste) -> list[Block]:
     von, bis = _bereich(roh, liste)
     rubriken = [(m.start(), m.group(0)) for m in re.finditer(liste.rubrik.encode(), roh, re.I | re.S)] if liste.rubrik else []
     praefix = f"{host_kurz(seiten_url)}{liste.quell_pfad or _pfad(seiten_url)}"
-    if liste.tabelle:
+    if liste.spalten_bloecke:
+        kandidaten = [(a, fragment, kopf, None) for a, fragment, kopf in _spalten_zeilen(roh, von, bis, liste)]
+    elif liste.tabelle:
         kandidaten = [(a, fragment, kopf, gruppe if gruppe is not None else next((r for pos, r in reversed(rubriken) if pos < a), None))
                       for a, fragment, kopf, gruppe in _tabellenzeilen(roh, von, bis, liste)]
     else:
@@ -1905,13 +1949,14 @@ STELLEN: tuple[Stelle, ...] = (
         pflicht=r"Auftragnehmers?\s*:", art=_V, auftraggeber=(), auftraggeber_rubrik=((r"Auftraggeber\s+(.+)", r"\1"),)),)),
     # 209 Stadt Wilhelmshaven (NOLIS, in ZUSATZ["kommunal-nolis"]) „Ausschreibungen + Vergaben“: nur der dritte Kasten „Nachträgliche
     # Veröffentlichung von beschränkten Ausschreibungen und Verhandlungsvergaben“, je Eintrag ein NOLIS-Textbaustein (Titel, Datum als
-    # „7. Oktober 2026“, Text mit „Vergabebekanntmachung gemäß §30 UVgO“, „Auftragnehmer:“ bzw. nur TED-Link). Das Datum mit
-    # Monatsnamen liest ``datum_muster`` nicht (Erweiterung, siehe Bericht). Auftraggeber im Text ist der Eigenbetrieb TBW.
-    # Welle 53 (03.12.2026)
+    # „7. Oktober 2026“, Text mit „Vergabebekanntmachung gemäß §30 UVgO“, „Auftragnehmer:“ bzw. nur TED-Link). Auftraggeber im Text ist
+    # der Eigenbetrieb TBW. Welle 53 (03.12.2026); Welle 54: das Datum mit Monatsnamen als Veröffentlichung (``datum_lang``, nicht in
+    # der Quell-ID)
     Stelle("wilhelmshaven.de", "Stadt Wilhelmshaven", "NI", (Liste(
         "/rathaus-verwaltung/ausschreibungen-vergaben/", r'<div class="style2 managerbox block-textbaustein',
         bereich=(r'title="Nachträgliche Veröffentlichung von beschränkten', r'<aside id="info"'), art=_V, auftraggeber=(),
-        auftraggeber_text=((r"Technische Betriebe Wilhelmshaven|^Auftraggeber:\s*TBW\b", "Technische Betriebe Wilhelmshaven"),)),)),
+        auftraggeber_text=((r"Technische Betriebe Wilhelmshaven|^Auftraggeber:\s*TBW\b", "Technische Betriebe Wilhelmshaven"),),
+        datum_muster=r"^\d{1,2}\.\s*[A-Za-zäÄ]+\s+20\d\d$", datum_lang=True),)),
     # 210 Stadt Fürstenwalde/Spree (Verwaltungsportal, in ZUSATZ["kommunal-verwaltungsportal"]) „Vergebene Aufträge“: Abschnitte
     # Lieferungen/Dienstleistungen (§ 30 UVgO, derzeit leer) und Bauleistungen (§ 20 Abs. 3 VOB/A); je Auftrag ein Aufklappkasten
     # (``details``) mit Verfahren, Gegenstand, Ort, Umfang, Zeitraum, Auftragnehmer und „veröffentlicht: TT.MM.JJJJ“.
@@ -1984,6 +2029,15 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("havag.com", "Hallesche Verkehrs-AG (HAVAG)", "ST", (Liste(
         "/service-infos-themen/geschaeftskunden/ausschreibungen/vergebene-auftraege", r"<h3[^>]*>\s*Vergabenummer:", titel=(r"Auftragsgegenstand",),
         ende=r"</main>", art=_V, auftraggeber=()),), www=False),
+    # === Welle 54 (04.12.2026) ===
+    # 084 Stadtwerke Neustadt in Holstein „Ausschreibung“, Abschnitt „Vergebene Aufträge“: die Tabelle steht spaltenweise (Elementor
+    # „price-table“, je Spalte Kopf und Werte als Aufzählung: Ort der Ausführung, Vergabeordnung, Verfahrensart, Auftragsgegenstand,
+    # beauftragtes Unternehmen), gelesen über ``spalten_bloecke``. Ein leerer Wert (``&nbsp;``) ist eine leere Zelle; kein Datum.
+    # Die Spalten „beabsichtigte beschränkte Ausschreibungen“ darunter sind derzeit leer
+    Stelle("swnh.de", "Stadtwerke Neustadt in Holstein", "SH", (Liste(
+        "/unternehmen/ausschreibung/", r"elementor-price-table", bereich=(r">\s*Vergebene Aufträge\s*<", r"beabsichtigte beschr"),
+        spalten_bloecke=(r'<div class="elementor-price-table">.*?</ul>', r"__heading[^>]*>(.*?)<", r"<li\b[^>]*>(.*?)</li>"),
+        titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -2130,7 +2184,7 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
         if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
             antwort = self.abrufer.get(ziel)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
-        yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=veroeffentlichung(b.zeilen, liste.datum_muster, host_kurz(abschnitt)),
+        yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=veroeffentlichung(b.zeilen, liste.datum_muster, host_kurz(abschnitt), lang=liste.datum_lang),
                          daten={"seite": abschnitt, "block": b.fragment.decode("utf-8", "surrogateescape"),
                                 "rubrik": b.rubrik.decode("utf-8", "surrogateescape") if b.rubrik is not None else None,
                                 "kopf": b.kopf.decode("utf-8", "surrogateescape") if b.kopf is not None else None})
@@ -2249,7 +2303,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         vergabeordnung=ordnung,
         auftragsart=wb._auftragsart(ordnung, titel, text[:800]),
         angebotsfrist=frist,
-        veroeffentlicht_am=veroeffentlichung(z, liste.datum_muster, stelle.host, veroeffentlicht_am),
+        veroeffentlicht_am=veroeffentlichung(z, liste.datum_muster, stelle.host, veroeffentlicht_am, lang=liste.datum_lang),
         volltext=text,
         volltext_quelle="seite",
         bundesland=stelle.land,

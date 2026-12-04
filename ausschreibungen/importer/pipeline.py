@@ -28,7 +28,8 @@ Erkennung je Datei (Idempotenz, Abschnitt 6):
    (Grundlage für Reparse nach Parser- oder Schemaänderung), Eintrag in den Fehlerbeispielen
    des Laufs und eine ``warnung`` (Art ``import``).
 5. Quellenfehler (13.11.2026): Nennt die Bekanntmachung selbst keinen Auftraggeber (z. B.
-   vergebene Aufträge von sbvpbw, die nur den Auftragnehmer nennen), scheitert die Validierung
+   vergebene Aufträge von sbvpbw, die nur den Auftragnehmer nennen) oder seit 04.12.2026 keinen Titel
+   (service.bund-Eintrag mit leerer Überschrift), scheitert die Validierung
    genauso – kein Datensatz, die Pflichtfelder bleiben Pflicht. Gezählt wird das aber getrennt
    (``quellenfehler``, Beispiele in ``details``, Hinweis der Stufe ``info``) und setzt den Lauf
    nicht auf ``fehler``. Ausnahme: Häufen sich die Fälle bei einer Plattform (mehr als
@@ -95,7 +96,8 @@ FEHLERBEISPIELE_MAX = 50
 NICHT_IMPORTIEREN = frozenset({"_logs"})
 ABRUFTAG = "abruftag"  # veroeffentlicht_herkunft: Ordnertag verworfen (importer/datum.py)
 # Quellenfehler: fehlendes Pflichtfeld, das die Quelle selbst nicht angibt (Feld → Bezeichnung)
-QUELLENFEHLER_FELDER = {"auftraggeber_name": "ohne Auftraggeber"}
+# 04.12.2026: auch der Titel (service.bund SIB: Eintrag mit leerer Überschrift und „Zur Ausschreibung ''“ schon in der Quelle)
+QUELLENFEHLER_FELDER = {"auftraggeber_name": "ohne Auftraggeber", "titel": "ohne Titel"}
 QUELLENFEHLER_MIN = 5  # bis zu so vielen je Plattform und Lauf nie auffällig
 QUELLENFEHLER_ANTEIL = 0.05  # darüber hinaus auffällig ab diesem Anteil an den Dateien der Plattform
 DATEI_ARTEN = ("neu", "version", "aktualisiert", "uebersprungen", "fehler", "quellenfehler")

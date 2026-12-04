@@ -215,6 +215,10 @@ class Liste:
     # Stadtentwässerung), Verfahren, Leistung und Unternehmen nennt, dazu „Bekanntmachung TT.MM.JJJJ“. Das PDF kommt als
     # Dokument in die Rohdatei (wie DOCX); Regex auf seinen Text, Gruppe 1 ist der Auftraggeber
     pdf_auftraggeber: str | None = None
+    # Welle 54 (04.12.2026, Heidenau „VOB/A §20“, RKiSH, KWL Lübeck): der Linktext sagt nichts über den Gegenstand, er steht nur im
+    # verlinkten PDF. Das PDF kommt wie bei ``pdf_auftraggeber`` als Dokument in die Rohdatei; Regex auf seinen Text, Gruppe 1 ist
+    # der Titel (Zeilenumbrüche werden Leerzeichen). Ohne Treffer bleibt der Titel der Liste
+    titel_pdf: str | None = None
     # 29.11.2026 (Landkreis Oldenburg): vor der Vergabeseite steht zeitweise eine Hinweisseite; ``h.hinweisseite_ziel`` folgt
     # ihrem Link
     hinweisseite: bool = False
@@ -895,7 +899,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         gelesen = {abschnitt}
         while True:
             yield [h.Eintrag(schluessel=e.qid, veroeffentlicht_am=kd._berlin(e.datum),
-                             daten={"titel": e.titel, "seite": abschnitt, "url": e.url, "pdf": e.pdf, "ohne_detail": liste.zeilen or _gesperrt(liste, e.url),
+                             daten={"titel": e.titel, "seite": abschnitt, "url": e.url, "pdf": e.pdf and not liste.titel_pdf, "ohne_detail": liste.zeilen or _gesperrt(liste, e.url),
                                     "li": e.fragment.decode("utf-8", "surrogateescape"),
                                     "kontext": e.kontext.decode("utf-8", "surrogateescape") if e.kontext is not None else None})
                    for e in eintraege_der_seite(antwort.content, abschnitt, liste)]
@@ -940,7 +944,8 @@ class KommunalLinksAdapter(h.ListenAdapter):
             if antwort.status_code in (404, 410):
                 raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
             h.antwort_pruefen(antwort, f"Detailseite {eintrag.schluessel}")
-            if begleit.ist_pdf(antwort.content) and not stelle_und_liste(self.familie, d["seite"])[1].pdf_auftraggeber:
+            lst = stelle_und_liste(self.familie, d["seite"])[1]
+            if begleit.ist_pdf(antwort.content) and not (lst.pdf_auftraggeber or lst.titel_pdf):
                 datei = str(antwort.url)  # IONAS: das Dokument ist die Datei selbst
             else:
                 seite = antwort.content
@@ -1043,6 +1048,14 @@ def pdf_links(familie: Familie, rohdaten: bytes) -> list[str]:
             links.append(urljoin(eintraege[0].url, "/" + quote(wert.lstrip("/"), safe="/")))
         elif re.search(r"\.pdf(?:$|\?)", a, re.I) or (familie.datei_links and re.search(familie.datei_links, a)):
             links.append(urljoin(eintraege[0].url, a))
+    # Welle 54 (IONAS Seehausen, Baumholder): das Download-Widget ``<filterable-downloads :initial-download-items="[…]">`` nennt
+    # seine Dateien nur im JSON des Attributs (``downloadHref``), nicht als Links
+    from lxml import html as lxml_html
+
+    for m in re.finditer(r'downloadHref(?:&quot;|")\s*:\s*(?:&quot;|")(.+?)(?:&quot;|")', lxml_html.tostring(bereich, encoding="unicode")):
+        wert = html_modul.unescape(m.group(1)).replace("\\/", "/")
+        if re.search(r"\.pdf(?:$|\?)", wert, re.I):
+            links.append(urljoin(eintraege[0].url, wert))
     return list(dict.fromkeys(l for l in links if host_kurz(l) in (host_kurz(eintraege[0].url), liste.detail_datei_host)))
 
 
@@ -1134,18 +1147,23 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     tag = None
     ted = None
     pdf_name = pdf_html = None  # ``Liste.pdf_auftraggeber``
+    aus_pdf = False  # ``Liste.pdf_auftraggeber`` bzw. ``Liste.titel_pdf``: der Volltext ist der Text des PDFs
     if seite is not None and not ist_html(seite):
         # Der Link zeigt direkt auf ein Dokument (NOLIS Neuenkirchen: DOCX): Titel aus der Liste, Text aus dem Dokument
-        if liste.pdf_auftraggeber and begleit.ist_pdf(seite):
+        if (liste.pdf_auftraggeber or liste.titel_pdf) and begleit.ist_pdf(seite):
             from ausschreibungen.importer.text import pdf_inhalt
 
+            aus_pdf = True
             pdf_text, pdf_html = pdf_inhalt(seite)
             pdf_zeilen = [z for z in (h.norm(z) for z in pdf_text.split("\n")) if z]
-            if not (m := re.search(liste.pdf_auftraggeber, pdf_text)):
-                raise ValueError(f"{familie.kennung}: kein Auftraggeber im PDF ({e.url})")
-            pdf_name = h.norm(m.group(1))
-            if pdf_zeilen and (d := re.match(r"Bekanntmachung\s+(\d{1,2}\.\d{1,2}\.\d{4})$", pdf_zeilen[0])):
-                e.datum = h.datum_de(d.group(1))
+            if liste.pdf_auftraggeber:
+                if not (m := re.search(liste.pdf_auftraggeber, pdf_text)):
+                    raise ValueError(f"{familie.kennung}: kein Auftraggeber im PDF ({e.url})")
+                pdf_name = h.norm(m.group(1))
+                if pdf_zeilen and (d := re.match(r"Bekanntmachung\s+(\d{1,2}\.\d{1,2}\.\d{4})$", pdf_zeilen[0])):
+                    e.datum = h.datum_de(d.group(1))
+            if liste.titel_pdf and (m := re.search(liste.titel_pdf, pdf_text, re.S)):
+                titel = h.norm(m.group(1).replace("\n", " ")) or titel
             zeilen = [titel, *pdf_zeilen]
         else:
             zeilen += word_zeilen(seite) or []
@@ -1238,7 +1256,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
         veroeffentlicht_am=None if stelle.host in OHNE_DATUM else (tag.astimezone(h.BERLIN) if tag else None) or kd._berlin(e.datum)
         or (None if stelle.host in OHNE_TITELDATUM else veroeffentlicht_am),  # der Ordnertag trug bisher das Datum aus dem Titel
         volltext=text or None,
-        volltext_quelle="pdf" if pdf_name else "seite",
+        volltext_quelle="pdf" if aus_pdf else "seite",
         volltext_html=pdf_html,
         bundesland=stelle.land,
         land="DE",
@@ -2327,9 +2345,13 @@ KOMMUNAL_SONSTIGE = Familie(
         Stelle("suessen.de", "Stadt Süßen", "BW", (_so18(
             "/home/wirtschaft/europaweite+ausschreibung.html", r"^/site/Suessen-Internet/get/params_E-?\d+_Dattachment/\d+/.+\.pdf$",
             linktext_ohne_endung=True, art=_A),)),
-        # 110 Bergkirchen: digitalfabriX-CMS, PDFs /media/<n>/…pdf unter „Information über Auftragsvergaben“ (ex post)
+        # 110 Bergkirchen: „Information über Auftragsvergaben“ (ex post). Welle 54 (04.12.2026): die Website ist auf TYPO3 umgezogen
+        # (alte Seite /aktuelles-aus-bergkirchen/ausschreibungen/ HTTP 404), Dateiliste mit PDFs unter /fileadmin, Linktext
+        # „Information über die Auftragsvergabe <Gegenstand> (Dateiname: …)“; der Abschnitt „Aktuelle Ausschreibungen“ bleibt außen vor
         Stelle("bergkirchen.de", "Gemeinde Bergkirchen", "BY", (_so18(
-            "/aktuelles-aus-bergkirchen/ausschreibungen/", r"^/media/\d+/.+\.pdf$"),)),
+            "/buergerservice-politik/rathaus/ausschreibungen", r"^/fileadmin/Gemeinde/Dateien/Ausschreibungen/.+\.pdf$", art=_V,
+            bereich=(r">\s*Information über Auftragsvergaben\s*<", r">\s*Aktuelle Ausschreibungen\s*<|</main>|<footer"),
+            titel_vorspann=r"Information über (?:die )?Auftragsvergabe\s*(?:zur?\s+|für\s+)?", titel_nachspann=r"\s*\(Dateiname:.*$"),)),
         # 125 Karlsdorf-Neuthard: Abschnitte „Vorabbekanntmachungen“ (§ 19 Abs. 5 VOB/A, beabsichtigt) und „Bekanntmachung erfolgter
         # Vergaben“ (§ 20 Abs. 3); PDFs /resources/ecics_<n>.pdf; subreport-ELViS-Teil per JS (ignoriert)
         Stelle("karlsdorf-neuthard.de", "Gemeinde Karlsdorf-Neuthard", "BW", (_so18(
@@ -2562,14 +2584,13 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     Stelle("augustusburg.de", "Stadt Augustusburg", "SN", (_so18(
         "/stadt/rathaus/aktuelles/meldungen/aktuelle-ausschreibungen-fuer-sanierung-turnhalle-regenbogengymnasium-in-augustusburg/",
         r"^/dateien/seitengenerator/[0-9a-f]+/.+\.pdf$", datei_host="daten2.verwaltungsportal.de", art=_A, bereich=(r"<h1", r"<footer")),)),
-    Stelle("amt-demmin-land.de", "Amt Demmin-Land", "MV", (_so18(
-        "/rechtsgrundlagen/richtlinien/59927/vorab-bekanntmachung-gem.--20-abs.-4-vob-a-vergabe-von-bauleistungen",
-        r"^/dateien/legalframework/[\d/]+/[^/]+\.pdf$", datei_host="daten.verwaltungsportal.de", art=_P),
+    # Welle 54 (04.12.2026): die eigene Liste der Vorab-Bekanntmachung 59927 ist weg (Seite HTTP 404, in der Rubrik nicht mehr geführt)
+    Stelle("amt-demmin-land.de", "Amt Demmin-Land", "MV", (
         # Welle 39 (29.11.2026): die ganze Rubrik „Ausschreibung & Vergabe“ (je Gemeinde aufklappbar), Einträge mit Detailseite, deren
-        # Link zur Datei den Gegenstand nennt; die Vorab-Bekanntmachung 59927 steht schon als eigene Liste darüber
+        # Link zur Datei den Gegenstand nennt; 59927 bleibt ausgeschlossen (stand bis Welle 54 als eigene Liste darüber)
         _so18("/rechtsgrundlagen/3/richtlinien.html", r"^/rechtsgrundlagen/richtlinien/\d+/.+$", ausschluss=r"richtlinien/59927/",
               art_muster=((r"Zuschlag", _V), (r"Vorab-Bekanntmachung", _P)), titel_quelle='//tr[@class="data"]/td/a',
-              detail_datei_host="daten.verwaltungsportal.de", datum_detail=r"Bereitgestellt am.*?(\d{1,2}\.\d{1,2}\.\d{4})"))),
+              detail_datei_host="daten.verwaltungsportal.de", datum_detail=r"Bereitgestellt am.*?(\d{1,2}\.\d{1,2}\.\d{4})"),)),
     # Bekanntmachungslisten (Verwaltungsportal), nur Einträge mit Vergabebezug
     Stelle("amt-huerup.de", "Amt Hürup", "SH", (_so18(
         "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", nur_vergaben=True, ausschluss=r"Informationen zur Vergabe /"),)),
@@ -3717,20 +3738,23 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     Stelle("freilassing.de", "Stadt Freilassing", "BY", (Liste(
         "/bekanntmachungen/", r"^/wp-content/uploads/[^/]+\.pdf$", art=_V, bereich=(r">Vergebene Aufträge<", r">Ausschreibungen<")),)),
     # RKiSH „Vergaben“ (Contao, ``<base href>``): Abschnitt „Vergabebekanntmachungen“, je Vergabe ein PDF „Vergabebekanntmachung
-    # X-RKiSH-<Jahr>-<Nr> (MMJJ)“; Gegenstand und Auftragnehmer nur im PDF, Monat/Jahr in Klammern fällt aus dem Titel
+    # X-RKiSH-<Jahr>-<Nr> (MMJJ)“; Gegenstand und Auftragnehmer nur im PDF, Monat/Jahr in Klammern fällt aus dem Titel.
+    # Welle 54: Titel aus dem PDF („Auftragsgegenstand: …“); „Die Erstellung erfolgte am“ ist kein Veröffentlichungsdatum
     Stelle("rkish.de", "Rettungsdienst-Kooperation in Schleswig-Holstein gGmbH (RKiSH)", "SH", (Liste(
         "/vergaben.html", r"^/files/rkish/content/vergaben/[^/]+\.pdf$", art=_V, wurzel_relativ=True,
-        titel_nachspann=r"\s*\(\d{4}\)$"),)),
+        titel_nachspann=r"\s*\(\d{4}\)$", titel_pdf=r"Auftragsgegenstand:\s*(.+?)\s*Name und Sitz"),)),
     # Kulturprojekte Berlin „Ausschreibungen“: „Vergabebekanntmachung …“ als PDF auf dem Host kultur-projekte.berlin (Bekanntmachung
     # eines vergebenen Auftrags nach § 30 Abs. 1 UVgO)
     Stelle("kulturprojekte.berlin", "Kulturprojekte Berlin GmbH", "BE", (Liste(
         "/ausschreibungen/", r"^/wp-content/uploads/\d{4}/\d\d/Vergabebekanntmachung[^/]*\.pdf$", art_muster=((r"Vergabebekanntmachung", _V),),
         datei_host="kultur-projekte.berlin", titel_vorspann=r"Vergabebekanntmachung\s+", titel_nachspann=r"\s*\(Download als PDF\)$"),), www=False),
     # KWL GmbH Lübeck (gradwerk) „Ausschreibungen“: Abschnitt „Informationen über Auftragsvergaben“, Link ohne Linktext auf
-    # „/file/<Nr>-information-auftragsvergabe-vob-<Datum>.pdf“ (Gegenstand nur im PDF); Titel aus dem Dateinamen ohne Datum
+    # „/file/<Nr>-information-auftragsvergabe-vob-<Datum>.pdf“ (Gegenstand nur im PDF); Titel aus dem Dateinamen ohne Datum.
+    # Welle 54: Titel aus dem PDF, die Zeile unter „<Nr> Datum: …“ vor „Abl. Nr.“ (Parkhaus „Am Holstentor“, Rückbau)
     Stelle("kwl-luebeck.de", "KWL GmbH", "SH", (Liste(
         "/de/ausschreibungen", r"^/file/[^/]*information-auftragsvergabe[^/]*\.pdf$", art=_V,
-        titel_aus_datei=r"\s*\d{4} \d\d \d\d$", titel_nachspann=r"\s*\d{4} \d\d \d\d$"),), www=False),
+        titel_aus_datei=r"\s*\d{4} \d\d \d\d$", titel_nachspann=r"\s*\d{4} \d\d \d\d$",
+        titel_pdf=r"Datum:[^\n]*\n\s*([^\n]+?)\s+Abl\.\s*Nr\."),), www=False),
     # Tourismus-Service Grömitz (Contao) „Ausschreibungen“: Aufklappliste „Gesetzliche Grundlagen zu Auftragsvergaben nach § 20 VOB/A“,
     # Gegenstand im Akkordeon-Knopf, Datei über ``?_hash=…&p=<Pfad unter /files/>`` (Kennung je Abruf neu, die Datei liegt unter
     # /files/<p>)
@@ -3883,7 +3907,8 @@ IONAS = replace(IONAS, stellen=IONAS.stellen + (
         # 224 Verbandsgemeinde Seehausen (Altmark) „Publikationen“: Seiten je Veröffentlichung (meist Zuwendungsbescheide); vergebene
         # Aufträge sind „Auftragsbekanntmachung -<Gegenstand>-“ (§ 20 VOB/A, im PDF „Auftragnehmer“ genannt, geprüft 03.12.2026) und
         # „Bekanntgabe der Zuschlagserteilung (§ 20 (3) VOB/A)“ (Gegenstand im Text). Die PDFs stehen nur in den JSON-Daten des
-        # Download-Widgets (wie Baumholder) und werden nicht geladen; kein Datum. Welle 53 (03.12.2026)
+        # Download-Widgets (wie Baumholder); seit Welle 54 liest ``pdf_links`` sie dort (``downloadHref``) als Begleitdateien.
+        # Kein Datum. Welle 53 (03.12.2026)
         Stelle("seehausen-altmark.de", "Verbandsgemeinde Seehausen (Altmark)", "ST", (Liste(
             "/service-verwaltung/service/publikationen/",
             r"^/service-verwaltung/service/publikationen/(?:auftragsbekanntmachung|bekanntgabe-der-zuschlagserteilung)[^/]*/$", _V,
@@ -3903,6 +3928,15 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
             ausschluss=r"^(?!.*(?:Freihändige Vergabe|Zuschlagserteilung))|Geschäftszeichen(?!.*Auftrag Vergabe)", titel_quelle="liste",
             titel_vorspann=r"Auftragsbekanntmachung\s*-?\s*Freihändige Vergabe nach VOB/A\s*[-;]\s*(?:Geschäftszeichen:\s*[^;]*;\s*)?",
             titel_nachspann=r"[\s;]*Auftrag Vergabe$"),)),
+))
+
+# === Welle 54 (04.12.2026): Reste aus Welle 53 mit neuen Optionen (``titel_pdf``, ``downloadHref``) ===
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    # 233 Stadt Heidenau „Ausschreibungen“, Abschnitt „Vergebene Aufträge“: je Vergabe ein PDF unter /media/custom, Linktext nur
+    # „VOB/A §20“ bzw. „VOL/A §19“; der Gegenstand steht im PDF („Art und Umfang der Leistung: …“, ``titel_pdf``). Kein Datum
+    Stelle("heidenau.de", "Stadt Heidenau", "SN", (_ik(
+        "/Stadt-Rathaus/Rathaus/Ausschreibungen/", art=_V, bereich=(r"<h2>Vergebene Auftr", r"<h2|</main>|<footer"),
+        titel_pdf=r"Art und Umfang der Leistung:\s*([^\n]+)"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

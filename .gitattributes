@@ -156,3 +156,5 @@ tests/fixtures/kommunal-rss/** -text
 # Welle 43 (1.12.2026)
 tests/fixtures/bi-medien/** -text
 tests/fixtures/tu-dresden-vergaben/** -text
+# Quellfehler des Nachtlaufs 03.12.2026 (echte Rohdateien)
+tests/fixtures/quellfehler-0412/** -text

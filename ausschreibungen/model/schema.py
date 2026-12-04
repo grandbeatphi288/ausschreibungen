@@ -403,12 +403,15 @@ class Bekanntmachung(BaseModel):
             self.aufteilung_in_lose = True
         if self.bundesland is None and self.land == "DE":
             self.bundesland = bundesland_aus_nuts(self.nuts_codes)
+        # 04.12.2026 (RIB 621047 „11.01.2027 bis 28.07.2026“): Ein Zeitraum, dessen Ende vor dem Beginn liegt, ist ein Fehler der
+        # Quelle; welches Datum falsch ist, lässt sich nicht sagen. Wie bei Sachsen-Anhalt (25.11.2026) gilt keins von beiden,
+        # statt die ganze Bekanntmachung zu verwerfen. Die Rohdatei und der Volltext behalten den Originalwert.
         if (
             self.ausfuehrungsbeginn
             and self.ausfuehrungsende
             and self.ausfuehrungsende < self.ausfuehrungsbeginn
         ):
-            raise ValueError("Ausführungsende liegt vor dem Ausführungsbeginn")
+            self.ausfuehrungsbeginn, self.ausfuehrungsende = None, None
         return self
 
     def _bereinigen(self) -> None:
