@@ -208,7 +208,8 @@ class HadAdapter(h.ListenAdapter):
     def _online_liste(self, kategorie: str, startrow: int) -> bytes:
         antwort = self.abrufer.post(ONLINE, data=online_daten(kategorie, startrow), headers={"Referer": ONLINE})
         h.antwort_pruefen(antwort, f"Onlinesuche {kategorie} ab {startrow}")
-        if b"Bekanntmachungen gefunden" not in antwort.content and b"keine Bekanntmachungen" not in antwort.content.lower():
+        # leere Kategorie (Nachtlauf 04.12.2026, SQLP): „Es wurde keine passende Bekanntmachung gefunden.“
+        if not re.search(rb"Bekanntmachungen gefunden|keine (?:passende )?Bekanntmachung(?:en)? gefunden", antwort.content, re.I):
             raise RuntimeError(f"Onlinesuche {kategorie} ab {startrow}: keine Trefferliste in der Antwort (Seite umgebaut?)")
         return antwort.content
 

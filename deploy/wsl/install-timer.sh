@@ -16,18 +16,21 @@ PROJEKT="$(cd "$HIER/../.." && pwd)"
 ZIEL=/etc/systemd/system
 
 if [ "${1:-}" = "--remove" ]; then
-  sudo systemctl disable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer 2>/dev/null || true
-  sudo rm -f "$ZIEL/ausschreibungen-nacht.timer" "$ZIEL/ausschreibungen-nacht.service" "$ZIEL/ausschreibungen-unterlagen.timer" "$ZIEL/ausschreibungen-unterlagen.service"
+  sudo systemctl disable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer ausschreibungen-tag.timer 2>/dev/null || true
+  for unit in nacht unterlagen tag; do
+    sudo rm -f "$ZIEL/ausschreibungen-$unit.timer" "$ZIEL/ausschreibungen-$unit.service"
+  done
   sudo systemctl daemon-reload
   echo "Timer entfernt"
   exit 0
 fi
 
-for unit in ausschreibungen-nacht.service ausschreibungen-nacht.timer ausschreibungen-unterlagen.service ausschreibungen-unterlagen.timer; do
+# Tageslauf (05.12.2026): Plattformen mit `abruf: tag`, scripts/tageslauf.sh
+for unit in ausschreibungen-nacht.service ausschreibungen-nacht.timer ausschreibungen-unterlagen.service ausschreibungen-unterlagen.timer ausschreibungen-tag.service ausschreibungen-tag.timer; do
   sed -e "s|@USER@|$USER|g" -e "s|@HOME@|$HOME|g" -e "s|@PROJEKT@|$PROJEKT|g" "$HIER/$unit" | sudo tee "$ZIEL/$unit" >/dev/null
 done
 sudo systemctl daemon-reload
-sudo systemctl enable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer
+sudo systemctl enable --now ausschreibungen-nacht.timer ausschreibungen-unterlagen.timer ausschreibungen-tag.timer
 systemctl list-timers --no-pager ausschreibungen-nacht.timer
 echo "Nächster Lauf: $(systemctl show ausschreibungen-nacht.timer -p NextElapseUSecRealtime --value)"
 echo "Protokoll: ${AUSSCHREIBUNGEN_DATEN:-$HOME/daten}/logs/nachtlauf-<Datum>.log; manuell starten: sudo systemctl start ausschreibungen-nacht.service"

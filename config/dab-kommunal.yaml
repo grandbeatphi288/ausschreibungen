@@ -18,9 +18,14 @@ produktfamilie: Deutsches Ausschreibungsblatt / DAB-eVergabe
 rate_limit_sekunden: 5.0
 prioritaet: 2
 welle: 21
-status: aktiv
+# pausiert seit 05.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): der Server lässt unsere IP nach einer Pause eine
+# Anfrage durch und verweigert danach die Verbindung („Connection refused“, auch curl), tagsüber wie nachts; siehe
+# docs/sperren.md. Keine Umgehung; die Bestandsdaten bleiben.
+status: pausiert
 befund_nutzung: verbot
 befund_robots: erlaubt  # Disallow nur /typo3/, /dabl/, /bietercockpit-oeffnen u. a.; wlp.php, /VN/, /lookup/ frei (22.11.2026)
 befund_datum: 2026-11-22
 befund_quelle: https://www.deutsches-ausschreibungsblatt.de/agb
 freigabe: testphase
+# 05.12.2026 kurz im Tageslauf (abruf: tag), weil die Ablehnung zunächst nur abends/nachts auftrat; die Probe um 12:32
+# scheiterte ebenso. Wenn die Sperre endet: status aktiv, Abruf wieder im Nachtlauf.

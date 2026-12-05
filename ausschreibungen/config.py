@@ -34,6 +34,7 @@ Status = Literal["geplant", "welle", "aktiv", "gesperrt", "pausiert"]  # pausier
 Nutzungsbefund = Literal["frei", "eingeschraenkt", "verbot", "unbekannt"]
 RobotsBefund = Literal["erlaubt", "teilweise", "verbot", "keine", "unbekannt"]
 Freigabe = Literal["frei", "testphase", "keine"]
+Abrufzeit = Literal["nacht", "tag"]
 
 TESTPHASE_MINDESTABSTAND = 5.0
 
@@ -76,6 +77,12 @@ class PlattformKonfiguration(BaseModel):
         default=False,
         description="Nur für Spiegel: im Nachtlauf in eigener Kette parallel zum Original statt danach in dessen Kette "
         "(13.11.2026, cosinex-Satelliten: eigener Bestand, nacheinander würden sie das Zeitfenster der Nacht sprengen)",
+    )
+    abruf: Abrufzeit = Field(
+        default="nacht",
+        description="nacht: im Nachtlauf (19:00); tag: im Tageslauf (scripts/tageslauf.sh, 11:00), weil die Website "
+        "abends und nachts nicht antwortet (05.12.2026, DAB: Connection refused ab 19 Uhr, tagsüber 200). Die "
+        "Rohdateien übergibt die nächste Nacht.",
     )
     weitere_hosts: list[str] = Field(
         default_factory=list,

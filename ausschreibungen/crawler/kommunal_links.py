@@ -240,6 +240,13 @@ class Liste:
     # der Detailseite, Gruppe 1 ist das Datum)
     detail_datei_host: str | None = None
     datum_detail: str | None = None
+    # Welle 55 (05.12.2026, Ostfildern, cEasy): die Übersicht der Mitteilungen füllt erst JavaScript („0 Mitteilungen“), die
+    # Artikel stehen aber in der XML-Sitemap der Website. Die Liste ist dann die Sitemap: jede ``<loc>``-Adresse zählt als Link
+    # (Linktext = Adresse; Titel über ``titel_aus_datei`` bzw. die Detailseite)
+    sitemap: bool = False
+
+
+SITEMAP_LOC = re.compile(rb"<loc>\s*([^<\s]+)\s*</loc>", re.I)
 
 
 # dvv-Mastertemplates: ``/site/<Site>/get/params_E<Zahl>[_Dattachment]/<Nummer>/<Datei>``; die Zahl wechselt, Nummer und Datei nicht
@@ -728,6 +735,8 @@ def _zeilen_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Listene
 def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Listeneintrag]:
     if liste.zeilen:
         return _zeilen_der_seite(roh, seiten_url, liste)
+    if liste.sitemap:
+        roh = SITEMAP_LOC.sub(rb'<a href="\1">\1</a>', roh)
     skripte = _ausgeblendet(roh)
     muster = re.compile(liste.links, re.I)
     ergebnis: dict[str, Listeneintrag] = {}
@@ -1178,7 +1187,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
         if liste.titel_quelle != "liste" and (not familie.titel_aus_liste or liste.titel_quelle):
             quelle = liste.titel_quelle or familie.titel
             teile = [h.text(h.erstes(doc, x)) for x in (quelle if isinstance(quelle, tuple) else (quelle,))]
-            titel = " – ".join(t for t in teile if t) or titel
+            titel = " – ".join(dict.fromkeys(t for t in teile if t)) or titel  # Welle 55 (Ostfildern): Unterzeile = Überschrift nur einmal
             # 29.11.2026 (NOLIS Wedemark, Wangerooge, Ohrdruf): <h1> ist der Name der Website bzw. der Kommune, der Titel der
             # Meldung steht in der Liste
             # Welle 39 (Demmin-Land): der Link zur Datei heißt teils nur „Bekanntmachung“
@@ -3937,6 +3946,18 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("heidenau.de", "Stadt Heidenau", "SN", (_ik(
         "/Stadt-Rathaus/Rathaus/Ausschreibungen/", art=_V, bereich=(r"<h2>Vergebene Auftr", r"<h2|</main>|<footer"),
         titel_pdf=r"Art und Umfang der Leistung:\s*([^\n]+)"),)),
+))
+
+# === Welle 55 (05.12.2026): Lückenschluss der Städte-Liste (Plauen und Itzehoe weiter gesperrt, docs/sperren.md) ===
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Stadt Ostfildern (cEasy) „Vergaben <Monat> <Jahr>“: je Monat und Bereich eine Mitteilung (Kategorie „Vergabe“) mit Tabelle
+    # Projekt | Gewerk | Auftragnehmer | Ausführung | Vergabe (§ 20 Abs. 3 VOB/A, § 30 UVgO; sechs Monate vorgehalten). Die Übersicht
+    # /ausschreibungen-vergaben füllt erst JavaScript, die Mitteilungen stehen in der Sitemap (``sitemap``). Titel = Überschrift und
+    # Unterzeile („Vergaben im Bereich Planung“), Datum unter „Vergabe“ im Kopf der Mitteilung
+    Stelle("ostfildern.de", "Stadt Ostfildern", "BW", (Liste(
+        "/sitemap.site_1.xml", r"^/mitteilung/(?:[^/]*-)?Vergaben-[^/]*-article\d+$", _V, sitemap=True, titel_aus_datei=r"\s*article\d+$",
+        titel_quelle=("//h1[contains(@class,'card-title')]", "//div[contains(@class,'card-text')]/p[not(time)]"),
+        datum_detail=r"\nVergabe\s*\n\s*(\d{1,2}\.\d{1,2}\.\d{4})\n"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

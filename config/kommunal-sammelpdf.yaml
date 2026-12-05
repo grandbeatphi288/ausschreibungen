@@ -16,7 +16,7 @@ prioritaet: 3
 welle: 32
 status: aktiv
 befund_nutzung: unbekannt
-befund_robots: unbekannt
+befund_robots: teilweise  # media.gfz.de untersagt /gfz/v3/doc/ (Sammel-PDF des GFZ, Nachtlauf 04.12.2026); Testphasen-Freigabe
 befund_datum: 2026-11-28
 befund_quelle: https://www.stadt-diepholz.de/rathaus/aktuelles/auftragsvergaben/
 freigabe: testphase

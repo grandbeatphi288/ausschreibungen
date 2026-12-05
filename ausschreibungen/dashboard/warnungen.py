@@ -56,15 +56,16 @@ def crawlbare_kennungen(verzeichnis: Path = KONFIG_VERZEICHNIS) -> list[str]:
     )
 
 
-def crawl_gruppen(verzeichnis: Path = KONFIG_VERZEICHNIS) -> list[list[str]]:
+def crawl_gruppen(verzeichnis: Path = KONFIG_VERZEICHNIS, abruf: str = "nacht") -> list[list[str]]:
     """Crawlbare Plattformen gruppiert nach Host der ``basis_url`` (``config --crawlbar --gruppen``):
     Der Nachtlauf ruft die Gruppen parallel ab, die Plattformen einer Gruppe nacheinander. So bekommt
     kein Host mehr Anfragen, als sein Mindestabstand erlaubt, auch wenn zwei Konfigurationen
-    denselben Server nutzen. Reihenfolge wie ``crawlbare_kennungen``."""
+    denselben Server nutzen. Reihenfolge wie ``crawlbare_kennungen``. ``abruf``: nur Plattformen des
+    Nachtlaufs (``nacht``) oder des Tageslaufs (``tag``, ``--tagsueber``, 05.12.2026)."""
     from urllib.parse import urlsplit
 
     plattformen = lade_alle_plattformen(verzeichnis)
-    crawlbar = crawlbare_kennungen(verzeichnis)
+    crawlbar = [k for k in crawlbare_kennungen(verzeichnis) if plattformen[k].abruf == abruf]
 
     def host(k: str) -> str:
         return (urlsplit(plattformen[k].basis_url).hostname or k).lower().removeprefix("www.")

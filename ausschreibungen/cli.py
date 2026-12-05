@@ -35,7 +35,7 @@ def _cmd_config(args: argparse.Namespace) -> int:
 
         if args.gruppen:
             # eine Zeile je Host: der Nachtlauf startet die Zeilen parallel, eine Zeile nacheinander
-            for gruppe in crawl_gruppen(args.verzeichnis):
+            for gruppe in crawl_gruppen(args.verzeichnis, "tag" if args.tagsueber else "nacht"):
                 print(" ".join(gruppe))
             return 0
         if args.verfahrensangaben:
@@ -763,6 +763,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     p_config.add_argument("--crawlbar", action="store_true", help="nur Kennungen ausgeben, die der Nachtlauf abrufen soll")
     p_config.add_argument("--gruppen", action="store_true", help="mit --crawlbar: eine Zeile je Host (parallel abrufbare Gruppen)")
+    p_config.add_argument("--tagsueber", action="store_true", help="mit --gruppen: die Plattformen des Tageslaufs (abruf: tag)")
     p_config.add_argument("--verfahrensangaben", action="store_true", help="mit --crawlbar: nur Plattformen mit Verfahrensangaben (cosinex)")
     p_config.set_defaults(func=_cmd_config)
 

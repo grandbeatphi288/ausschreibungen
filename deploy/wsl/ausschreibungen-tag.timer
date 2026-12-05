@@ -1,0 +1,13 @@
+# Täglich 11:00 Ortszeit (seit 05.12.2026): Tageslauf für Plattformen mit `abruf: tag` (scripts/tageslauf.sh), nach
+# dem Ende der Unterlagen-Übergabe (~10:00). Persistent=true holt einen verpassten Lauf nach, sobald WSL wieder läuft.
+[Unit]
+Description=Ausschreibungen: Tageslauf um 11:00
+
+[Timer]
+OnCalendar=*-*-* 11:00:00
+Persistent=true
+AccuracySec=1min
+Unit=ausschreibungen-tag.service
+
+[Install]
+WantedBy=timers.target
