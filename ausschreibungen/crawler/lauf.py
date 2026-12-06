@@ -126,7 +126,11 @@ def lauf_ausfuehren(
                     break
                 _rohdatei_verarbeiten(adapter, status, ablage, roh, ergebnis, melden)
                 verarbeitet_im_auftrag += 1
-            if not rohdateien:
+            if not rohdateien and getattr(adapter, "leer_ist_fertig", False) is True:
+                # Welle 56 (Ratssysteme): eine Sitzung ohne Vergabe-Beschluss ist gelesen und erledigt
+                stand = "fertig"
+                melden("  keine Bekanntmachung in diesem Auftrag")
+            elif not rohdateien:
                 stand = "leer"
                 melden("  keine Rohdateien (Export noch nicht bereitgestellt oder Tag ohne Bekanntmachungen)")
             else:

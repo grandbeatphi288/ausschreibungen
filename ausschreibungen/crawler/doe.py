@@ -351,6 +351,7 @@ def _fabriken() -> dict:
         lmbv_einkauf,
         meinauftrag_rib,
         plattform_aumass,
+        ratssysteme,
         rib_ansicht,
         rib_informationen,
         service_bund,
@@ -395,6 +396,7 @@ def _fabriken() -> dict:
         kommunal_cross7.KENNUNG: kommunal_cross7.KommunalCross7Adapter,  # Welle 31
         kommunal_sammelpdf.KENNUNG: kommunal_sammelpdf.KommunalSammelpdfAdapter,  # Welle 32
         kommunal_rss.KENNUNG: kommunal_rss.KommunalRssAdapter,  # Welle 34
+        ratssysteme.KENNUNG: ratssysteme.RatssystemeAdapter,  # Welle 56
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,
         rib_ansicht.VergabeplattformBerlinAdapter.kennung: rib_ansicht.VergabeplattformBerlinAdapter,
         plattform_aumass.KENNUNG: plattform_aumass.PlattformAumassAdapter,

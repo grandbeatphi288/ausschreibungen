@@ -1,0 +1,22 @@
+# ratssysteme-sessionnet: Vergabebeschlüsse aus Ratsinformationssystemen (SessionNet von Somacos), Welle 56 (05.12.2026,
+# crawler/ratssysteme.py). Grundlage: Probelauf der Recherche-Sitzung vom 04.12.2026 (18 Systeme, 277 Vergaben mit
+# Auftragnehmer, rund 6 % davon in der Datenbank). Vergaben aus Ratsberichten zählen als vergebene Aufträge (Nutzer 26.11.2026).
+# Je Monat der Kalender, je vergangener Sitzung die Tagesordnung, je öffentlichem Vergabe-Punkt das Vorlage-PDF; Bekanntmachung
+# nur mit Auftragnehmer im Beschluss(vorschlag). Komm.ONE (<ort>-sitzungsdienst.komm.one) blockiert seit dem Probelauf und ist
+# nicht angebunden; Hosts auf demselben Server (``Stelle.gruppe``) nie gleich nacheinander. Testphasen-Freigabe.
+kennung: ratssysteme-sessionnet
+name: Ratsinformationssysteme (SessionNet), Vergabebeschlüsse
+basis_url: https://session.iffezheim.de/bi/si0040.asp
+land: DE
+region: bundesweit (Gemeinden, Städte, Landkreise)
+zugangsart: html
+produktfamilie: SessionNet (Somacos)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 56
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise  # 05.12.2026 je Host abgerufen: 49 ohne robots.txt bzw. ohne Sperre; sessionnet.owl-it.de (Zweibrücken), www.oberhavel.de und service.uckermark.de sperren unbekannte Crawler – Testphasen-Freigabe (robots im Test nicht beachtet, Nutzer 21.11.2026), Abstand 5 s
+befund_datum: 2026-12-05
+befund_quelle: https://session.iffezheim.de/bi/si0040.asp
+freigabe: testphase
