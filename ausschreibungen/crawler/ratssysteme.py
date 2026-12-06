@@ -75,7 +75,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("session.tengen.de", "Stadt Tengen", "BW", "https://session.tengen.de/buergerinfo/", gruppe="kivbf"),  # ~6/Jahr
     Stelle("buergerinfo.backnang.de", "Stadt Backnang", "BW", "https://buergerinfo.backnang.de/", ext="php", gruppe="195.189.95.219"),  # ~5/Jahr
     Stelle("buergerinfo.moemlingen.de", "Gemeinde Mömlingen", "BY", "https://buergerinfo.moemlingen.de/", ext="php"),  # ~17/Jahr
-    Stelle("sessionnet.gemeinde-moeser.de", "Gemeinde Möser", "ST", "https://sessionnet.gemeinde-moeser.de/sessionnet/bi/"),  # ~17/Jahr
+    Stelle("sessionnet.gemeinde-moeser.de", "Gemeinde Möser", "ST", "https://sessionnet.gemeinde-moeser.de/sessionnet/bi/", gruppe="212.184.216.46"),  # ~17/Jahr
     Stelle("buergerinfo.badrappenau.de", "Stadt Bad Rappenau", "BW", "https://buergerinfo.badrappenau.de/"),  # ~17/Jahr
     Stelle("kreistag.lra-sm.de", "Landkreis Schmalkalden-Meiningen", "TH", "https://kreistag.lra-sm.de/bi/"),  # ~17/Jahr
     Stelle("session.loerrach-landkreis.de", "Landkreis Lörrach", "BW", "https://session.loerrach-landkreis.de/data/buergerinfo/", gruppe="kivbf"),  # ~17/Jahr
@@ -115,7 +115,72 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("buergerinfo-lra-ffb.digitalfabrix.de", "Landkreis Fürstenfeldbruck", "BY", "https://buergerinfo-lra-ffb.digitalfabrix.de/", gruppe="80.158.56.29"),  # ~6/Jahr
     Stelle("service.uckermark.de", "Landkreis Uckermark", "BB", "https://service.uckermark.de/sessionnet/bi/", ext="php"),  # ~6/Jahr, robots sperrt (Testphase)
 )
+# Stufe 2 (Welle 57, 06.12.2026; Prüflauf der Recherche-Sitzung, ``welle57-ratssysteme-systeme.tsv``): weitere SessionNet-Systeme
+# außerhalb von Komm.ONE mit Vergabe-Kandidaten in einer Stichprobe von bis zu 5 Sitzungen Sep–Nov 2026; Kalender, Endung und
+# robots.txt je Host am 06.12.2026 abgerufen. Kommentar: erwartete Vergabe-Kandidaten im Jahr (Stichprobe hochgerechnet; mit
+# Auftragnehmer im Beschluss rund die Hälfte). Gruppen wie in Stufe 1; neu „212.184.216.46“ (Möser, Bitterfeld-Wolfen, Barleben).
+# sessionnet.owl-it.de trägt mehrere Mandanten (Zweibrücken aus Stufe 1, Hermeskeil, Herborn, Lohmar): ``host`` mit Mandant,
+# Zuordnung der Adressen über die Basis (``stelle_der_url``); robots.txt dort sperrt (Testphase). Weiter nicht dabei: Waren,
+# Cadolzburg, Mainburg, Wuppertal (im Probelauf 04.12. keine Vergabe mit Auftragnehmer bzw. eine im Jahr), Halle (Saale) (der
+# öffentliche Kalender verlinkt keine Sitzungen). Probelauf 06.12. über Oktober/November: 309 Sitzungen, 13 Vergaben mit
+# Auftragnehmer aus 7 Systemen; Leverkusen verweigerte dabei die Verbindung (kurz danach wieder erreichbar).
+STELLEN = STELLEN + (
+    Stelle("ratsinfo.leverkusen.de", "Stadt Leverkusen", "NW", "https://ratsinfo.leverkusen.de/"),  # ~46/Jahr
+    Stelle("anwendungen.bielefeld.de", "Stadt Bielefeld", "NW", "https://anwendungen.bielefeld.de/bi/"),  # ~31/Jahr
+    Stelle("service.lrabb.de", "Landkreis Böblingen", "BW", "https://service.lrabb.de/bi/"),  # ~21/Jahr
+    Stelle("buergerinfo.luedenscheid.de", "Stadt Lüdenscheid", "NW", "https://buergerinfo.luedenscheid.de/"),  # ~10/Jahr
+    Stelle("session.kreis-ahrweiler.de", "Landkreis Ahrweiler", "RP", "https://session.kreis-ahrweiler.de/biaw/", ext="php"),  # ~8/Jahr
+    Stelle("bi.mainz.de", "Stadt Mainz", "RP", "https://bi.mainz.de/", ext="php"),  # ~8/Jahr
+    Stelle("session.stadt-schoemberg.de", "Stadt Schömberg", "BW", "https://session.stadt-schoemberg.de/bi/", gruppe="194.0.95.240"),  # ~6/Jahr
+    Stelle("sessionnet.uh-kreis.de", "Unstrut-Hainich-Kreis", "TH", "https://sessionnet.uh-kreis.de/bi/"),  # ~6/Jahr
+    Stelle("sessionnet.kreis-unna.de", "Kreis Unna", "NW", "https://sessionnet.kreis-unna.de/sessionnet/bi/", ext="php"),  # ~6/Jahr
+    Stelle("buergerinfo.sailauf.de", "Gemeinde Sailauf", "BY", "https://buergerinfo.sailauf.de/", ext="php"),  # ~6/Jahr
+    Stelle("ratsinfo.schwetzingen.de", "Stadt Schwetzingen", "BW", "https://ratsinfo.schwetzingen.de/bi/", ext="php", gruppe="195.189.95.219"),  # ~6/Jahr
+    Stelle("sessionnet.vordereifel.de", "Verbandsgemeinde Vordereifel", "RP", "https://sessionnet.vordereifel.de/bi/", ext="php"),  # ~6/Jahr
+    Stelle("ratsinfo.bitterfeld-wolfen.de", "Stadt Bitterfeld-Wolfen", "ST", "https://ratsinfo.bitterfeld-wolfen.de/", gruppe="212.184.216.46"),  # ~6/Jahr
+    Stelle("sessionnet.owl-it.de/hermeskeil", "Verbandsgemeinde Hermeskeil", "RP", "https://sessionnet.owl-it.de/hermeskeil/bi/"),  # ~6/Jahr, robots sperrt (Testphase)
+    Stelle("sessionnet.owl-it.de/herborn", "Stadt Herborn", "HE", "https://sessionnet.owl-it.de/herborn/bi/"),  # ~4/Jahr, robots sperrt (Testphase)
+    Stelle("sessionnet.owl-it.de/lohmar", "Stadt Lohmar", "NW", "https://sessionnet.owl-it.de/lohmar/bi/"),  # ~2/Jahr, robots sperrt (Testphase)
+    Stelle("ratsinfo.allensbach.de", "Gemeinde Allensbach", "BW", "https://ratsinfo.allensbach.de/bi/", gruppe="kivbf"),  # ~4/Jahr
+    Stelle("sessionnet.hohenstein-hessen.de", "Gemeinde Hohenstein", "HE", "https://sessionnet.hohenstein-hessen.de/sessionnet/bi/", ext="php"),  # ~4/Jahr
+    Stelle("buergerinfo.landkreis-regensburg.de", "Landkreis Regensburg", "BY", "https://buergerinfo.landkreis-regensburg.de/"),  # ~4/Jahr
+    Stelle("buergerinfo-lra-rosenheim.digitalfabrix.de", "Landkreis Rosenheim", "BY", "https://buergerinfo-lra-rosenheim.digitalfabrix.de/", gruppe="80.158.56.29"),  # ~4/Jahr
+    Stelle("ris.memmingen.de", "Stadt Memmingen", "BY", "https://ris.memmingen.de/bi/"),  # ~4/Jahr
+    Stelle("buergerinfo.hoesbach.de", "Markt Hösbach", "BY", "https://buergerinfo.hoesbach.de/"),  # ~4/Jahr
+    Stelle("ris.kvmyk.de", "Landkreis Mayen-Koblenz", "RP", "https://ris.kvmyk.de/bi/", ext="php"),  # ~4/Jahr
+    Stelle("sessionnet.stadtwolmirstedt.de", "Stadt Wolmirstedt", "ST", "https://sessionnet.stadtwolmirstedt.de/bi/"),  # ~4/Jahr, robots sperrt (Testphase)
+    Stelle("bi.barleben.de", "Gemeinde Barleben", "ST", "https://bi.barleben.de/", gruppe="212.184.216.46"),  # ~2/Jahr
+    Stelle("ris.bergkamen.de", "Stadt Bergkamen", "NW", "https://ris.bergkamen.de/bi/"),  # ~2/Jahr
+    Stelle("ratsinfo.billerbeck.de", "Stadt Billerbeck", "NW", "https://ratsinfo.billerbeck.de/bi/"),  # ~2/Jahr
+    Stelle("buergerinfo.forchtenberg.de", "Stadt Forchtenberg", "BW", "https://buergerinfo.forchtenberg.de/bi/"),  # ~2/Jahr
+    Stelle("ratsinfo.frankenberg-sachsen.de", "Stadt Frankenberg/Sa.", "SN", "https://ratsinfo.frankenberg-sachsen.de/bi/"),  # ~2/Jahr
+    Stelle("ratsinfo.geeste.de", "Gemeinde Geeste", "NI", "https://ratsinfo.geeste.de/bi/", ext="php"),  # ~2/Jahr
+    Stelle("sessionnet.gemeindegumtow.de", "Gemeinde Gumtow", "BB", "https://sessionnet.gemeindegumtow.de/bi/", ext="php"),  # ~2/Jahr
+    Stelle("buergerinfo.kyritz.de", "Stadt Kyritz", "BB", "https://buergerinfo.kyritz.de/", ext="php"),  # ~2/Jahr, robots sperrt (Testphase)
+    Stelle("buergerinfo.landkreis-bayreuth.de", "Landkreis Bayreuth", "BY", "https://buergerinfo.landkreis-bayreuth.de/"),  # ~2/Jahr
+    Stelle("buergerinfo-lra-dachau.digitalfabrix.de", "Landkreis Dachau", "BY", "https://buergerinfo-lra-dachau.digitalfabrix.de/", gruppe="80.158.56.29"),  # ~2/Jahr
+    Stelle("session.landkreis-kronach.de", "Landkreis Kronach", "BY", "https://session.landkreis-kronach.de/"),  # ~2/Jahr
+    Stelle("kreistag.nuernberger-land.de", "Landkreis Nürnberger Land", "BY", "https://kreistag.nuernberger-land.de/bi/", ext="php"),  # ~2/Jahr
+    Stelle("buergerinfo.landkreis-passau.de", "Landkreis Passau", "BY", "https://buergerinfo.landkreis-passau.de/"),  # ~2/Jahr
+    Stelle("buergerinfo.straubing-bogen.de", "Landkreis Straubing-Bogen", "BY", "https://buergerinfo.straubing-bogen.de/"),  # ~2/Jahr
+    Stelle("buergerinfo.kreis-tir.de", "Landkreis Tirschenreuth", "BY", "https://buergerinfo.kreis-tir.de/", ext="php"),  # ~2/Jahr
+    Stelle("ratsinfo.mainhardt.de", "Gemeinde Mainhardt", "BW", "https://ratsinfo.mainhardt.de/bi/", gruppe="kivbf"),  # ~2/Jahr
+    Stelle("buergerinfo.norden.de", "Stadt Norden", "NI", "https://buergerinfo.norden.de/"),  # ~2/Jahr
+    Stelle("session.rhein-kreis-neuss.de", "Rhein-Kreis Neuss", "NW", "https://session.rhein-kreis-neuss.de/bi/"),  # ~2/Jahr
+    Stelle("buergerinfo.holtriem.de", "Samtgemeinde Holtriem", "NI", "https://buergerinfo.holtriem.de/"),  # ~2/Jahr
+)
 NACH_HOST = {s.host: s for s in STELLEN}
+QUELL_ID = re.compile(r"^(?P<host>.+?)/(?P<art>vo|si)/(?P<nr>.+)$")
+
+
+def stelle_der_url(url: str) -> Stelle:
+    """Stelle zu einer Adresse: die längste passende Basis. Welle 57: mehrere Systeme auf einem Server
+    (``sessionnet.owl-it.de/<ort>/bi/``); deren ``host`` ist dann Server und Mandant (``sessionnet.owl-it.de/hermeskeil``)."""
+    ohne = url.split("://", 1)[-1].lower()
+    passend = [s for s in STELLEN if ohne.startswith(s.basis.split("://", 1)[-1].lower())]
+    if passend:
+        return max(passend, key=lambda s: len(s.basis))
+    return NACH_HOST[urlsplit(url).netloc.lower()]
 
 
 # --- Kalender und Tagesordnung -----------------------------------------------------------------------------------------
@@ -327,7 +392,8 @@ TITEL_VERGABE = re.compile(r"\bvergabe\s+(?:der|von|des|für|eines|einer|zur|zum
                            r"\bbeschaffung\s+(?:eines|einer|von|der|des)\b|\bauftragserteilung\b|\bvergabe\b\s*[-–:]|\bvergabe\s+auftrag\b|"
                            r"\bvergabe\s+rahmenvertrag\b", re.I)
 AUS_TITEL = re.compile(r"ermächtig|vollmacht|einleitung|vergabeverfahren(?:s)?\s+(?:für|zur|zum)|durchführung des vergabeverfahrens|"
-                       r"freigabe der ausschreibung|fördermittel|förderung|zuschuss|zuwendung|vorbereitung\s+(?:der\s+)?vergabe|aufhebung", re.I)
+                       r"freigabe der ausschreibung|fördermittel|förderung|zuschuss|zuwendung|vorbereitung\s+(?:der\s+)?vergabe|aufhebung|"
+                       r"stimmbindung", re.I)  # Welle 57 (Lüdenscheid): Stimmbindungsvertrag zur Direktvergabe ist keine Vergabe
 # Außerhalb des Beschlusses (Bekanntgabe, Information) nur mit eindeutiger Entscheidung im selben Satz
 ENTSCHEIDUNG = re.compile(r"Zuschlag\b.{0,120}?\berteilt|\bwurde[n]?\b.{0,160}?\b(?:vergeben|beauftragt)|\bwird\b.{0,160}?\b(?:vergeben|beauftragt)|"
                           r"\bhat\b.{0,160}?\bden\s+(?:Auftrag|Zuschlag)\b|erhielt\s+den\s+(?:Auftrag|Zuschlag)", re.I)
@@ -340,6 +406,8 @@ BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+
 _NICHT_NAME = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|günstigste[nr]?|wirtschaftlichste[nr]?|beauftragte[nr]?|bisherige[nr]?|"
                          r"Verwaltung|Gemeinde|Stadt|Landkreis|Kreis|Zweckverband|Bieter|Bieterin|Angebot|mit|in|im|zu|zur|zum|für|auf|über|von|"
                          r"nach|bei|wird|werden|zwei|drei|vier|weitere[nr]?|neue[nr]?|externe[nr]?|DB AG|Deutsche Bahn)\b", re.I)
+# Welle 57 (Allensbach, Bietertabelle): „Firma soll …“ – nur klein geschrieben („IST Internationale Spezialtiefbau GmbH“ bleibt)
+_VERB_STATT_NAME = re.compile(r"^(?:soll|sollen|kann|können|muss|müssen|hat|haben|ist|sind|wurde|wurden|erhält|erhielt|bietet|liefert)\b")
 _RECHTSFORM_ENDE = re.compile(r"^(.*?\b" + _RF + r")(?![\wäöü]).*$")
 _ABK = re.compile(r"(?:\b(?:Fa|Co|Nr|ca|bzw|Dr|Ed|St|Str|Ing|Dipl|techn|Techn|inkl|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|\b[A-Z]|\b\d{1,2})\.$")  # „des 3. Bauabschnitts“
 _ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)|\d{5})\b.*$")
@@ -384,11 +452,13 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     if re.search(r"[A-ZÄÖÜ]", name):
         # ab dem ersten klein geschriebenen Wort, das kein Bindewort ist: „Adler + Retzbach erstellt und“, „Dapp … durch den Ausschuss“
         woerter = name.split()
-        for i, w in enumerate(woerter[1:], start=1):
+        # Welle 57 (Schömberg): „das Büro ebök mit …“ – nach „Büro“ zählt auch ein klein geschriebenes Wort zum Namen
+        ab = 2 if len(woerter) > 1 and re.fullmatch(r"(?i)\w*büro", woerter[0]) else 1
+        for i, w in enumerate(woerter[ab:], start=ab):
             if re.match(r"[a-zäöü]", w) and w not in ("und", "für", "der", "de", "von", "van", "mbH", "gGmbH", "u.", "&") and not re.search(r"[A-Z0-9]", w):
                 name = " ".join(woerter[:i]).strip(" ,-–")
                 break
-    if len(name) < 3 or _NICHT_NAME.match(name) or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name)):
+    if len(name) < 3 or _NICHT_NAME.match(name) or _VERB_STATT_NAME.match(name) or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name)):
         return None
     o = ORT.match(rest)
     ort = o.group("o").rstrip(".") if o else None
@@ -515,7 +585,7 @@ class RatssystemeAdapter(h.ListenAdapter):
 
     def _get(self, url: str):
         """Abruf über den Abrufer (Abstand je Host, robots.txt); zusätzlich Abstand über alle Hosts derselben Gruppe."""
-        stelle = NACH_HOST[urlsplit(url).netloc.lower()]
+        stelle = stelle_der_url(url)
         if stelle.gruppe:
             uhr = getattr(self.abrufer, "uhr", time.monotonic)
             rest = self.abrufer.mindestabstand - (uhr() - self._gruppe_zuletzt.get(stelle.gruppe, -1e9))
@@ -529,7 +599,7 @@ class RatssystemeAdapter(h.ListenAdapter):
         return [monats_url(s, j, m) for j, m in _monate(h.heute_berlin()) for s in STELLEN]
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-        stelle = NACH_HOST[urlsplit(abschnitt).netloc.lower()]
+        stelle = stelle_der_url(abschnitt)
         antwort = self._get(abschnitt)
         h.antwort_pruefen(antwort, f"Kalender {abschnitt}")
         heute = h.heute_berlin()
@@ -582,8 +652,11 @@ class RatssystemeAdapter(h.ListenAdapter):
         raise NotImplementedError
 
     def einzel_url(self, qid: str, version: int | None = None) -> str:
-        host, art, nr = qid.split("/", 2)
-        stelle = NACH_HOST[host]
+        m = QUELL_ID.match(qid)
+        if m is None:
+            raise ValueError(f"{KENNUNG}: Quell-ID {qid!r} unbekannter Form")
+        art, nr = m["art"], m["nr"]
+        stelle = NACH_HOST[m["host"]]
         return f"{stelle.basis}vo0050.{stelle.ext}?__kvonr={nr}" if art == "vo" else f"{stelle.basis}si0057.{stelle.ext}?__ksinr={nr.split('/')[0]}"
 
     def gesamtzahl(self) -> tuple[int, str, int]:
