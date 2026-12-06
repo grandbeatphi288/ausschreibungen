@@ -244,6 +244,11 @@ class Liste:
     # Artikel stehen aber in der XML-Sitemap der Website. Die Liste ist dann die Sitemap: jede ``<loc>``-Adresse zählt als Link
     # (Linktext = Adresse; Titel über ``titel_aus_datei`` bzw. die Detailseite)
     sitemap: bool = False
+    # Nachtlauf 05.12.2026 (Grabow, iKISS Bad Bentheim und Kreis Olpe): die Vergabeseite listet Einträge weiter, deren Link
+    # ins Leere führt (HTTP 404/410: WordPress-Adresse auf 200 Zeichen gekürzt, Datei gelöscht). Bisher scheiterte jede
+    # Nacht derselbe Abruf (Grabow: Lauf „fehler“). Mit dieser Option zählt dann der Listeneintrag allein (Titel, Datum,
+    # Rubrik), wie bei ``gesperrt``; ohne sie bleibt 404 ein Fehler.
+    tote_links_aus_liste: bool = False
 
 
 SITEMAP_LOC = re.compile(rb"<loc>\s*([^<\s]+)\s*</loc>", re.I)
@@ -950,10 +955,14 @@ class KommunalLinksAdapter(h.ListenAdapter):
         seite, datei = None, None
         if not d["pdf"] and not d.get("ohne_detail") and not BILD.search(urlsplit(d["url"]).path):  # ``Liste.zeilen``: die Tabellenzeile ist die Bekanntmachung
             antwort = self._abruf(d["url"])
-            if antwort.status_code in (404, 410):
-                raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
-            h.antwort_pruefen(antwort, f"Detailseite {eintrag.schluessel}")
             lst = stelle_und_liste(self.familie, d["seite"])[1]
+            if antwort.status_code in (404, 410):
+                if not lst.tote_links_aus_liste:
+                    raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
+                # ``Liste.tote_links_aus_liste``: der Listeneintrag allein ist die Bekanntmachung
+                kontext = d["kontext"].encode("utf-8", "surrogateescape") if d.get("kontext") is not None else None
+                return buendel(d["seite"], fragment, None, None, kontext), d["url"], eintrag.quell_id
+            h.antwort_pruefen(antwort, f"Detailseite {eintrag.schluessel}")
             if begleit.ist_pdf(antwort.content) and not (lst.pdf_auftraggeber or lst.titel_pdf):
                 datei = str(antwort.url)  # IONAS: das Dokument ist die Datei selbst
             else:
@@ -1759,7 +1768,7 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         replace(_ik13("/INTERNET/B-rgerservice/Ausschreibungen/Vergebene-Auftr-ge/", art="vergabebekanntmachung", ausschluss=_ALTENKIRCHEN_NAVI),
                 links=_ALTENKIRCHEN_LINKS.format(seite="Vergebene-Auftr(?:ä|-)ge")))),
     Stelle("drolshagen.de", "Stadt Drolshagen", "NW", (_ik13("/B%C3%BCrgerservice/Aktuelle-Informationen/%C3%96ffentl-Ausschreibungen/"),)),
-    Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4}$"),)),
+    Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4}$", tote_links_aus_liste=True),)),
     Stelle("kreis-lup.de", "Landkreis Ludwigslust-Parchim", "MV", (_ik13("/Verwaltung/Aktuelles/Ausschreibungen/", ausschluss=r"^Grundstücksverkauf"),)),
 ))
 
@@ -1904,6 +1913,7 @@ GRABOW = Familie(
     # (das Muster gilt für den entschlüsselten Pfad: „…-nach-§-20-abs-3-…“)
     stellen=(Stelle("grabow.de", "Amt Grabow", "MV", (Liste("/vergaben/", r"^/(?:information|bekanntmachung|ex-)[^/]+/?$",
                                                             ausschluss=r"Anteilsfinanzierung|Kofinanzierung|^Bekanntmachung LEADER|F[öo]rderung|Zuwendung|Fonds",
+                                                            tote_links_aus_liste=True,  # zwei Beiträge von 2019 mit toter Adresse
                                                             # „… beabsichtigte … mit Zusatz (zur) Auftragsvergabe“ bzw. „mit Ergänzung der
                                                             # Information über erteilte Aufträge“: nachträglich um die Vergabe ergänzt
                                                             art_muster=((r"durchgef[üu]hrte|erteilte|Erteilung|vergebene|über die Vergabe|Zusatz (?:zur )?Auftragsvergabe",
@@ -2647,7 +2657,7 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
         art=_V, unterstrich=True, titel_nachspann=r"\.pdf$"),)),
 ))
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
-    Stelle("kreis-olpe.de", "Kreis Olpe", "NW", (_ik("/Kreisverwaltung/Ausschreibungen-Vergaben/Vergebene-Auftr%C3%A4ge/", art=_V),), www=False),
+    Stelle("kreis-olpe.de", "Kreis Olpe", "NW", (_ik("/Kreisverwaltung/Ausschreibungen-Vergaben/Vergebene-Auftr%C3%A4ge/", art=_V, tote_links_aus_liste=True),), www=False),
     Stelle("gemeinde-ensdorf.de", "Gemeinde Ensdorf", "SL", (_ik("/Leben-Wohnen/Bauen-und-Wohnen/Ausschreibungen/Vergebene-Auftr%C3%A4ge/", art=_V),)),
     Stelle("ratzeburg.de", "Stadt Ratzeburg", "SH", (_ik("/B%C3%BCrgerservice/Bekanntmachungen-Ortsrecht/Vergebene-Auftr%C3%A4ge/", art=_V,
                                                          bereich=(r"Vergebene Auftr(?:ä|&auml;)ge der Stadt Ratzeburg", r"Seite drucken")),)),

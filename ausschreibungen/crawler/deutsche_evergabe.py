@@ -46,6 +46,11 @@ MODAL = f"{BASIS_URL}/verfahren/BekSummaryModal/{{guid}}?isProd=true&FullSize=fa
 # Zuschläge, deren Volltext fehlte); der Download liefert das PDF wie bei bayvebe (Probe 28.11.2026: 200, application/pdf)
 DOKUMENT = f"{BASIS_URL}/Documentviewer/docdownload?isProd=True&TempData=False&id={{dok}}"
 DOKUMENT_GUID = re.compile(r"/Documentviewer/DocViewerIframe/([0-9a-fA-F-]{36})")
+# Nachtlauf 05.12.2026: für ältere Bekanntmachungen (Nov. 2026) antwortet der Download nur noch mit HTTP 200 und
+# „Error : Object reference not set to an instance of an object.“ (61 Byte text/html, auch der Betrachter: HTTP 500);
+# seit 02.12. hielten zehn solche Einträge in Folge jedes Nachladen an. Das Dokument ist weg: übergehen, kein Fehler
+# (nicht ``NichtMehrVorhanden``: das würde im Crawl die ganze, noch gelistete Bekanntmachung als ``entfallen`` merken).
+DOKUMENT_WEG = re.compile(rb"\s*Error\s*:\s*Object reference not set to an instance of an object")
 
 
 def dokument_ids(modal: bytes) -> list[str]:
@@ -142,6 +147,8 @@ class DeutscheEvergabeAdapter(h.ListenAdapter):
         for dok in dokument_ids(modal):
             antwort = self.abrufer.get(self.dokument_url.format(dok=dok))
             h.antwort_pruefen(antwort, f"Bekanntmachungs-PDF {quell_id}")
+            if DOKUMENT_WEG.match(antwort.content):
+                continue  # Dokument nicht mehr auf der Plattform; die Bekanntmachung selbst bleibt (Nachladen: ``leer``)
             if not begleit.ist_pdf(antwort.content):
                 raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: kein PDF ({antwort.headers.get('content-type')})")
             pdfs.append(antwort.content)
