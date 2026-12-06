@@ -182,6 +182,13 @@ class Abrufer:
             self.sperren_bericht["neu"].append({"host": schluessel, "grund": grund})
         self.melden(f"Sperrgedächtnis: {schluessel} {'neu gesperrt' if neu else 'weiter gesperrt (Probe gescheitert)'}: {grund}; bis zur nächsten Probe kein Abruf")
 
+    def sperre_melden(self, url: str, grund: str) -> None:
+        """Der Adapter erkennt eine Sperrseite, die mit HTTP 200 kommt (Welle 58, 06.12.2026: ALLRIS „Zu viele Zugriffe aus Ihrem
+        Netzwerk, Zugriff temporär gesperrt“): wie eine 429-Sperre eintragen, danach bis zur nächsten Probe kein Abruf. Wirft BotSperre."""
+        schluessel = host_schluessel(urlsplit(url).netloc)
+        self._sperre_eintragen(schluessel, grund)
+        raise BotSperre(f"{url}: {grund}, keine Umgehung")
+
     def _antwort_einordnen(self, schluessel: str, antwort: httpx.Response) -> None:
         """Nach jeder Antwort mit Inhalt: zählt 403-Folgen, gibt nach gelungener Probe frei."""
         code = antwort.status_code

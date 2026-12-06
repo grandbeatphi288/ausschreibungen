@@ -1,0 +1,23 @@
+# ratssysteme-allris: Vergabebeschlüsse aus Ratsinformationssystemen ALLRIS 4 (CC e-gov, *.sitzung-online.de), Welle 58 (06.12.2026,
+# crawler/ratssysteme_allris.py). Grundlage: Probelauf der Recherche-Sitzung vom 06.12.2026 (61 Systeme gelesen, 86 von 140
+# Vergabe-Vorlagen mit Auftragnehmer, nur 4 von 88 Vergaben in der Datenbank). Angebunden: die 31 Systeme mit Auftragnehmer im Probelauf.
+# Je Monat die Sitzungsliste (Ajax-Nachladen), je vergangener Sitzung die Tagesordnung, je öffentlichem Vergabe-Punkt mit Vorlage die
+# Vorlage (HTML); Bekanntmachung nur mit Auftragnehmer im Beschluss(vorschlag). Die Systeme sperren nach einigen Dutzend Anfragen
+# („Zu viele Zugriffe aus Ihrem Netzwerk, Zugriff temporär gesperrt“, HTTP 200): höchstens 20 Anfragen je Server und Lauf, 10 s
+# Abstand, Sperrseite → Sperrgedächtnis (keine Umgehung). robots.txt sperrt alles (Testphasen-Freigabe, vermerkt).
+kennung: ratssysteme-allris
+name: Ratsinformationssysteme (ALLRIS 4), Vergabebeschlüsse
+basis_url: https://www.bingen.sitzung-online.de/public/si010
+land: DE
+region: bundesweit (Gemeinden, Ämter, Verbandsgemeinden, Landkreise)
+zugangsart: html
+produktfamilie: ALLRIS 4 (CC e-gov)
+rate_limit_sekunden: 10.0
+prioritaet: 3
+welle: 58
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: verbot  # 06.12.2026 Haddeby und Lauenburgische Seen: „User-agent: * Disallow: /“ (gleiche Plattform) – Testphasen-Freigabe (robots im Test nicht beachtet, Nutzer 21.11.2026); Abstand 10 s, Budget je Server
+befund_datum: 2026-12-06
+befund_quelle: https://www.bingen.sitzung-online.de/public/si010
+freigabe: testphase
