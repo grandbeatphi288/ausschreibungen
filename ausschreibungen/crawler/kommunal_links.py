@@ -1768,7 +1768,9 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         replace(_ik13("/INTERNET/B-rgerservice/Ausschreibungen/Vergebene-Auftr-ge/", art="vergabebekanntmachung", ausschluss=_ALTENKIRCHEN_NAVI),
                 links=_ALTENKIRCHEN_LINKS.format(seite="Vergebene-Auftr(?:ä|-)ge")))),
     Stelle("drolshagen.de", "Stadt Drolshagen", "NW", (_ik13("/B%C3%BCrgerservice/Aktuelle-Informationen/%C3%96ffentl-Ausschreibungen/"),)),
-    Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4}$", tote_links_aus_liste=True),)),
+    # Jahres-PDFs „2024“ … unter „Vergaben“ (für den Crawler 404): der Ausschluss läuft gegen „Titel Linktext Pfad Kopf“, deshalb
+    # „^\d{4} \d{4} “ und nicht „^\d{4}$“ – das griff nie (Fehlerbericht 07.12.2026, Zeilen 152271–152273)
+    Stelle("stadt-badbentheim.de", "Stadt Bad Bentheim", "NI", (_ik13("/Bauen-Umwelt/Ausschreibungen/", ausschluss=r"^\d{4} \d{4} ", tote_links_aus_liste=True),)),
     Stelle("kreis-lup.de", "Landkreis Ludwigslust-Parchim", "MV", (_ik13("/Verwaltung/Aktuelles/Ausschreibungen/", ausschluss=r"^Grundstücksverkauf"),)),
 ))
 
