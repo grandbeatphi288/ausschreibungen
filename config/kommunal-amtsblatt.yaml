@@ -1,0 +1,21 @@
+# kommunal-amtsblatt: Vergabebeschlüsse aus kommunalen Amtsblättern, Welle 59 (07.12.2026, crawler/kommunal_amtsblatt.py).
+# Grundlage: Amtsblätter-Probelauf der Recherche-Sitzung vom 07.12.2026 (89 Kommunen, alle Ausgaben 2026 gelesen, 439 Vergaben mit
+# Firma, davon 10 in der Datenbank; Regeln V3: Genauigkeit 97,7 %, Trefferquote 76,6 %). Angebunden: 33 Kommunen (TH, SN, BB, ST, BY,
+# BW) mit Vergaben in der Lesung und einer Archivseite mit den Ausgaben. Je Archivseite die Ausgaben des laufenden Jahres, je Ausgabe
+# (PDF, einmal gelesen) die Beschlüsse; Bekanntmachung nur mit Auftragnehmer im Beschluss.
+kennung: kommunal-amtsblatt
+name: Kommunale Amtsblätter, Vergabebeschlüsse
+basis_url: https://www.apolda.de/rathaus-service/buergerservice/amtsblaetter
+land: DE
+region: Thüringen, Sachsen, Brandenburg, Sachsen-Anhalt, Bayern, Baden-Württemberg (Gemeinden, Städte, Verwaltungsgemeinschaften, Ämter)
+zugangsart: html
+produktfamilie: Kommunale Websites (Amtsblatt-Archiv)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 59
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise  # 07.12.2026 je Host abgerufen: 27 Hosts erlauben die Archivseiten (3 ohne robots.txt); priestewitz.de, stadt-meissen.de und stadt-loessnitz.de (gleiches CMS) sperren sie – Testphasen-Freigabe (robots im Test nicht beachtet, Nutzer 21.11.2026), Abstand 5 s
+befund_datum: 2026-12-07
+befund_quelle: https://www.apolda.de/rathaus-service/buergerservice/amtsblaetter
+freigabe: testphase

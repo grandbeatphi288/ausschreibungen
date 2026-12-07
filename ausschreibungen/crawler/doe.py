@@ -353,6 +353,7 @@ def _fabriken() -> dict:
         plattform_aumass,
         ratssysteme,
         ratssysteme_allris,
+        kommunal_amtsblatt,
         rib_ansicht,
         rib_informationen,
         service_bund,
@@ -399,6 +400,7 @@ def _fabriken() -> dict:
         kommunal_rss.KENNUNG: kommunal_rss.KommunalRssAdapter,  # Welle 34
         ratssysteme.KENNUNG: ratssysteme.RatssystemeAdapter,  # Welle 56
         ratssysteme_allris.KENNUNG: ratssysteme_allris.AllrisAdapter,  # Welle 58
+        kommunal_amtsblatt.KENNUNG: kommunal_amtsblatt.AmtsblattAdapter,  # Welle 59
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,
         rib_ansicht.VergabeplattformBerlinAdapter.kennung: rib_ansicht.VergabeplattformBerlinAdapter,
         plattform_aumass.KENNUNG: plattform_aumass.PlattformAumassAdapter,

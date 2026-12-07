@@ -1,0 +1,586 @@
+"""Vergabebeschlüsse aus kommunalen Amtsblättern, Welle 59 (07.12.2026): ``kommunal-amtsblatt``.
+
+Befund der Recherche-Sitzung (Amtsblätter-Probelauf 07.12.2026, Notiz ``amtsblatt-probelauf-2026-12-07.md``): Gemeinden in
+Thüringen, Sachsen und Brandenburg drucken die Beschlüsse ihrer Räte und Ausschüsse im Amtsblatt ab, darunter Vergaben mit
+Auftragnehmer („Der Stadtrat beschließt … die Auftragsvergabe … an den wirtschaftlichsten Bieter, Firma Otto Kittel GmbH & Co.,
+06686 Lützen“). 89 Kommunen, alle Ausgaben 2026 gelesen: 439 Vergaben mit Firma, nur 10 davon (2,3 %) standen in der DB. Die festen
+Regeln (Fassung V3) trafen mit 97,7 % Genauigkeit 76,6 % der gelesenen Vergaben. Vergaben aus Amtsblättern zählen als vergebene
+Aufträge (Nutzer 26.11.2026). Angebunden sind die Kommunen, deren Archivseite die Ausgaben führt und in denen die Lesung Vergaben
+fand (Stufe 1).
+
+Ablauf je Stelle (Kommune):
+
+* Abschnitt = Archivseite (``Stelle.archiv``): Links auf Ausgaben des laufenden Jahres (Jahr in Adresse oder Linktext; „26“ nur als
+  eigenes Kürzel im Pfad), ``<base href>`` beachtet; Seiten mit Beschlüssen auf demselben Host (``beschl``/``sitzung`` und das Jahr
+  im Ziel) als HTML-Dokument. Auftrag = Dokument (Adresse und Linktext: eine „aktuelle Ausgabe“ unter fester Adresse mit neuem
+  Linktext ist ein neues Dokument). Jedes Dokument wird einmal gelesen.
+* Dokument (PDF oder HTML): Text je Seite, weiche Trennstriche entfernt; auf Seiten mit Beschlusskontext je Satz die Regeln V3
+  (``treffer``): Vergabe-Wort im Satz, kein Ausschluss (Ausschreibungstext, Anzeige, Bauleitplanung, Vordruck …), Auftragnehmer
+  über die Muster aus ``ratssysteme`` (Firma/Büro/Rechtsform/„an die … , Ort“) und die Amtsblatt-Formen („Bieter: …“, „Den
+  Zuschlag erhält das …“, Handwerksbetrieb mit Namen).
+* Je Treffer eine Rohdatei: ZIP mit ``eintrag.json`` (Stelle, Dokument, Seite, Satz, Auftragnehmer) und der Seite des Dokuments
+  (``seite.pdf``, die Seite unverändert aus dem PDF herausgelöst, bzw. ``seite.html``).
+
+Quell-ID ``<host><Pfad des Dokuments>#<Anker>``; Anker aus der Beschluss-Nr. (fast immer da: „SR-334/26“, „Beschluss Nr.
+15/386/26“) bzw. Auftragnehmer und Betrag, dazu der Auftragnehmer (mehrere Lose in einem Beschluss). Dieselbe Vergabe in
+Ausschuss und Rat, in News und PDF: ein Fortschrittsschlüssel ``<host>/b/<Nr>|<Auftragnehmer>`` (sonst Auftragnehmer und Betrag)
+verhindert den zweiten Eintrag. Veröffentlichungsdatum nur, wenn Linktext oder Dateiname es ausdrücklich nennen („Amtsblatt vom
+27.11.2026“, „Datum: 23.10.2026“); der Beschluss- oder Sitzungstag ist keins (steht im Volltext). Nachträge („Nachtrag“ im Satz)
+sind gekennzeichnet. Auftraggeber ist die Kommune; bei Verwaltungsgemeinschaften und Ämtern die Gemeinde, deren Rat beschließt
+(„Der Gemeinderat der Gemeinde Birx …“), wenn der Satz sie nennt.
+
+Nicht angebunden (Probelauf): Kommunen ohne Archivseite mit Ausgaben (Brieselang, Friedewald, Wiesensteig, Schwepnitz, Weimar,
+Dornburg-Camburg), Palling (Vergaben nur in Sitzungsberichten außerhalb des Archivs), Schönwalde-Glien (Archiv ohne Links);
+Markkleeberg, Möttingen, Ruhstorf a. d. Rott antworten HTTP 503 mit Retry-After 43200 (``docs/sperren.md``). Später:
+Vergabelisten in Tabellenform („Mitteilung über Auftragsvergaben“).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html as html_modul
+import io
+import json
+import re
+import zipfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import date, datetime
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit
+
+from ausschreibungen.crawler import html_hilfen as h
+from ausschreibungen.crawler import ratssysteme as rs
+from ausschreibungen.crawler.basis import Auftrag, Modus, Rohdatei
+from ausschreibungen.model.schema import Bekanntmachung
+
+KENNUNG = "kommunal-amtsblatt"
+_V = "vergabebekanntmachung"
+JAHR_AB = 2026  # erste Ausgaben (Probelauf: Jahrgang 2026)
+HTML_JE_STELLE = 12  # Beschluss-Seiten (HTML) je Archivseite höchstens (Leubsdorf: Bekanntmachungen und Einladungen gemischt)
+
+
+@dataclass(frozen=True)
+class Stelle:
+    name: str  # Körperschaft (Auftraggeber)
+    land: str
+    archiv: tuple[str, ...]  # Archivseiten mit den Ausgaben
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.archiv[0]).netloc.lower()
+
+
+# Stufe 1 (Übergabe der Recherche-Sitzung 07.12.2026, ``amtsblatt-probelauf-kommunen.tsv``, Spalte ``lesung_auftrag_2026`` > 0):
+# Archivseiten, die im Probelauf Ausgaben 2026 lieferten. Kommentar: Vergaben 2026 laut Lesung (Januar bis November).
+STELLEN: tuple[Stelle, ...] = (
+    Stelle("Verwaltungsgemeinschaft Hohe Rhön", "TH", ("https://vghoherhoen.de/amtsblatt-2",)),  # 54
+    Stelle("Stadt Apolda", "TH", ("https://www.apolda.de/rathaus-service/buergerservice/amtsblaetter",)),  # 37
+    Stelle("Gemeinde Kolkwitz", "BB", ("https://gemeinde-kolkwitz.de/amtsblatt/",)),  # 24
+    Stelle("Gemeinde Helbedündorf", "TH", ("https://helbeduendorf.de/amtsblatt-online",)),  # 23
+    Stelle("Gemeinde Masserberg", "TH", ("https://masserberg.de/rathaus/amtsblatt",)),  # 23
+    Stelle("Amt Peitz", "BB", ("https://peitz.de/peitzer-land-echo-amtsblatt",)),  # 18
+    Stelle("Lutherstadt Eisleben", "ST", ("https://www.eisleben.eu/B%C3%BCrgerservice/Amtliche-Bekanntmachungen/Amtsblatt/",)),  # 18
+    Stelle("Verwaltungsgemeinschaft Artern", "TH", ("https://artern.de/rathaus/amtsblatt/amtsblatt-2026.html",)),  # 16
+    Stelle("Gemeinde Leubsdorf", "SN", ("https://www.leubsdorf-sachsen.de/news/index.php?rubrik=2726",)),  # 15
+    Stelle("Gemeinde Rosenthal am Rennsteig", "TH", ("https://www.rosenthal-am-rennsteig.de/de/verwaltungsportal-buergerservice/verwaltungsportal-amtsblatt/",)),  # 15
+    Stelle("Gemeinde Veilsdorf", "TH", ("https://veilsdorf.de/amtsblatt",)),  # 13
+    Stelle("Gemeinde Mülsen", "SN", ("https://www.muelsen.de/inhalte/muelsen/_inhalt/rathaus/amtsblatt/amtsblatt",)),  # 12
+    Stelle("Markt Zeitlofs", "BY", ("https://www.markt-zeitlofs.de/gemeindebote/",)),  # 12
+    Stelle("Stadt Bernsdorf", "SN", ("https://www.bernsdorf.de/amtsblatt-bernsdorfer-stadtanzeiger.html",)),  # 11
+    Stelle("Stadt Freiberg", "SN", ("https://www.freiberg.de/stadt-und-buerger/aktuelles/amtsblatt",
+                                    "https://www.freiberg.de/stadt-und-buerger/aktuelles/elektronisches-amtsblatt")),  # 11
+    Stelle("Gemeinde Neuenhagen bei Berlin", "BB", ("https://www.neuenhagen-bei-berlin.de/startseite-de/politik-verwaltung/rathaus/amtsblatt/",)),  # 11
+    Stelle("Gemeinde Neukieritzsch", "SN", ("https://www.neukieritzsch.de/gemeindebote",)),  # 11
+    Stelle("Gemeinde Reinsberg", "SN", ("https://gemeinde-reinsberg.de/rathaus-und-verwaltung/amtsblatt/",)),  # 10
+    Stelle("Stadt Schleiz", "TH", ("https://schleiz.de/stadt-verwaltung/buergerservice/amtsblatt",)),  # 9
+    Stelle("Bergstadt Schneeberg", "SN", ("https://www.bergstadt-schneeberg.de/seite/593159/amtsblatt.html",)),  # 9
+    Stelle("Gemeinde Kyffhäuserland", "TH", ("https://www.kyffhaeuser-land.de/de/buergerservice/amtsblaetter.html",)),  # 7
+    Stelle("Stadt Riesa", "SN", ("https://riesa.de/amtsblatt",)),  # 7
+    Stelle("Stadt Oberhof", "TH", ("https://www.stadt-oberhof.de/stadtbote/",)),  # 6
+    Stelle("Gemeinde Uckerland", "BB", ("https://www.uckerland.de/gemeindeverwaltung/verwaltung/amtsblatt",)),  # 6
+    Stelle("Stadt Blankenhain", "TH", ("https://www.blankenhain.de/aktuelles/amtsblatt/amtsblatt-aktuell/",
+                                       "https://www.blankenhain.de/aktuelles/amtsblatt/amtsblatt-archiv/")),  # 5
+    Stelle("Gemeinde Priestewitz", "SN", ("https://www.priestewitz.de/de/amtsblatt.html",)),  # 5
+    Stelle("Gemeinde Schwielowsee", "BB", ("https://www.schwielowsee.de/buergerservice/amtsblatt.html",)),  # 5
+    Stelle("Stadt Frankenberg/Sa.", "SN", ("https://www.frankenberg-sachsen.de/Aktuell/amtsblatt/",)),  # 4
+    Stelle("Stadt Meißen", "SN", ("https://www.stadt-meissen.de/de/service-amtsblatt.html", "https://www.stadt-meissen.de/de/amtsblatt-2026.html")),  # 4
+    Stelle("Markt Eschau", "BY", ("https://www.eschau.de/rathaus-und-buergerservice/amts-und-mitteilungsblatt/",)),  # 2
+    Stelle("Gemeinde Nellingen", "BW", ("https://www.nellingen.de/rathaus-politik/mitteilungsblatt/allgemein",
+                                        "https://www.nellingen.de/rathaus-politik/mitteilungsblatt/archiv")),  # 2
+    Stelle("Verwaltungsgemeinschaft Nottertal-Heilinger Höhen", "TH", ("https://www.nottertal-heilingerhoehen.de/downloads-kategorie/amtsblatt/",)),  # 2
+    Stelle("Stadt Lößnitz", "SN", ("https://www.stadt-loessnitz.de/de/heimatblatt.html",)),  # 1
+)
+NACH_HOST = {s.host: s for s in STELLEN}
+NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
+
+
+def stelle_der_url(url: str) -> Stelle:
+    return NACH_ARCHIV.get(url) or NACH_HOST[urlsplit(url).netloc.lower()]
+
+
+# --- Archivseite ---------------------------------------------------------------------------------------------------------
+
+LINK = re.compile(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', re.S | re.I)
+BASIS = re.compile(r'<base\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\']', re.I)
+PDFISCH = re.compile(r"(?i)\.pdf\b|download|getlink|datei/anzeigen|loaddocument|d=attachment|/media/|fileadmin|wp-content/uploads|getfile|/files/")
+# Kein Amtsblatt: Termine, Preislisten, Satzungen, Formulare … (Probelauf)
+WEG = re.compile(r"(?i)redaktionsschluss|redaktionsstatut|erscheinungs|termine?_|terminplan|termine\s+20|anzeigenpreis|mediadaten|preisliste|"
+                 r"datenschutz|impressum|satzung|haushalt|wahl|formular|antrag|flyer|plakat|kalender|abfall|müll|muell|bebauungsplan|"
+                 r"bestellschein")
+BESCHL_HTML = re.compile(r"(?i)beschl|sitzung|gemeinderat|stadtrat|gemeindevertret|hauptausschuss|bauausschuss")
+FLUECHTIG = {"tmstv"}  # Zeitstempel in Download-Adressen (Zeitlofs): wechselt, die Datei bleibt
+
+
+def _text(roh: str) -> str:
+    return h.norm(html_modul.unescape(re.sub(r"<[^>]+>", " ", roh))) or ""
+
+
+def ohne_fluechtiges(url: str) -> str:
+    teile = urlsplit(url)
+    q = [(k, v) for k, v in parse_qsl(teile.query, keep_blank_values=True) if k.lower() not in FLUECHTIG]
+    return teile._replace(query=urlencode(q), fragment="").geturl()
+
+
+def ist_jahrgang(url: str, linktext: str, jahr: int) -> bool:
+    """Ausgabe des Jahres ``jahr``: das Jahr in Adresse oder Linktext; „26“ nur als eigenes Kürzel im Pfad („PLE_01_26“),
+    nicht wenn eine andere Jahreszahl dasteht (Blankenhain „2014-04-26“)."""
+    z = unquote(url) + " " + linktext
+    im_text = re.findall(r"(?<!\d)20\d\d(?!\d)", linktext)
+    if im_text and str(jahr) not in im_text:
+        return False  # Peitz: „Ausgabe 12/2025“, „Ausgabe 01/2011“ im Ordner …/2026/
+    if str(jahr) in z:
+        return True
+    if re.search(r"(?<!\d)20\d\d(?!\d)", z):
+        return False
+    kurz = f"{jahr % 100:02d}"
+    return bool(re.search(rf"(?<![\d.]){kurz}(?![\d.])", unquote(urlsplit(url).path)))
+
+
+@dataclass(frozen=True)
+class Dokument:
+    url: str
+    linktext: str
+    html: bool  # Beschluss-Seite statt PDF
+
+
+def dokumente(roh: bytes, url: str, jahr: int) -> list[Dokument]:
+    """Ausgaben des Jahres auf einer Archivseite (PDF-artige Links) und Beschluss-Seiten desselben Hosts (HTML)."""
+    seite = roh.decode("utf-8", "replace")
+    if b := BASIS.search(seite):
+        url = urljoin(url, html_modul.unescape(b.group(1).strip()))  # <base href> (Unterwellenborn)
+    host = urlsplit(url).netloc.lower()
+    aus: dict[str, Dokument] = {}
+    html_n = 0
+    for u, t in LINK.findall(seite):
+        u = urljoin(url, html_modul.unescape(u.strip()))
+        if not u.startswith("http"):
+            continue
+        u, t = ohne_fluechtiges(u), _text(t)
+        ziel = unquote(u) + " " + t
+        if WEG.search(ziel) or u in aus:
+            continue
+        if PDFISCH.search(u):
+            if ist_jahrgang(u, t, jahr):
+                aus[u] = Dokument(u, t[:160], False)
+        elif (urlsplit(u).netloc.lower() == host and BESCHL_HTML.search(ziel) and str(jahr) in ziel and u.split("#")[0] != url
+              and html_n < HTML_JE_STELLE):
+            html_n += 1
+            aus[u] = Dokument(u, t[:160], True)
+    return list(aus.values())
+
+
+def dokument_schluessel(d: Dokument) -> str:
+    """Auftrag je Dokument: Adresse und Linktext (eine „aktuelle Ausgabe“ unter fester Adresse bekommt einen neuen Linktext)."""
+    t = re.sub(r"\W+", "", d.linktext.lower())[:60]
+    return f"{d.url.split('://', 1)[-1]}|{t}"
+
+
+DATUM_AUSDRUECKLICH = re.compile(r"(?i)(?:(?<![a-zäöü])vom|datum:)[\s\-_]*(\d{1,2})\.\s?(\d{1,2})\.\s?(20\d\d)")  # auch „…_vom_25.11.2026“
+
+
+def ausgabe_datum(url: str, linktext: str) -> date | None:
+    """Ausgabedatum nur, wenn ausdrücklich genannt („Amtsblatt vom 27.11.2026“, „…-vom-20.11.2026.pdf“, „Datum: 23.10.2026“)."""
+    for z in (linktext, unquote(urlsplit(url).path)):
+        if m := DATUM_AUSDRUECKLICH.search(z):
+            try:
+                return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                return None
+    return None
+
+
+# --- Text ----------------------------------------------------------------------------------------------------------------
+
+
+def pdf_seiten(pdf: bytes) -> list[str]:
+    import pymupdf
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as d:
+        return [d[i].get_text() for i in range(d.page_count)]
+
+
+def pdf_seite(pdf: bytes, nr: int) -> bytes:
+    """Seite ``nr`` (ab 1) unverändert als eigenes PDF."""
+    import pymupdf
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as d, pymupdf.open() as neu:
+        neu.insert_pdf(d, from_page=nr - 1, to_page=nr - 1)
+        return neu.tobytes(garbage=3, deflate=True)
+
+
+def html_text(roh: bytes) -> str:
+    t = roh.decode("utf-8", "replace")
+    t = re.sub(r"(?is)<(head|script|style|nav|header|footer)\b.*?</\1>", " ", t)
+    t = re.sub(r"(?i)<(?:br|/p|/div|/tr|/h\d|/li)\b[^>]*>", "\n", t)
+    return html_modul.unescape(re.sub(r"<[^>]+>", " ", t))
+
+
+def seitentext(roh: str) -> str:
+    """Fließtext einer Seite: weiche Trennstriche weg (sonst „Kul\\xadturbau“), Seitenzahlen „Seite | 3“ weg."""
+    return re.sub(r"S\s?e\s?i\s?t\s?e\s*\|\s*\d+", " ", rs.fliesstext(roh.replace("\xad", "")))
+
+
+# --- Regeln (Fassung V3 der Recherche-Sitzung, ``ab_regel.py``) --------------------------------------------------------------
+
+KONTEXT = re.compile(r"(?i)beschlie(?:ß|ss)t|beschloss|beschlossen|beschluss|gemeinderat|stadtrat|hauptausschuss|bauausschuss|"
+                     r"vergabeausschuss|verwaltungsausschuss|gemeindevertretung|stadtverordnet|ortschaftsrat|kreistag|ausschuss|"
+                     r"eilentscheid|dringlichkeitsentscheid|bekanntgabe|bürgermeister(?:in)?\s+(?:gab|informiert)")
+STRENG = re.compile(r"(?i)\bvergibt\b|\bvergeben\b|\bvergab\b|\bvergabe\s+(?:der|des|von|für)\b.{0,250}?\ban\b|zuschlag\b|"
+                    r"\bbeauftragt\b|\bbeauftragen\b|\bbeauftragung\b|auftrag\b.{0,80}?\b(?:erteilt|zu\s+erteilen|vergeben)|"
+                    r"auftragserteilung|erhält\s+den\s+auftrag|erhielt\s+den\s+auftrag")
+STRENG3 = re.compile(r"(?i)auftragsvergabe\b.{0,400}?\ban\b|\bvergabe\b.{0,400}?\ban\s+(?:die|den|das|bieter)\b|\bbieter\s*:|erhält\s+(?:die|der|das)\b")
+NEIN = re.compile(r"(?i)öffentliche\s+ausschreibung|angebote\s+sind|angebotsfrist|submission|ablauf\s+der\s+angebotsfrist|"
+                  r"vergabeunterlagen|teilnahmeantr|stellenausschreibung|wir\s+suchen|bewerbung|anzeige|tel\.?\s*[:\d]|telefon|"
+                  r"öffnungszeiten|www\.|@")
+AUFTRAG_AN_VERWALTUNG = re.compile(r"(?i)(?:bürgermeister(?:in)?|verwaltung|geschäftsführung|amtsdirektor(?:in)?)\s+(?:wird|werden)\s+(?:\w+\s+){0,3}beauftragt")
+VERGABE_GEGENSTAND = re.compile(r"(?i)zuschlag|\bvergeben\b|\bvergabe\b|auftrag\s+(?:an|zu\s+erteilen)|\bzu\s+beauftragen\b")
+NICHT_VERGABE = re.compile(r"(?i)städtebaulich|bebauungsplan|flächennutzungsplan|windvorrang|windenergie|windpark|photovoltaik.{0,40}vertrag|"
+                           r"gesellschafterversammlung|jahresabschluss\s+(?:\d{4}\s+)?(?:festgestellt|feststell)|verlust|stimmrecht|bevollmächtig|"
+                           r"pachtvertrag|landpacht|regress|förderantr|abwägung")
+_ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|\.(?:\s|$)|$))"
+HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Malermeister(?:betrieb)?|Malerbetrieb|Malerfachbetrieb|Elektromeister|Elektro|"
+                      r"Fliesen(?:leger(?:betrieb)?|studio)?|Metallbau|Bauunternehmung|Bauunternehmen|Landschaftspflege|Garten-\s*und\s*Landschaftsbau|"
+                      r"Baggerbetrieb|Fuhrbetrieb|Planungsunternehmen|Ingenieurgesellschaft|Vermessungsbüro|Steinmetz(?:betrieb)?|Heizungsbau|Sanitär|"
+                      r"Spenglerei|Schlosserei|Glaserei|Gerüstbau|Abbruch|Recyclinghof|Forstbetrieb|Forstdienst|Baumpflege|Fahrschule|Autohaus|Druckerei)"
+                      r"\s+[A-ZÄÖÜ][\w.\-]*(?:\s+[A-ZÄÖÜ&][\w.\-]*){0,3})" + _ENDE3)
+BIETER = re.compile(r"(?i:bieter\s*:)\s*(?P<n>[A-ZÄÖÜ][^,;:()]{2,80}?)" + _ENDE3)
+ERHAELT = re.compile(r"(?i:zuschlag\s+erhält\s+(?:die|der|das))\s+(?P<n>[A-ZÄÖÜ][^,;:()]{2,80}?)" + _ENDE3)
+
+
+def satz_ok(satz: str) -> bool:
+    if not (STRENG.search(satz) or STRENG3.search(satz)) or NEIN.search(satz):
+        return False
+    if AUFTRAG_AN_VERWALTUNG.search(satz) and not VERGABE_GEGENSTAND.search(satz):
+        return False  # „Der Bürgermeister wird beauftragt, …“ ohne Vergabe-Gegenstand
+    if NICHT_VERGABE.search(satz) or "……" in satz or "...." in satz:
+        return False  # Bauleitplanung, Pacht …; Vordruck ohne Namen (Flöha)
+    return True
+
+
+@dataclass(frozen=True)
+class Treffer:
+    seite: int  # ab 1
+    auftragnehmer: str
+    ort: str | None
+    betrag: float | None
+    satz: str
+    nummer: str | None  # Beschluss-Nr.
+    jahr: int | None  # jüngstes Jahr im Umfeld (Sammelseiten mit allen Jahrgängen)
+
+
+NUMMER = re.compile(r"(?i:Beschluss(?:-|\s)?(?:Nr\.?|Nummer)|BV-Nr\.?|Vorlage(?:-Nr\.?)?)\s*:?\s*(?P<n>[A-Z0-9][\w./\-]*\d[\w./\-]*)|"
+                    r"\bBeschluss\s+(?P<m>[A-Z][\wÄÖÜ]*/[\wÄÖÜ./\-]*\d)")  # Peitz „Beschluss Hei/BA/055/2026:“, Riesa „Beschluss BV/139/2025“
+NUMMER_ZEILE = re.compile(r"(?:^|\s)(?P<n>\d{3}/\d{2})\s+(?:Zustimmung|Beschluss|Vergabe|Auftragsvergabe)")  # Kolkwitz „019/26 Zustimmung zur Vergabe …“
+
+
+def _vor_dem_namen(satz: str, name: str) -> int:
+    i = satz.find(name.split()[0]) if name.split() else -1
+    return i if i >= 0 else len(satz)
+
+
+def _nummer(satz: str, vor: str, name: str) -> str | None:
+    """Beschluss-Nr.: die letzte vor dem Auftragnehmer im Satz (ein Satz kann über mehrere Beschlüsse laufen), sonst die letzte davor."""
+    bis = _vor_dem_namen(satz, name)
+    for text in (satz[:bis], vor[-400:]):
+        treffer = list(NUMMER.finditer(text)) or list(NUMMER_ZEILE.finditer(text))
+        if treffer:
+            m = treffer[-1]
+            return (m.group("m") if "m" in m.re.groupindex and m.group("m") else m.group("n")).rstrip(".,;:/-")
+    return None
+
+
+def _ort(ort: str | None, satz: str) -> str | None:
+    """Ort nur nach „aus“ oder mit Postleitzahl (Probelauf: sonst „Höhe“, „Zum“, „Inh“, „Unterm“)."""
+    if not ort:
+        return None
+    if re.match(r"(?:D-)?\d{5}\s", ort) or re.search(rf"\baus\s+{re.escape(ort)}", satz):
+        return ort
+    return None
+
+
+def treffer(seiten: Iterable[str]) -> list[Treffer]:
+    """Vergaben mit Auftragnehmer in den Seiten eines Dokuments (Regeln V3)."""
+    aus: list[Treffer] = []
+    kern = lambda x: re.sub(r"[\s\-]+", "", x.lower())  # noqa: E731
+    for nr, roh in enumerate(seiten, start=1):
+        s = seitentext(roh)
+        if not KONTEXT.search(s):
+            continue
+        gefunden = rs._in_saetzen(s, satz_ok)
+        for satz in rs._saetze(s):
+            if not satz_ok(satz) or rs.KEINE_VERGABE.search(satz):
+                continue
+            for muster in (BIETER, ERHAELT, HANDWERK):
+                for m in muster.finditer(satz):
+                    n = rs._name(m, satz)
+                    if n is None or any(kern(n[0]) in kern(x.auftragnehmer) or kern(x.auftragnehmer) in kern(n[0]) for x in gefunden):
+                        continue
+                    gefunden.append(rs.Ergebnis(n[0], n[1], None, satz))
+        for e in gefunden:
+            i = s.find(e.satz[:60])
+            vor = s[max(0, i - 700):i] if i >= 0 else ""
+            if not (KONTEXT.search(e.satz) or KONTEXT.search(vor)):
+                continue  # Beschlusskontext im Satz oder in den 700 Zeichen davor
+            jahre = [int(j) for j in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", vor[-1500:] + " " + e.satz)]
+            jahre += [2000 + int(j) for j in re.findall(r"Nr\.?\s*[\w.]*?\d+/(2[0-9])\b", e.satz)]
+            name = re.sub(r"^(?:Unternehmens?|Unternehmung|Baufirma|Firma)\s+(?=[A-ZÄÖÜ0-9])", "", e.auftragnehmer)  # „Unternehmen Verdie GmbH“
+            nummer = _nummer(e.satz, vor, e.auftragnehmer)
+            # Jahr des Beschlusses: aus der Nummer („Hei/BA/055/2026“, „SR-334/26“), sonst das jüngste im Umfeld (Peitz: ein Satz über zwei
+            # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
+            aus_nummer = re.search(r"(?<!\d)(20[12]\d)(?!\d)|[/\-](2\d)$", nummer or "")
+            jahr = (int(aus_nummer.group(1)) if aus_nummer.group(1) else 2000 + int(aus_nummer.group(2))) if aus_nummer else (max(jahre) if jahre else None)
+            aus.append(Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, e.satz[:1500], nummer, jahr))
+    return aus
+
+
+def kern(name: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]", "", name.lower())[:24]
+
+
+def anker(t: Treffer) -> str:
+    teil = re.sub(r"[^\w]+", "-", t.nummer).strip("-").lower() if t.nummer else f"b{round(t.betrag or 0)}"
+    return f"{teil}-{kern(t.auftragnehmer)}"
+
+
+def vergabe_schluessel(host: str, t: Treffer) -> str:
+    """Dieselbe Vergabe in Ausschuss und Rat, News und PDF: Beschluss-Nr. bzw. Betrag mit Auftragnehmer."""
+    return f"{host}/b/{t.nummer.lower()}|{kern(t.auftragnehmer)}" if t.nummer else f"{host}/v/{kern(t.auftragnehmer)}|{round(t.betrag or 0)}"
+
+
+def quell_id(url: str, t: Treffer) -> str:
+    teile = urlsplit(url)
+    return f"{teile.netloc.lower()}{teile.path}{'?' + teile.query if teile.query else ''}#{anker(t)}"
+
+
+# --- Titel, Auftraggeber -----------------------------------------------------------------------------------------------------
+
+GEGENSTAND = re.compile(r"(?i)\b(?:(?:Auftrags)?vergabe|Auftrag|Zuschlag)\s+(?P<p>der|des|von|für|zur|zum|eines|einer|über)\s+(?P<g>.{8,180}?)"
+                        r"(?=\s+(?:an\s+(?:die|den|das|Bieter|Firma)|Der\s+[\w\- ]{0,40}?(?:rat|ausschuss)\b|Die\s+Gemeindevertretung|in\s+Höhe|"
+                        r"zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?preis|auf\s+(?:das|der|den)|nach\s+öffentlicher|im\s+Rahmen|Vorlage\b)|"
+                        r"\s*[;:(]|\.(?:\s|$)|$)")
+GREMIUM_GEMEINDE = re.compile(r"(?:Gemeinderat|Stadtrat|Gemeindevertretung)\s+der\s+(?P<k>(?:Gemeinde|Stadt)\s+[A-ZÄÖÜ][\w\-]+"
+                              r"(?:\s+(?:am|an\s+der|im|bei)\s+[A-ZÄÖÜ][\w\-]+)?)|Gemeindevertretung\s+(?P<g>[A-ZÄÖÜ][\w\-]+)")  # Peitz „Die Gemeindevertretung Heinersbrück“
+FUER = re.compile(r"\b(?P<p>für)\s+(?P<g>(?:die|den|das)\s+.{8,160}?)(?=\s+zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?(?:Preis|Angebotspreis)|"
+                  r"\s+in\s+Höhe|\s*[,;]|\.(?:\s|$)|$)", re.I)
+NACHTRAG = re.compile(r"(?i)\bnachtrag")
+TITEL_MAX = 200
+
+
+def titel(t: Treffer) -> str:
+    """„Vergabe der Bauleistungen Los 21 – Estricharbeiten … an N3Bau GmbH“; ohne erkennbaren Gegenstand „Vergabe an <Firma>“."""
+    g = GEGENSTAND.search(t.satz)
+    if not g and (f := FUER.search(t.satz, _vor_dem_namen(t.satz, t.auftragnehmer))):
+        g = f  # Leubsdorf „den Zuschlag an die Firma X aus Y für die Software … zum Brutto-Preis von …“
+    if g:
+        roh = re.sub(r"\s+", " ", f"Vergabe {g.group('p').lower()} {g.group('g')}").strip(" ,;:-–„“\"")
+        if roh.count("„") != roh.count("“"):
+            roh = re.sub(r"\s*[„“]\s*", " ", roh).strip()  # Anführung ohne Gegenstück („Holzeinschlag Herbst 2026“ am Satzende abgeschnitten)
+        if t.auftragnehmer not in roh:
+            roh = f"{roh} an {t.auftragnehmer}"
+    else:
+        roh = f"Vergabe an {t.auftragnehmer}"
+    if NACHTRAG.search(t.satz) and not roh.lower().startswith("nachtrag"):
+        roh = f"Nachtrag: {roh}"
+    if len(roh) > TITEL_MAX:
+        roh = roh[:TITEL_MAX].rsplit(" ", 1)[0] + " …"
+    return roh
+
+
+def auftraggeber(stelle: Stelle, t: Treffer) -> str:
+    """Verwaltungsgemeinschaft/Amt: die Gemeinde, deren Rat beschließt, wenn der Satz sie nennt; sonst die Stelle."""
+    if stelle.name.startswith(("Verwaltungsgemeinschaft", "Amt ")):
+        treffer = list(GREMIUM_GEMEINDE.finditer(t.satz[:_vor_dem_namen(t.satz, t.auftragnehmer)]))  # das Gremium vor dem Auftragnehmer
+        if treffer:
+            m = treffer[-1]
+            return m.group("k") or f"Gemeinde {m.group('g')}"
+    return stelle.name
+
+
+# --- Rohdatei ------------------------------------------------------------------------------------------------------------------
+
+
+def buendel(meta: dict, seite: bytes, html: bool) -> bytes:
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("eintrag.json", json.dumps(meta, ensure_ascii=False, sort_keys=True, indent=1))
+        z.writestr("seite.html" if html else "seite.pdf", seite)
+    return puffer.getvalue()
+
+
+def entbuendeln(roh: bytes) -> tuple[dict, bytes, bool]:
+    with zipfile.ZipFile(io.BytesIO(roh)) as z:
+        meta = json.loads(z.read("eintrag.json"))
+        html = "seite.html" in z.namelist()
+        return meta, z.read("seite.html" if html else "seite.pdf"), html
+
+
+def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
+    meta, seite, html = entbuendeln(rohdaten)
+    stelle = next((s for s in STELLEN if s.name == meta["stelle"]), None)
+    if stelle is None:
+        raise ValueError(f"{KENNUNG}: {meta['stelle']} ist keine angebundene Stelle")
+    text = seitentext(html_text(seite) if html else "\n".join(pdf_seiten(seite)))
+    t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), meta["satz"], meta.get("nummer"), meta.get("jahr"))
+    kopf = [f"Beauftragtes Unternehmen: {t.auftragnehmer}" + (f", {t.ort}" if t.ort else ""), f"Beschluss: {t.satz}",
+            f"Fundstelle: {meta['linktext'] or 'Amtsblatt'}, Seite {t.seite}" + (f", Beschluss-Nr. {t.nummer}" if t.nummer else "")]
+    if NACHTRAG.search(t.satz):
+        kopf.insert(0, "Nachtrag zu einem bestehenden Auftrag")
+    datum = date.fromisoformat(meta["ausgabe"]) if meta.get("ausgabe") else None
+    return h.bekanntmachung(
+        rohdaten,
+        quelle=KENNUNG,
+        quell_id=meta["quell_id"],
+        quell_url=meta["url"],
+        abgerufen_am=abgerufen_am,
+        bekanntmachungsart=_V,
+        titel=titel(t),
+        auftraggeber_name=auftraggeber(stelle, t),
+        auftragsart=rs.wb._auftragsart(None, titel(t), t.satz),
+        auftragswert=t.betrag,
+        veroeffentlicht_am=veroeffentlicht_am or (datetime(datum.year, datum.month, datum.day, tzinfo=h.BERLIN) if datum else None),
+        volltext="\n".join(kopf) + ("\n\n" + text.strip() if text.strip() else ""),
+        volltext_quelle="seite" if html else "pdf",
+        bundesland=stelle.land,
+        land="DE",
+    )
+
+
+# --- Adapter -------------------------------------------------------------------------------------------------------------------
+
+
+class AmtsblattAdapter(h.ListenAdapter):
+    """Archivseite → Ausgaben des Jahres (Auftrag je Dokument) → Vergaben mit Auftragnehmer (je Vergabe eine Rohdatei)."""
+
+    kennung = KENNUNG
+    datei_endung = "zip"
+    liste_sortiert = False
+    abschnitte_einzeln = True
+    listen_waechter = True
+    leer_ist_fertig = True  # ein Dokument ohne Vergabe ist gelesen und erledigt
+
+    def __init__(self, *a, **k) -> None:
+        super().__init__(*a, **k)
+        self._status = None
+        self._fertig: set[str] = set()
+
+    def abschnitte(self) -> Iterable[str | None]:
+        return [u for s in STELLEN for u in s.archiv]
+
+    def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
+        stelle = stelle_der_url(abschnitt)
+        antwort = self.abrufer.get(abschnitt)
+        h.antwort_pruefen(antwort, f"Archiv {abschnitt}")
+        jahre = range(JAHR_AB, h.heute_berlin().year + 1)
+        docs = {d.url: d for j in jahre for d in dokumente(antwort.content, str(getattr(antwort, "url", abschnitt)), j)}
+        yield [h.Eintrag(schluessel=dokument_schluessel(d),
+                         daten={"stelle": stelle.name, "url": d.url, "linktext": d.linktext, "html": d.html, "quell_id_aus_detail": True})
+               for d in docs.values()]
+
+    def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
+        self._status = status
+        self._fertig = set(status.fertige_schluessel(self.kennung))
+        yield from super().list(status, modus, seit)
+
+    def _lesen(self, url: str, html: bool) -> tuple[bytes, list[str], bool]:
+        antwort = self.abrufer.get(url)
+        h.antwort_pruefen(antwort, f"Dokument {url}")
+        roh = antwort.content
+        if roh[:5] == b"%PDF-":
+            return roh, pdf_seiten(roh), False
+        return roh, [html_text(roh)], True
+
+    def _rohdateien(self, stelle: Stelle, d: dict, roh: bytes, seiten: list[str], html: bool, doppelt: set[str]) -> list[Rohdatei]:
+        ausgabe = ausgabe_datum(d["url"], d["linktext"])
+        aus = []
+        for t in treffer(seiten):
+            if t.jahr is not None and (t.jahr < JAHR_AB - 1 or (html and t.jahr < JAHR_AB)):
+                continue  # Sammelseiten mit allen Jahrgängen: nur Beschlüsse ab dem Vorjahr (HTML: ab JAHR_AB)
+            v = vergabe_schluessel(stelle.host, t)  # je Stelle (Leubsdorf: News auf der Website, PDF bei verwaltungsportal.de)
+            if v in doppelt:
+                continue
+            doppelt.add(v)
+            qid = quell_id(d["url"], t)
+            meta = {"quell_id": qid, "stelle": stelle.name, "url": d["url"], "linktext": d["linktext"], "seite": t.seite,
+                    "auftragnehmer": t.auftragnehmer, "ort": t.ort, "betrag": t.betrag, "satz": t.satz, "nummer": t.nummer, "jahr": t.jahr,
+                    "ausgabe": ausgabe.isoformat() if ausgabe else None, "vergabe": v}
+            inhalt = buendel(meta, roh if html else pdf_seite(roh, t.seite), html)
+            veroeffentlicht = datetime(ausgabe.year, ausgabe.month, ausgabe.day, tzinfo=h.BERLIN) if ausgabe else None
+            aus.append(Rohdatei(quell_id=qid, version=1, inhalt=inhalt, dateiname=self.dateiname(qid), quell_url=d["url"],
+                                tag=ausgabe or h.heute_berlin(), veroeffentlicht_am=veroeffentlicht))
+        return aus
+
+    def fetch(self, auftrag: Auftrag) -> list[Rohdatei]:
+        d = auftrag.daten
+        stelle = next(s for s in STELLEN if s.name == d["stelle"])
+        roh, seiten, html = self._lesen(d["url"], d.get("html", False))
+        neu = self._rohdateien(stelle, d, roh, seiten, html, self._fertig)
+        if html:
+            # Beschluss-Seite (Leubsdorf: je Bekanntmachung eine News mit PDF): ihre PDFs des Jahres eine Ebene tiefer, jedes einmal
+            for j in range(JAHR_AB, h.heute_berlin().year + 1):
+                for unter in dokumente(roh, d["url"], j):
+                    k = dokument_schluessel(unter)
+                    if unter.html or k in self._fertig:
+                        continue
+                    self._fertig.add(k)
+                    u_roh, u_seiten, u_html = self._lesen(unter.url, False)
+                    neu += self._rohdateien(stelle, {"url": unter.url, "linktext": unter.linktext or d["linktext"]}, u_roh, u_seiten, u_html,
+                                            self._fertig)
+                    if self._status is not None:
+                        self._status.fortschritt_setzen(self.kennung, k, "fertig", 0)
+        if self._status is not None:
+            for r in neu:  # Vergabe vermerken: dieselbe in einer späteren Ausgabe (Rat nach Ausschuss) wird kein zweiter Eintrag
+                self._status.fortschritt_setzen(self.kennung, json.loads(zipfile.ZipFile(io.BytesIO(r.inhalt)).read("eintrag.json"))["vergabe"], "fertig", 0)
+        return neu
+
+    def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:  # pragma: no cover - fetch ist überschrieben
+        raise NotImplementedError
+
+    def einzel_url(self, qid: str, version: int | None = None) -> str:
+        return "https://" + qid.split("#", 1)[0]
+
+    def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
+        """Golden-Prüfung: Archivseite(n) der Stelle für den Linktext (Ausgabedatum), dann das Dokument; darin der Treffer mit dem
+        Anker der Quell-ID. Dokumente eine Ebene tiefer (Leubsdorf: PDF bei verwaltungsportal.de) gehören zur Stelle ihres Anfangs."""
+        url = self.einzel_url(qid, version)
+        host = urlsplit(url).netloc.lower()
+        stelle = NACH_HOST.get(host) or next(s for s in STELLEN if any(urlsplit(u).netloc.lower() == host for u in s.archiv))
+        linktext = ""
+        for archiv in stelle.archiv:
+            a = self.abrufer.get(archiv)
+            h.antwort_pruefen(a, f"Archiv {archiv}")
+            jahre = range(JAHR_AB, h.heute_berlin().year + 1)
+            if d := next((d for j in jahre for d in dokumente(a.content, archiv, j) if d.url == url), None):
+                linktext = d.linktext
+                break
+        roh, seiten, html = self._lesen(url, False)
+        for r in self._rohdateien(stelle, {"url": url, "linktext": linktext}, roh, seiten, html, set()):
+            if r.quell_id == qid:
+                return r.inhalt, url
+        raise RuntimeError(f"{qid}: Vergabe nicht mehr im Dokument gefunden")
+
+    def gesamtzahl(self) -> tuple[int, str, int]:
+        return 0, f"Amtsblätter, {len(STELLEN)} Kommunen: keine Gesamtzahl (Vergaben nur in den Beschlüssen)", 0
+
+    @classmethod
+    def parse(cls, rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:
+        return bekanntmachung_aus_datei(rohdaten, abgerufen_am, kwargs.get("veroeffentlicht_am"))

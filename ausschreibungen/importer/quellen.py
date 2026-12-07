@@ -48,6 +48,7 @@ from ausschreibungen.crawler import (
     plattform_aumass,
     ratssysteme,
     ratssysteme_allris,
+    kommunal_amtsblatt,
     rib_ansicht,
     rib_informationen,
     service_bund,
@@ -133,6 +134,7 @@ registrieren(kommunal_sammelpdf.KENNUNG, kommunal_sammelpdf.bekanntmachung_aus_d
 registrieren(kommunal_rss.KENNUNG, kommunal_rss.bekanntmachung_aus_datei)  # Welle 34: RSS-Item der Kategorie
 registrieren(ratssysteme.KENNUNG, ratssysteme.bekanntmachung_aus_datei)  # Welle 56: Vergabebeschluss aus SessionNet (ZIP mit Vorlage)
 registrieren(ratssysteme_allris.KENNUNG, ratssysteme_allris.bekanntmachung_aus_datei)  # Welle 58: Vergabebeschluss aus ALLRIS 4 (ZIP mit Vorlage)
+registrieren(kommunal_amtsblatt.KENNUNG, kommunal_amtsblatt.bekanntmachung_aus_datei)  # Welle 59: Vergabebeschluss aus einem Amtsblatt (ZIP mit Seite)
 for _eva in eva_coindms.ADAPTER:  # e-VA-Bieterportale (Welle 9): Rohdatei ist die Tabellenzeile
     registrieren(_eva.kennung, _eva.aus_datei, mit_dateiname=True)  # 24.11.2026: „vergeben-…“ im Dateinamen
 # RIB-Ansichten der Landesportale (Welle 8): RIB-Detailseiten unter der Kennung des Portals, dazu die eigenen

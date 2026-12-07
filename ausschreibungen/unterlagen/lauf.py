@@ -99,6 +99,13 @@ NUR_UNTERLAGEN = {
         produktfamilie="subreport ELViS", rate_limit_sekunden=5.0, prioritaet=2, status="aktiv", befund_nutzung="unbekannt",
         befund_robots="verbot", befund_datum=date(2026, 12, 4), befund_quelle="https://www.subreport-elvis.de/robots.txt",
         freigabe="testphase", weitere_hosts=["subreport-elvis.de"]),
+    # Vergabeplattform sachsen-vergabe.de (NetServer, 07.12.2026): keine robots.txt (HTTP 404), Unterlagen über den offenen
+    # Download der Verfahrensseite; 76 laufende Verfahren aus doe und service.bund verweisen dorthin. Testphasen-Freigabe, 5 s.
+    "sachsen-vergabe": PlattformKonfiguration(
+        kennung="sachsen-vergabe", name="Vergabeplattform sachsen-vergabe.de (nur Vergabeunterlagen)", basis_url="https://www.sachsen-vergabe.de/NetServer/",
+        zugangsart="html", produktfamilie="NetServer (Administration Intelligence)", rate_limit_sekunden=5.0, prioritaet=2, status="aktiv",
+        befund_nutzung="unbekannt", befund_robots="keine", befund_datum=date(2026, 12, 7), befund_quelle="https://www.sachsen-vergabe.de/robots.txt",
+        freigabe="testphase"),
 }
 
 

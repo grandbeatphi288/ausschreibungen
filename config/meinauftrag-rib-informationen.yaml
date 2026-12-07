@@ -14,7 +14,7 @@ prioritaet: 2
 welle: 9
 status: aktiv
 befund_nutzung: verbot
-befund_robots: erlaubt
+befund_robots: teilweise  # meinauftrag.rib.de erlaubt; Unterlagen der Stadt Hannover auf evergabe.hannover-stadt.de, robots.txt untersagt /remote/download.php (07.12.2026) – Testphasen-Freigabe (robots im Test nicht beachtet, Nutzer 21.11.2026)
 befund_datum: 2026-11-14
 befund_quelle: https://www.rib-software.com/pdf/de/rib-tender-nutzungsbedingungen-05-2026.pdf
 freigabe: testphase

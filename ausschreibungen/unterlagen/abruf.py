@@ -332,7 +332,23 @@ def _sr(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     return Fund([url], "https://www.subreport-elvis.de/browseVerdingungsunterlagen.html", seite, formular={"_csrf": xsrf})
 
 
-WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb, "de": _de, "sr": _sr}
+SA_BASIS = "https://www.staatsanzeiger-eservices.de/aJs/"
+
+
+def _sa(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
+    """Staatsanzeiger eServices (Befund 07.12.2026): die Seite „Download von Vergabeunterlagen“ bietet „Anonym als Zip“ an
+    (Formular ohne Eingaben, nur die Kennung); die Antwort „Download Vergabeunterlagen ohne Registrierung“ verlinkt das ZIP."""
+    seite = _seite(abrufer, auftrag.url)
+    if seite.status_code != 200 or "DownlAsAnonym" not in seite.text:
+        return Fund([], str(seite.url), seite)
+    antwort = abrufer.post(SA_BASIS + "DownlAsAnonym", data={"z_param": auftrag.schluessel}, headers={"Referer": str(seite.url)})
+    if antwort.status_code != 200:
+        return Fund([], str(seite.url), antwort)
+    links = [html.unescape(u) for u in re.findall(r'href="(https?://[^"]+\.zip)"', antwort.text)]
+    return Fund(list(dict.fromkeys(links)), str(antwort.url), antwort)
+
+
+WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb, "de": _de, "sr": _sr, "sa": _sa}
 
 _GRUENDE = (  # Reihenfolge zählt: das Genauere zuerst
     (r"Ein interner Fehler ist aufgetreten|HTTP-Fehler: 5\d\d", "Fehlerseite der Plattform"),

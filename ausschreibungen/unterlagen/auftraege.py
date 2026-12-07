@@ -7,12 +7,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ausschreibungen.model.tabellen import BekanntmachungZeile
 
-FAMILIEN = ("eo", "cx", "ns", "rib", "sb", "de", "sr")
+FAMILIEN = ("eo", "cx", "ns", "rib", "sb", "de", "sr", "sa")
 _DE = re.compile(r"/dashboards/dashboard_off/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 _DE_DEEPLINK = re.compile(r"/subproject/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 _SR = re.compile(r"(E\d{6,})")
@@ -22,6 +22,14 @@ _CX = re.compile(r"/[\w-]+/notice/(CX[A-Z0-9]+)", re.I)
 _SB = re.compile(r"^/IMPORTE/Ausschreibungen/((?:[\w-]+/)*[\w-]+)\.html$")
 _NS = re.compile(r"^54321-(?:Net)?Tender-([0-9a-f]+-[0-9a-f]+)$", re.I)
 _RIB = re.compile(r"^/public/publications/(\d+)")
+# Befund 07.12.2026: bayerische Ausschreibungen verweisen auf „…/DetailsByPlatformIdAndTenderId/platformId/101/tenderId/26008“; RIB leitet
+# auf /public/publications/<n> weiter (die Nummer kennt erst die Weiterleitung, Schlüssel deshalb Plattform und Ausschreibung)
+_RIB_TENDER = re.compile(r"^/public/DetailsByPlatformIdAndTenderId/platformId/(\d+)/tenderId/(\d+)", re.I)
+# Staatsanzeiger eServices (Befund 07.12.2026): „EFormsBekVuUrl?z_param=<n>“ bietet „Anonym als Zip“ an
+_SA = re.compile(r"^/aJs/EFormsBekVu(?:Url|Info2?)$", re.I)
+# eVergabe Bayern (Befund 07.12.2026): der Deeplink leitet über auftraege.bayern.de auf die Bekanntmachung der Deutschen eVergabe
+# mit derselben GUID
+_BAYERN = ("evergabe.bayern.de", "auftraege.bayern.de")
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,12 @@ def erkennen(url: str | None) -> tuple[str, str, str] | None:
         return None
     if host == "meinauftrag.rib.de" and (m := _RIB.match(teile.path)):
         return "rib", m.group(1), f"https://meinauftrag.rib.de/public/publications/{m.group(1)}"
+    if host == "meinauftrag.rib.de" and (m := _RIB_TENDER.match(teile.path)):
+        return "rib", f"p{m.group(1)}-t{m.group(2)}", f"https://meinauftrag.rib.de{m.group(0)}"
+    if host == "staatsanzeiger-eservices.de" and _SA.match(teile.path) and (z := (werte.get("z_param") or [""])[0]).isdigit():
+        return "sa", z, f"https://www.staatsanzeiger-eservices.de/aJs/EFormsBekVuUrl?z_param={z}"
+    if host in _BAYERN and ((m := _DE_DEEPLINK.search(teile.path)) or (m := _DE.search(teile.path))):
+        return "de", m.group(1).lower(), f"https://portal.deutsche-evergabe.de/dashboards/dashboard_off/{m.group(1).lower()}"
     if host == "service.bund.de" and (m := _SB.match(teile.path)):
         # Meldung von service.bund.de: die Unterlagen liegen auf der Plattform, die die Seite verlinkt (Weg „sb“);
         # Importe aus der e-Vergabe des Bundes tragen die Nummer von evergabe-online.de
@@ -83,13 +97,15 @@ def _umweg(url: str | None) -> bool:
 
 
 def auftraege(sitzung: Session, jetzt: datetime | None = None) -> list[Auftrag]:
-    """Offene Ausschreibungen und Berichtigungen, je Schlüssel einer; die späteste Frist zählt (Fristverlängerung)."""
+    """Offene Ausschreibungen und Berichtigungen, je Schlüssel einer; die späteste Frist zählt (Fristverlängerung). Frist ist die
+    Angebotsfrist, ohne sie die Teilnahmefrist (07.12.2026: rund 1.750 laufende Verfahren mit Teilnahmewettbewerb fielen sonst heraus)."""
     jetzt = jetzt or datetime.now(timezone.utc)
     z = BekanntmachungZeile
+    frist = func.coalesce(z.angebotsfrist, z.teilnahmefrist)
     abfrage = (
-        select(z.quelle, z.quell_id, z.quell_url, z.vergabeunterlagen_url, z.angebotsfrist)
-        .where(z.bekanntmachungsart.in_(("auftragsbekanntmachung", "berichtigung")), z.angebotsfrist > jetzt + MINDESTREST)
-        .order_by(z.angebotsfrist, z.id)
+        select(z.quelle, z.quell_id, z.quell_url, z.vergabeunterlagen_url, frist)
+        .where(z.bekanntmachungsart.in_(("auftragsbekanntmachung", "berichtigung")), frist > jetzt + MINDESTREST)
+        .order_by(frist, z.id)
     )
     ergebnis: dict[tuple[str, str], Auftrag] = {}
     for quelle, quell_id, quell_url, unterlagen_url, frist in sitzung.execute(abfrage):
