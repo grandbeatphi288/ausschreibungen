@@ -32,7 +32,7 @@ import time
 import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from ausschreibungen.crawler import html_hilfen as h
@@ -43,6 +43,7 @@ from ausschreibungen.model.schema import Bekanntmachung
 KENNUNG = "ratssysteme-sessionnet"
 _V = "vergabebekanntmachung"
 START = (2026, 1)  # erster Monat (Probelauf: Sitzungen ab Januar 2026)
+MONAT_FERTIG_NACH = timedelta(days=7)  # danach gilt ein Monat mit lauter gelesenen Sitzungen als erledigt (wie ALLRIS, Welle 58)
 
 
 @dataclass(frozen=True)
@@ -236,6 +237,19 @@ def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
         for u, t in links:
             nr = re.search(r"__ksinr=(\d+)", u).group(1)
             aus.setdefault(nr, Sitzung(nr, date(jahr, monat, int(tag.group(1))), _text(t)))
+    return list(aus.values())
+
+
+BERATUNG = re.compile(r'href="[^"]*si0057\.\w+\?__ksinr=(\d+)[^"]*"[^>]*?\btitle="Details anzeigen:\s*([^"]*?)\s+(\d{1,2})\.(\d{1,2})\.(\d{4})"')
+
+
+def beratungen(roh: bytes) -> list[Sitzung]:
+    """Beratungen einer Vorlage (``vo0053``): Link „Zur Sitzung …“ mit dem Titel „Details anzeigen: <Gremium> <TT.MM.JJJJ>“."""
+    seite = roh.decode("utf-8", "replace")
+    aus: dict[str, Sitzung] = {}
+    for m in BERATUNG.finditer(seite):
+        aus.setdefault(m.group(1), Sitzung(m.group(1), date(int(m.group(5)), int(m.group(4)), int(m.group(3))),
+                                           h.norm(html_modul.unescape(m.group(2))) or ""))
     return list(aus.values())
 
 
@@ -568,6 +582,16 @@ def _monate(bis: date) -> list[tuple[int, int]]:
     return aus
 
 
+def monat_schluessel(stelle: Stelle, jahr: int, monat: int) -> str:
+    return f"{stelle.host}/monat/{jahr:04d}-{monat:02d}"
+
+
+def monat_abgeschlossen(jahr: int, monat: int, heute: date) -> bool:
+    """Ein Monat ist abgeschlossen, wenn er ``MONAT_FERTIG_NACH`` vorbei ist (Sitzungen werden nicht mehr nachgetragen)."""
+    ende = date(jahr + (monat == 12), monat % 12 + 1, 1)  # erster Tag des Folgemonats
+    return heute >= ende + MONAT_FERTIG_NACH
+
+
 class RatssystemeAdapter(h.ListenAdapter):
     """Monat → Sitzungen (Auftrag je Sitzung) → Vergabe-Punkte mit Auftragnehmer (je Punkt eine Rohdatei)."""
 
@@ -582,6 +606,8 @@ class RatssystemeAdapter(h.ListenAdapter):
         super().__init__(*a, **k)
         self._gruppe_zuletzt: dict[str, float] = {}
         self._gesehen: set[str] = set()  # Vorlagen dieses Laufs (Ausschuss und Rat)
+        self._status = None
+        self._fertig: set[str] = set()  # erledigte Sitzungen und Monate
 
     def _get(self, url: str):
         """Abruf über den Abrufer (Abstand je Host, robots.txt); zusätzlich Abstand über alle Hosts derselben Gruppe."""
@@ -600,53 +626,98 @@ class RatssystemeAdapter(h.ListenAdapter):
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         stelle = stelle_der_url(abschnitt)
+        q = parse_qs(urlsplit(abschnitt).query)
+        jahr, monat = int(q["__cjahr"][0]), int(q["__cmonat"][0])
+        schluessel = monat_schluessel(stelle, jahr, monat)
+        if schluessel in self._fertig:
+            yield []  # Monat abgeschlossen und alle Sitzungen gelesen: kein Abruf mehr (Nachtlauf 06.12.2026: Listen fraßen das Zeitbudget)
+            return
         antwort = self._get(abschnitt)
         h.antwort_pruefen(antwort, f"Kalender {abschnitt}")
         heute = h.heute_berlin()
+        vergangen = [s for s in sitzungen(antwort.content, abschnitt) if s.tag < heute]
+        if self._status is not None and monat_abgeschlossen(jahr, monat, heute) and all(
+                f"{stelle.host}/si/{s.ksinr}" in self._fertig for s in vergangen):
+            self._status.fortschritt_setzen(self.kennung, schluessel, "fertig", 0)
+            self._fertig.add(schluessel)
         yield [h.Eintrag(schluessel=f"{stelle.host}/si/{s.ksinr}",
                          daten={"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium,
                                 "url": f"{stelle.basis}si0057.{stelle.ext}?__ksinr={s.ksinr}", "quell_id_aus_detail": True})
-               for s in sitzungen(antwort.content, abschnitt) if s.tag < heute]
+               for s in vergangen]
 
     def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
+        self._status = status
+        self._fertig = set(status.fertige_schluessel(self.kennung))
         self._gesehen = set(status.quell_ids((self.kennung,)))
         yield from super().list(status, modus, seit)
 
     def fetch(self, auftrag: Auftrag) -> list[Rohdatei]:
         d = auftrag.daten
-        stelle = NACH_HOST[d["host"]]
         antwort = self._get(d["url"])
         h.antwort_pruefen(antwort, f"Sitzung {auftrag.schluessel}")
         aus = []
         for p in punkte(antwort.content, d["url"]):
             if not ist_kandidat(p):
                 continue
-            qid = f"{stelle.host}/vo/{p.kvonr}" if p.kvonr else f"{stelle.host}/si/{d['ksinr']}/{p.nummer.replace(' ', '')}"
+            qid = self._qid(d, p)
             if qid in self._gesehen:
                 continue
             self._gesehen.add(qid)
-            top = None
-            if p.to_url:  # TOP-Seite mit Beschlusstext
-                a = self._get(p.to_url)
-                h.antwort_pruefen(a, f"TOP {qid}")
-                top = a.content
-            dateien = list(p.dateien)
-            if not dateien and p.vo_url:  # die Zeile nennt keine Dokumente: die der Vorlagenseite
-                a = self._get(p.vo_url)
-                h.antwort_pruefen(a, f"Vorlage {qid}")
-                dateien = dateien_der_seite(a.content, p.vo_url)
-            datei, pdf = vorlage_datei(dateien), None
-            if datei:
-                a = self._get(datei)
-                h.antwort_pruefen(a, f"Dokument {qid}")
-                pdf = a.content if a.content[:5] == b"%PDF-" else None
-            if (pdf is None and top is None) or auftragnehmer(text_des_eintrags(pdf, top), p.titel) is None:
-                continue  # kein Auftragnehmer im Beschluss(vorschlag): keine Bekanntmachung
-            meta = {"quell_id": qid, "host": stelle.host, "titel": p.titel, "nummer": p.nummer, "vo_nr": p.vo_nr, "vo_url": p.vo_url,
-                    "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"], "gremium": d["gremium"], "sitzung_url": d["url"]}
-            aus.append(Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf, top), dateiname=self.dateiname(qid),
-                                quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"])))
+            if (roh := self._rohdatei(d, p)) is not None:
+                aus.append(roh)
         return aus
+
+    @staticmethod
+    def _qid(d: dict, p: Punkt) -> str:
+        host = NACH_HOST[d["host"]].host
+        return f"{host}/vo/{p.kvonr}" if p.kvonr else f"{host}/si/{d['ksinr']}/{p.nummer.replace(' ', '')}"
+
+    def _rohdatei(self, d: dict, p: Punkt) -> Rohdatei | None:
+        """TOP-Seite und Vorlage-PDF eines Kandidaten; None, wenn die Regeln keinen Auftragnehmer finden."""
+        stelle, qid = NACH_HOST[d["host"]], self._qid(d, p)
+        top = None
+        if p.to_url:  # TOP-Seite mit Beschlusstext
+            a = self._get(p.to_url)
+            h.antwort_pruefen(a, f"TOP {qid}")
+            top = a.content
+        dateien = list(p.dateien)
+        if not dateien and p.vo_url:  # die Zeile nennt keine Dokumente: die der Vorlagenseite
+            a = self._get(p.vo_url)
+            h.antwort_pruefen(a, f"Vorlage {qid}")
+            dateien = dateien_der_seite(a.content, p.vo_url)
+        datei, pdf = vorlage_datei(dateien), None
+        if datei:
+            a = self._get(datei)
+            h.antwort_pruefen(a, f"Dokument {qid}")
+            pdf = a.content if a.content[:5] == b"%PDF-" else None
+        if (pdf is None and top is None) or auftragnehmer(text_des_eintrags(pdf, top), p.titel) is None:
+            return None  # kein Auftragnehmer im Beschluss(vorschlag): keine Bekanntmachung
+        meta = {"quell_id": qid, "host": stelle.host, "titel": p.titel, "nummer": p.nummer, "vo_nr": p.vo_nr, "vo_url": p.vo_url,
+                "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"], "gremium": d["gremium"], "sitzung_url": d["url"]}
+        return Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf, top), dateiname=self.dateiname(qid),
+                        quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"]))
+
+    def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
+        """Golden-Prüfung (Nachtlauf 06.12.2026: ohne sie lud die Prüfung die Vorlagenseite statt des Bündels, 0 von 24): Beratungen der
+        Vorlage (``vo0053``) → Sitzungen ab der ältesten (wie im Lauf, der die erste Beratung nimmt) → Punkt mit der Vorlage →
+        dieselbe Rohdatei wie im Lauf. Nur Quell-IDs mit Vorlage."""
+        m = QUELL_ID.match(qid)
+        if m is None or m["art"] != "vo":
+            raise ValueError(f"{KENNUNG}: Golden-Prüfung nur für Quell-IDs mit Vorlage, nicht {qid!r}")
+        stelle = NACH_HOST[m["host"]]
+        url = f"{stelle.basis}vo0053.{stelle.ext}?__kvonr={m['nr']}"
+        antwort = self._get(url)
+        h.antwort_pruefen(antwort, f"Beratungen {qid}")
+        heute = h.heute_berlin()
+        for s in sorted((s for s in beratungen(antwort.content) if s.tag < heute), key=lambda s: s.tag):
+            d = {"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium,
+                 "url": f"{stelle.basis}si0057.{stelle.ext}?__ksinr={s.ksinr}"}
+            a = self._get(d["url"])
+            h.antwort_pruefen(a, f"Sitzung {stelle.host}/si/{s.ksinr}")
+            for p in punkte(a.content, d["url"]):
+                if p.kvonr == m["nr"] and ist_kandidat(p) and (roh := self._rohdatei(d, p)) is not None:
+                    return roh.inhalt, roh.quell_url
+        raise RuntimeError(f"{qid}: in keiner Beratung als Vergabe mit Auftragnehmer gefunden")
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:  # pragma: no cover - fetch ist überschrieben
         raise NotImplementedError

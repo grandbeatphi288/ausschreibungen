@@ -1046,10 +1046,11 @@ STELLEN: tuple[Stelle, ...] = (
         "/Informationspflicht-zu-Vergaben/", r"<p>(?:(?!</p>).)*</p>\s*<ul>", bereich=(r"Folgende Auftr", r"</main>|<footer|cm_content_footer"),
         # iHWSK-Gutachten: der Nachsatz „unter Berücksichtigung der Ermittlung der Starkregengefährdung …“ bleibt im Volltext
         titel_nachspann=r"\s+unter Berücksichtigung der Ermittlung der Starkregengefährdung.*$", art=_V, auftraggeber=()),), www=False, http=True),
-    # Regionalverband Ostwürttemberg: vergebene Aufträge nach § 30 UVgO als Akkordeon (Projekt als Kopf, Angaben beschriftet)
+    # Regionalverband Ostwürttemberg: vergebene Aufträge nach § 30 UVgO als Akkordeon (Projekt als Kopf, Angaben beschriftet);
+    # ohne www: das Zertifikat vom 07.12.2026 gilt nur für ostwuerttemberg.org (Nachtlauf 06.12.: Kette unvollständig, danach www abgelehnt)
     Stelle("ostwuerttemberg.org", "Regionalverband Ostwürttemberg", "BW", (Liste(
         "/verband/vergebene_auftraege/", r'<div class="card">', bereich=(r'class="accordion"', r'class="footer"'),
-        titel_zusatz=r"Auftragsgegenstand", art=_V),)),
+        titel_zusatz=r"Auftragsgegenstand", art=_V),), www=False),
     # VHS-Zweckverband Rhein-Sieg: Akkordeon „Öffentliche Bekanntmachungen“, darin auch Satzung und Korruptionsbekämpfung;
     # nur Kästen mit „Vergabe“ im Kopf
     Stelle("vhs-rhein-sieg.de", "Volkshochschulzweckverband Rhein-Sieg", "NW", (Liste(
