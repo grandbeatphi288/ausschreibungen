@@ -231,6 +231,19 @@ class Kontakt(BaseModel):
     url: str | None = None
 
 
+class Auftragnehmer(BaseModel):
+    """Beauftragtes Unternehmen einer Vergabe (07.12.2026): aus eForms (Gewinner des Loses) oder beschriftet im Text der Quelle."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: NichtLeer
+    plz: str | None = None
+    ort: str | None = None
+    land: Land | None = Field(default=None, description="ISO-3166-Alpha-2")
+    los_nr: str | None = Field(default=None, description="Los, für das der Zuschlag gilt (nur bei mehreren Losen)")
+    wert: float | None = Field(default=None, ge=0, description="Wert des Zuschlags in EUR, wenn die Quelle ihn je Auftragnehmer nennt")
+
+
 class Los(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -364,6 +377,8 @@ class Bekanntmachung(BaseModel):
     teilnahmefrist: Zeitpunkt | None = Field(default=None, description="Frist für Teilnahmeanträge (BT-1311) bei Verfahren mit Teilnahmewettbewerb")
     veroeffentlicht_am: Zeitpunkt | None = Field(default=None, description="Veröffentlichung auf der Plattform")
     auftragswert: float | None = Field(default=None, ge=0, description="Geschätzter oder vergebener Wert in EUR")
+    # Ex post (07.12.2026, Arbeitsplan des Nutzers Punkt 2): beauftragte Unternehmen; nicht Teil der 27 Zielfelder
+    auftragnehmer: list[Auftragnehmer] = Field(default_factory=list, description="Beauftragte Unternehmen einer Vergabe")
 
     # Volltext der Bekanntmachung (Suche, Anzeige, Kategorien); nicht Teil der 27 Zielfelder
     volltext: str | None = Field(default=None, description="Vollständiger, aufbereiteter Bekanntmachungstext")

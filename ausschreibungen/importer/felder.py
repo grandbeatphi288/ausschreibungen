@@ -1,5 +1,6 @@
 """Leere Felder aus dem Volltext füllen: Referenznummer, CPV-Codes, PLZ und Ort des Auftraggebers
-(Datenprüfung 26.11.2026, Schritt 6; gemessen an 78.177 Volltexten).
+(Datenprüfung 26.11.2026, Schritt 6; gemessen an 78.177 Volltexten); seit 07.12.2026 bei Vergaben das beauftragte
+Unternehmen und der Auftragswert, wenn die Quelle sie beschriftet nennt (Arbeitsplan des Nutzers, Punkt 2).
 
 Gefüllt wird nur, was die Quelle leer lässt; im Zweifel bleibt das Feld leer (mehrere Vergabenummern, Name des
 Auftraggebers kommt im Adressblock nicht vor). Eine falsche Referenznummer würde fremde Bekanntmachungen zu einer
@@ -12,7 +13,7 @@ import re
 
 from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
-from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Bekanntmachung
+from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Auftragnehmer, Bekanntmachung
 
 # --- Referenznummer ---------------------------------------------------------------------------
 
@@ -165,6 +166,115 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
     return None
 
 
+# --- Auftragnehmer und Auftragswert (Vergaben) ------------------------------------------------------
+#
+# Formen der Quellen (Stichprobe 07.12.2026, je Quelle gelesen):
+#   „e) Name und Anschrift des Auftragnehmers Bezeichnung Gerüstbau Obermeier GmbH Postanschrift Am Fort 42 85055 Ingolstadt f)“
+#   „e) beauftragtes Unternehmen: 1. Auftragnehmer: Kispert Bau GmbH Industriestraße 16 74838 Limbach“ (auch 2., 3. …)
+#   „e beauftragtes Unternehmen Name Bucher Metallbautechnik GmbH Straße Etzelweg 241 PLZ, Ort 66482 Zweibrücken f …“
+#   „f): Name des beauftragten Unternehmens: Firma Walter Feickert GmbH … 35781 Weilburg-Gaudernbach Tag der …“
+#   „Auftragnehmer: Stendebach Stahlkonstruktionen, 56412 Ruppach-Goldhausen“, „Beauftragtes Unternehmen: X, Ort“ (Ratssysteme)
+
+_AN_LABEL = re.compile(
+    r"(?i:name\s+und\s+anschrift\s+des\s+(?:haupt)?auftragnehmers(?:\s+bezeichnung)?|name\s+des\s+(?:beauftragten\s+unternehmens|auftragnehmers|erfolgreichen\s+bieters)"
+    r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
+    r"|(?<![\w-])(?:\d\.\s*)?auftragnehmer(?:in)?(?:\s*\(für\s+Los(?:/Lose)?\s*(?P<los>[\w, .-]{1,20})\))?(?=\s*:))\s*:?\s*")
+_AN_STOPP = re.compile(
+    r"\s(?:[a-h]\)|[a-h]\s+(?=[A-ZÄÖÜ][a-zäöü]{2,})|\d{1,2}\.\s+[A-ZÄÖÜ][a-zäöü]|\d\.\s*Auftragnehmer|Datum der Information|Tag der Veröffentlichung|"
+    r"Weitere (?:Angaben|Informationen)|Vergabeart|Verfahrensart|Vergabeverfahren|Art (?:und Umfang|der Auftragsvergabe)|Zeitraum|Beschluss:|Sitzung:|Fundstelle:|"
+    r"Publikationsdatum|Ort der Ausführung|Auftragswert|Wert des|Telefon|Tel\.|E-Mail|www\.|Auftragsgegenstand|Leistungsart|Firmensitz|zurück|nach oben|"
+    r"Klicken Sie|\d{1,2}\.\d{1,2}\.\d{2,4}|[A-ZÄÖÜ][\wäöüß\-]+,\s+den\b|Auftrag erteilt|Auftragserteilung|Vertragsbeginn)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
+_STRASSE = r"(?i:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|markt)"
+_AN_ANSCHRIFT = re.compile(
+    r"\s*,?\s*(?:Postanschrift|Anschrift|Postfach|Straße(?=\s|:)|PLZ,?\s*Ort)\b"
+    # cosinex: „Ergosign GmbH DE232766076 Größe des Wirtschaftsteilnehmers … 66113 Ort Saarbrücken“, „Phaesun GmbH HRB11402“
+    r"|\s(?=(?:HR[AB]|FN\s?\d|UStID|USt-?Id|Größe des Wirtschaftsteilnehmers|keine Angabe|https?://)|(?i:de|at)\s?\d{3}\s?\d{3}\s?\d{3}\b|\d{6,}\b)"
+    # „Bochumer Str. 4“, „Industriestraße 16“, „Hermann-Stoll-Straße 1“
+    r"|\s*,?\s(?=(?:[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s)?(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d)"
+    # „Am Fort 42“, „Hinter der Anker 4“, „In den Langen Lehden 12“
+    r"|\s*,?\s(?=(?:Am|An\s+der|An\s+den|Auf\s+dem|Auf\s+der|Im|In\s+der|In\s+den|Zum|Zur|Hinter\s+der|Unter\s+den|Alte|Alter|Obere|Untere|Große|Kleine)"
+    r"\s[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?\s\d{1,4}[a-z]?\b)"
+    r"|\s*,?\s*(?=(?:D-)?\d{5}\s+[A-ZÄÖÜ])")
+_AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:D-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
+                         r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/[A-ZÄÖÜ][\w\-]+)?)")
+_AN_VORSPANN = re.compile(r"^(?:(?:Bezeichnung|Name|Firma(?:/Bezeichnung)?|Fa\.)\s*:?\s+)+", re.I)
+_AN_KEIN_NAME = re.compile(r"^(?:keine|kein|siehe|entfällt|n\.\s?a\.|nicht|wird|wurde|ist|sind|der|die|das|den|dem|des|ein|eine|vergabe|auftrag|los\s+\d|"
+                           r"\(nur|datum|gemeinde|stadt|landkreis|kreis|amt|samtgemeinde|verbandsgemeinde|gewerk)\b|_{3,}|\.{4,}|…|:", re.I)
+_KEIN_ORT = frozenset({"Ort", "Straße", "Strasse", "Hausnummer", "PLZ", "Deutschland", "Telefon", "Name", "Land", "Größe", "Amtsgericht", "Registergericht",
+                       "Kleines", "Mittleres", "Großes", "Kleinstunternehmen", "NUTS"})
+_RECHTSFORM = re.compile(r"\b(?:GmbH|mbH|AG|KG|e\.\s?K\.|GbR|OHG|UG|eG|e\.\s?V\.|PartG|SE|Inc\.|Ltd\.?|N\.V\.|B\.V\.|S\.A\.)(?![\wäöü])")
+_AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?)$")
+
+
+def _an_name_ort(name: str) -> tuple[str, str | None]:
+    """„S-F Straßenbau GmbH, Mühbrook“, „Lambach & Haase GmbH; Mielkendorf“: Ort hinter Komma bzw. Semikolon ohne PLZ."""
+    if ";" in name:
+        name, rest = (t.strip() for t in name.split(";", 1))
+        if re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?", rest) and rest not in _KEIN_ORT:
+            return name, rest
+    if (m := _AN_ORT_HINTEN.match(name)) and not _RECHTSFORM.search(m.group("o")) and _RECHTSFORM.search(m.group("n")) and m.group("o") not in _KEIN_ORT:
+        return m.group("n").strip(" ,;"), m.group("o")
+    hälfte = name.split()
+    if len(hälfte) % 2 == 0 and hälfte[: len(hälfte) // 2] == hälfte[len(hälfte) // 2:]:
+        name = " ".join(hälfte[: len(hälfte) // 2])  # „Eurofins … GmbH Eurofins … GmbH“
+    return name, None
+
+
+def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
+    """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
+    Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
+    flach = re.sub(r"\s+", " ", text.replace(" ", " "))
+    aus: list[Auftragnehmer] = []
+    gesehen: set[str] = set()
+    for m in _AN_LABEL.finditer(flach):
+        abschnitt = flach[m.end(): m.end() + 300]
+        if _AN_LABEL.match(abschnitt):
+            continue  # „beauftragtes Unternehmen: 1. Auftragnehmer: …“ – die nächste Beschriftung trägt den Eintrag
+        if (weiter := _AN_LABEL.search(abschnitt, 1)) is not None:
+            abschnitt = abschnitt[: weiter.start()]
+        if (s := _AN_STOPP.search(abschnitt)) is not None:
+            abschnitt = abschnitt[: s.start()]
+        abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–"))
+        abschnitt = re.split(r"\sName\s*:?\s+(?=[A-ZÄÖÜ0-9])", abschnitt)[-1]  # „Planungsleistungen nach § 34 HOAI Name Lemke-Uphaus GmbH“
+        a = _AN_ANSCHRIFT.search(abschnitt)
+        name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
+        name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
+        name = name.strip(" ,;:-–/")
+        if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
+                or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name))):
+            continue
+        kern = re.sub(r"[^a-z0-9äöüß]", "", name.lower())
+        if kern in gesehen:
+            continue
+        gesehen.add(kern)
+        po = next((p for p in _AN_PLZ_ORT.finditer(rest) if re.search(r"[a-zäöüß]", p.group(2)) and p.group(2) not in _KEIN_ORT), None)
+        ort = po.group(2) if po else ort_hinten
+        los = (m.group("los") or "").strip(" ,") or None
+        aus.append(Auftragnehmer(name=name, plz=po.group(1) if po else None, ort=ort, los_nr=los))
+        if len(aus) >= 20:
+            break
+    return aus
+
+
+_WERT_LABEL = re.compile(
+    r"(?i:(?<!geschätzte[rn] )(?<!geschätzter )(?:gesamt)?auftragswert|wert\s+des\s+(?:auftrags|zuschlags|vertrags)|auftragssumme|vergabesumme|"
+    r"zuschlagssumme|angebotssumme\s+des\s+auftragnehmers)(?:\s*\((?:brutto|netto)\))?\s*(?:in\s+(?:EUR|Euro)\s*)?:?\s*(?:EUR\s*|€\s*)?"
+    r"(?P<b>\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)?")
+
+
+def auftragswert_aus_text(text: str) -> float | None:
+    """Wert der Vergabe aus einer beschrifteten Angabe; mehrere verschiedene (Lose, Schätzung und Zuschlag) → None."""
+    werte = set()
+    for m in _WERT_LABEL.finditer(re.sub(r"\s+", " ", text)):
+        try:
+            wert = float(m.group("b").replace(".", "").replace(",", "."))
+        except ValueError:
+            continue
+        if wert >= 100:  # „Auftragswert: 1“ (Losnummer, Zählung) ist kein Betrag
+            werte.add(round(wert, 2))
+    return next(iter(werte)) if len(werte) == 1 else None
+
+
 # --- Anwenden ---------------------------------------------------------------------------------
 
 
@@ -195,6 +305,11 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
         fund = adresse_aus_text(text, modell.auftraggeber_name, _plz_bekannt)
         if fund:
             neu["auftraggeber"] = ((adresse or Adresse()).model_dump() | {"plz": fund[0], "ort": fund[1]})
+    if modell.bekanntmachungsart == "vergabebekanntmachung":
+        if not modell.auftragnehmer and (liste := auftragnehmer_aus_text(text)):
+            neu["auftragnehmer"] = [a.model_dump() for a in liste]
+        if modell.auftragswert is None and (wert := auftragswert_aus_text(text)) is not None:
+            neu["auftragswert"] = wert
     return neu
 
 
@@ -213,7 +328,7 @@ def zeile_ergaenzen(zeile) -> dict:
         return {}
     modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | neu)
     frisch = zeile_aus_modell(modell, importiert_am=zeile.importiert_am)
-    for spalte in ("referenznummer", "auftraggeber_plz", "auftraggeber_ort", "cpv_haupt", "cpv_codes", "breite", "laenge", "ort_herkunft"):
+    for spalte in ("referenznummer", "auftraggeber_plz", "auftraggeber_ort", "cpv_haupt", "cpv_codes", "breite", "laenge", "ort_herkunft", "auftragnehmer", "auftragswert"):
         setattr(zeile, spalte, getattr(frisch, spalte))
     zeile.bundesland = zeile.bundesland or frisch.bundesland
     zeile.felder = frisch.felder

@@ -44,7 +44,7 @@ from lxml import etree
 
 from ausschreibungen.model.aufhebung import aus_ergebniscodes
 from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
-from ausschreibungen.model.schema import Adresse, Bekanntmachung, Kontakt, Los, VerfahrensartEforms
+from ausschreibungen.model.schema import Adresse, Auftragnehmer, Bekanntmachung, Kontakt, Los, VerfahrensartEforms
 
 NS = {
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
@@ -338,6 +338,53 @@ def _adresse(element: etree._Element | None) -> Adresse | None:
         land=LAENDER_3_ZU_2.get(land or "", land if land and len(land) == 2 else None),
     )
     return adresse if any(adresse.model_dump().values()) else None
+
+
+def _betrag(el: etree._Element | None) -> float | None:
+    if el is None or not (el.text or "").strip() or (el.get("currencyID") or "EUR") != "EUR":
+        return None
+    try:
+        wert = float(el.text.strip())
+    except ValueError:
+        return None
+    return wert if wert > 0 else None
+
+
+def auftragnehmer_aus_eforms(wurzel: etree._Element, firmen: dict[str, etree._Element], mehrere_lose: bool) -> list[Auftragnehmer]:
+    """Gewinner (07.12.2026): Ergebnis des Loses mit „selec-w“ (BT-142) → Angebot (LotTender) → Bieter (TenderingParty) →
+    Organisation (BT-500, Name und Anschrift); Wert des Angebots (BT-720). Ohne Ergebniscode gelten die Angebote der
+    geschlossenen Verträge (SettledContract). Ein Unternehmen je Los nur einmal."""
+    ergebnis = wurzel.xpath(".//efac:NoticeResult", namespaces=NS)
+    if not ergebnis:
+        return []
+    nr = ergebnis[0]
+    parteien = {_t(p, "cbc:ID"): [x.strip() for x in p.xpath("efac:Tenderer/cbc:ID/text()", namespaces=NS)] for p in nr.xpath("efac:TenderingParty", namespaces=NS)}
+    angebote = {
+        _t(a, "cbc:ID"): (_t(a, "efac:TenderingParty/cbc:ID"), _t(a, "efac:TenderLot/cbc:ID"), _betrag(next(iter(a.xpath("cac:LegalMonetaryTotal/cbc:PayableAmount", namespaces=NS)), None)))
+        for a in nr.xpath("efac:LotTender", namespaces=NS)
+    }
+    gewinner: list[str] = []
+    ergebnisse = nr.xpath("efac:LotResult", namespaces=NS)
+    if any(_t(r, "cbc:TenderResultCode") for r in ergebnisse):
+        for r in ergebnisse:
+            if _t(r, "cbc:TenderResultCode") == "selec-w":
+                gewinner += [x.strip() for x in r.xpath("efac:LotTender/cbc:ID/text()", namespaces=NS)]
+    else:
+        gewinner = [x.strip() for x in nr.xpath("efac:SettledContract/efac:LotTender/cbc:ID/text()", namespaces=NS)]
+    aus: list[Auftragnehmer] = []
+    gesehen: set[tuple[str, str | None]] = set()
+    for angebot in dict.fromkeys(gewinner):
+        partei, los, wert = angebote.get(angebot, (None, None, None))
+        for org in parteien.get(partei, []):
+            firma = firmen.get(org)
+            name = _t(firma, "cac:PartyName/cbc:Name") or _t(firma, "cac:PartyLegalEntity/cbc:RegistrationName") if firma is not None else None
+            if not name or (name, los) in gesehen:
+                continue
+            gesehen.add((name, los))
+            adresse = _adresse(next(iter(firma.xpath("cac:PostalAddress", namespaces=NS)), None)) or Adresse()
+            aus.append(Auftragnehmer(name=name, plz=adresse.plz, ort=adresse.ort, land=adresse.land, los_nr=los if mehrere_lose else None,
+                                     wert=wert if len(parteien.get(partei, [])) == 1 else None))
+    return aus
 
 
 def _kontakt(company: etree._Element | None) -> Kontakt | None:
@@ -729,6 +776,7 @@ def bekanntmachung_aus_eforms(
         eroeffnungstermin=min(eroeffnungen) if eroeffnungen else None,
         veroeffentlicht_am=veroeffentlicht_am or versand,
         auftragswert=wert,
+        auftragnehmer=auftragnehmer_aus_eforms(wurzel, firmen, echte_lose > 1),
         volltext=volltext,
         volltext_quelle="eforms" if volltext else None,
         volltext_html=volltext_html,

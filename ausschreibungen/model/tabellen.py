@@ -163,6 +163,8 @@ class BekanntmachungZeile(Basis):
     veroeffentlicht_herkunft: Mapped[str | None] = mapped_column(String(16))
     eingang_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     auftragswert: Mapped[float | None] = mapped_column(Float)
+    # Beauftragte Unternehmen einer Vergabe (Revision 0016, 07.12.2026): Liste wie ``Auftragnehmer`` im Modell
+    auftragnehmer: Mapped[list | None] = mapped_column(JsonSpalte)
 
     # Volltext (Revision 0004); steht nur hier, nicht zusätzlich im Dump ``felder``
     volltext: Mapped[str | None] = mapped_column(Text)
@@ -426,6 +428,7 @@ def zeile_aus_modell(modell: Bekanntmachung, importiert_am: datetime) -> Bekannt
         veroeffentlicht_am=modell.veroeffentlicht_am,
         eingang_am=modell.abgerufen_am,
         auftragswert=modell.auftragswert,
+        auftragnehmer=[a.model_dump(mode="json") for a in modell.auftragnehmer] or None,
         volltext=modell.volltext,
         volltext_quelle=modell.volltext_quelle,
         volltext_html=modell.volltext_html,
