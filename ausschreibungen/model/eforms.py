@@ -44,7 +44,7 @@ from lxml import etree
 
 from ausschreibungen.model.aufhebung import aus_ergebniscodes
 from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
-from ausschreibungen.model.schema import Adresse, Auftragnehmer, Bekanntmachung, Kontakt, Los, VerfahrensartEforms
+from ausschreibungen.model.schema import Adresse, Auftragnehmer, Bekanntmachung, Kontakt, Los, VerfahrensartEforms, auftragnehmer_liste
 
 NS = {
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
@@ -384,7 +384,7 @@ def auftragnehmer_aus_eforms(wurzel: etree._Element, firmen: dict[str, etree._El
             adresse = _adresse(next(iter(firma.xpath("cac:PostalAddress", namespaces=NS)), None)) or Adresse()
             aus.append(Auftragnehmer(name=name, plz=adresse.plz, ort=adresse.ort, land=adresse.land, los_nr=los if mehrere_lose else None,
                                      wert=wert if len(parteien.get(partei, [])) == 1 else None))
-    return aus
+    return auftragnehmer_liste(aus)
 
 
 def _kontakt(company: etree._Element | None) -> Kontakt | None:

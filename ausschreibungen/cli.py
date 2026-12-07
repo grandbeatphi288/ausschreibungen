@@ -578,6 +578,12 @@ def _cmd_geo(args: argparse.Namespace) -> int:
         z = bestand_nachberechnen(url, melden=print)
         print(f"Leistungstext: {z['geprueft']} an der alten Grenze gekürzte geprüft, {z['ersetzt']} neu berechnet, Kategorien bei {z['kategorien_geaendert']} geändert")
         return 0
+    if args.auftragnehmer_neu:
+        from ausschreibungen.importer.felder import bestand_auftragnehmer_neu
+
+        z = bestand_auftragnehmer_neu(url, probe=args.probe, melden=print)
+        print("Auftragnehmer neu" + (" (Probe, nichts geschrieben)" if args.probe else "") + ": " + ", ".join(f"{k} {n}" for k, n in z.items()))
+        return 0
     if args.felder:
         from ausschreibungen.importer.felder import bestand_fuellen
 
@@ -840,7 +846,8 @@ def _parser() -> argparse.ArgumentParser:
     p_geo.add_argument("--bundesland", action="store_true", help="statt der Lage: fehlendes Bundesland aus der PLZ von Auftraggeber bzw. Ausführungsort setzen")
     p_geo.add_argument("--leistungstext", action="store_true", help="statt der Lage: bei 6.000 Zeichen abgeschnittene Leistungstexte neu berechnen (26.11.2026)")
     p_geo.add_argument("--felder", action="store_true", help="statt der Lage: leere Referenznummer, CPV und Auftraggeber-Adresse aus dem Volltext füllen (28.11.2026); danach gruppen neu")
-    p_geo.add_argument("--probe", action="store_true", help="mit --felder: nur melden, nichts schreiben")
+    p_geo.add_argument("--auftragnehmer-neu", action="store_true", help="statt der Lage: Auftragnehmer der Vergaben bereinigen bzw. aus dem Text neu lesen (07.12.2026)")
+    p_geo.add_argument("--probe", action="store_true", help="mit --felder bzw. --auftragnehmer-neu: nur melden, nichts schreiben")
     p_geo.set_defaults(func=_cmd_geo)
 
     p_validate = sub.add_parser("validate", help="Crawler-Validierung: Golden-Sets live, Gesamtzahl, Vollständigkeit und Füllgrad der letzten 30 Tage (Server)")

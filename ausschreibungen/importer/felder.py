@@ -9,11 +9,12 @@ Gruppe verbinden (``gruppen.py``), deshalb nur beschriftete Werte am Zeilenanfan
 
 from __future__ import annotations
 
+import html
 import re
 
 from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
-from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Auftragnehmer, Bekanntmachung
+from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Auftragnehmer, Bekanntmachung, auftragnehmer_liste, auftragnehmer_name
 
 # --- Referenznummer ---------------------------------------------------------------------------
 
@@ -178,9 +179,12 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
 _AN_LABEL = re.compile(
     r"(?i:name\s+und\s+anschrift\s+des\s+(?:haupt)?auftragnehmers(?:\s+bezeichnung)?|name\s+des\s+(?:beauftragten\s+unternehmens|auftragnehmers|erfolgreichen\s+bieters)"
     r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
-    r"|(?<![\w-])(?:\d\.\s*)?auftragnehmer(?:in)?(?:\s*\(für\s+Los(?:/Lose)?\s*(?P<los>[\w, .-]{1,20})\))?(?=\s*:))\s*:?\s*")
+    # evergabe-online: „Beauftragtes Unternehmen: 1. Firma: Gurobi GmbH; Zeitraum …“, „1. Firma (Los 1): BilSE Institut;“
+    r"|(?<![\w-])(?:(?:\d\.\s*)?auftragnehmer(?:in)?|\d{1,2}\.\s*firma)(?:\s*\((?:für\s+)?Los(?:/Lose)?\s*(?P<los>[\w, .-]{1,20})\))?(?=\s*:))\s*:?\s*")
+# Buchstaben- und Nummernmarken nur in ihrer Schreibung („e) “, „e Name“, „3. Beauftragt“): ohne Groß-/Kleinschreibung schnitt
+# „B & H Bau GmbH“ nach „B &“ ab (Befund 07.12.2026)
 _AN_STOPP = re.compile(
-    r"\s(?:[a-h]\)|[a-h]\s+(?=[A-ZÄÖÜ][a-zäöü]{2,})|\d{1,2}\.\s+[A-ZÄÖÜ][a-zäöü]|\d\.\s*Auftragnehmer|Datum der Information|Tag der Veröffentlichung|"
+    r"\s(?:(?-i:[a-h]\)|[a-h]\s+(?=[A-ZÄÖÜ][a-zäöü]{2,})|\d{1,2}\.\s+[A-ZÄÖÜ][a-zäöü])|\d\.\s*Auftragnehmer|\d{1,2}\.\s*Firma\b|Datum der Information|Tag der Veröffentlichung|"
     r"Weitere (?:Angaben|Informationen)|Vergabeart|Verfahrensart|Vergabeverfahren|Art (?:und Umfang|der Auftragsvergabe)|Zeitraum|Beschluss:|Sitzung:|Fundstelle:|"
     r"Publikationsdatum|Ort der Ausführung|Auftragswert|Wert des|Telefon|Tel\.|E-Mail|www\.|Auftragsgegenstand|Leistungsart|Firmensitz|zurück|nach oben|"
     r"Klicken Sie|\d{1,2}\.\d{1,2}\.\d{2,4}|[A-ZÄÖÜ][\wäöüß\-]+,\s+den\b|Auftrag erteilt|Auftragserteilung|Vertragsbeginn)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
@@ -188,7 +192,7 @@ _STRASSE = r"(?i:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|chau
 _AN_ANSCHRIFT = re.compile(
     r"\s*,?\s*(?:Postanschrift|Anschrift|Postfach|Straße(?=\s|:)|PLZ,?\s*Ort)\b"
     # cosinex: „Ergosign GmbH DE232766076 Größe des Wirtschaftsteilnehmers … 66113 Ort Saarbrücken“, „Phaesun GmbH HRB11402“
-    r"|\s(?=(?:HR[AB]|FN\s?\d|UStID|USt-?Id|Größe des Wirtschaftsteilnehmers|keine Angabe|https?://)|(?i:de|at)\s?\d{3}\s?\d{3}\s?\d{3}\b|\d{6,}\b)"
+    r"|\s(?=(?:HR[AB]|FN\s?\d|UStID|USt-?Id|Größe des Wirtschaftsteilnehmers|(?i:keine\s+Angaben?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor)|https?://)|(?i:de|at)\s?\d{3}\s?\d{3}\s?\d{3}\b|\d{6,}\b)"
     # „Bochumer Str. 4“, „Industriestraße 16“, „Hermann-Stoll-Straße 1“
     r"|\s*,?\s(?=(?:[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s)?(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d)"
     # „Am Fort 42“, „Hinter der Anker 4“, „In den Langen Lehden 12“
@@ -223,7 +227,8 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
 def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
     Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
-    flach = re.sub(r"\s+", " ", text.replace(" ", " "))
+    # evergabe-online: „Guggemos Elektrotechnik GmbH &amp; Co. KG“ steht unaufgelöst im Volltext, das Semikolon trennte dort
+    flach = re.sub(r"\s+", " ", html.unescape(text).replace(" ", " "))
     aus: list[Auftragnehmer] = []
     gesehen: set[str] = set()
     for m in _AN_LABEL.finditer(flach):
@@ -239,7 +244,7 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
         a = _AN_ANSCHRIFT.search(abschnitt)
         name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
         name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
-        name = name.strip(" ,;:-–/")
+        name = auftragnehmer_name(name) or ""
         if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
                 or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name))):
             continue
@@ -253,7 +258,7 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
         aus.append(Auftragnehmer(name=name, plz=po.group(1) if po else None, ort=ort, los_nr=los))
         if len(aus) >= 20:
             break
-    return aus
+    return auftragnehmer_liste(aus)
 
 
 _WERT_LABEL = re.compile(
@@ -373,6 +378,62 @@ def bestand_fuellen(url: str, probe: bool = False, melden=lambda _: None) -> dic
                     if neu:
                         zaehler["geaendert"] += 1
                         melden("AENDERUNG " + json.dumps({"id": zeile.id, "quelle": zeile.quelle} | neu, ensure_ascii=False))
+                if probe:
+                    sitzung.rollback()
+                else:
+                    sitzung.commit()
+                sitzung.expunge_all()
+    finally:
+        engine.dispose()
+    return dict(zaehler)
+
+
+def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
+    """Auftragnehmer im Bestand neu bestimmen (07.12.2026, nach der Bereinigung): doe behält die eForms-Gewinner, bereinigt
+    (ohne verbliebene → aus dem Text); die übrigen Quellen lesen ihren Text neu. Jede Änderung als ``AENDERUNG {json}`` mit
+    altem und neuem Wert (Grundlage einer Rücknahme). ``probe`` schreibt nichts."""
+    import json
+    from collections import Counter
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model import db
+    from ausschreibungen.model.tabellen import BekanntmachungZeile as B
+    from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
+
+    zaehler: Counter = Counter()
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            ids = list(sitzung.scalars(select(B.id).where(B.bekanntmachungsart == "vergabebekanntmachung").order_by(B.id)))
+            for beginn in range(0, len(ids), STAPEL):
+                for zeile in sitzung.scalars(select(B).where(B.id.in_(ids[beginn : beginn + STAPEL]))):
+                    zaehler["geprueft"] += 1
+                    alt = zeile.auftragnehmer or None
+                    try:
+                        with sitzung.no_autoflush:
+                            modell = modell_aus_zeile(zeile)
+                            text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
+                            bisher = modell.auftragnehmer if zeile.quelle == "doe" else []
+                            liste = auftragnehmer_liste(bisher)
+                            if text and (not liste or len(liste) < len(bisher)):
+                                # doe: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
+                                liste = auftragnehmer_aus_text(text) or liste
+                            neu = [a.model_dump(mode="json") for a in liste] or None
+                            if neu == alt:
+                                continue
+                            frisch = zeile_aus_modell(modell.model_copy(update={"auftragnehmer": liste}), importiert_am=zeile.importiert_am)
+                            zeile.auftragnehmer = frisch.auftragnehmer
+                            zeile.felder = frisch.felder
+                    except ValueError as fehler:
+                        zaehler["ungueltig"] += 1
+                        sitzung.expire(zeile)
+                        melden(f"  UNGUELTIG {zeile.id}: {str(fehler)[:150]}")
+                        continue
+                    zaehler["geaendert"] += 1
+                    zaehler["geleert" if neu is None else "neu" if alt is None else "ersetzt"] += 1
+                    melden("AENDERUNG " + json.dumps({"id": zeile.id, "quelle": zeile.quelle, "alt": alt, "neu": neu}, ensure_ascii=False))
                 if probe:
                     sitzung.rollback()
                 else:

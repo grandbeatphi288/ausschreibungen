@@ -244,6 +244,80 @@ class Auftragnehmer(BaseModel):
     wert: float | None = Field(default=None, ge=0, description="Wert des Zuschlags in EUR, wenn die Quelle ihn je Auftragnehmer nennt")
 
 
+# Bereinigung (Befund 07.12.2026 nach dem ersten Nachtrag, rund 400 von 46.000 Namen): Platzhalter statt Name („keine Angabe“,
+# „Siehe im Feld …“, „Einwilligung des Bieters nicht erteilt“), Aufzählung davor („1. Firma …“, „6. …“), das Folgefeld dahinter
+# („… GmbH Keine Angabe“, „… GmbH August“ aus der Monatsspalte), angehängte Sätze („… Die Information wird drei Monate …
+# vorgehalten“) und US-Anschriften („10X Genomics, Inc. 6230 Stoneridge Mall Road …“).
+_AN_PLATZHALTER = re.compile(
+    r"(?i)^(?:keine?\b.*|k\.\s?a\.?|n\.?\s?/?\s?a\.?|-+|siehe\b.*|nicht\b.*|entfällt|unbekannt|anonym\w*|einwilligung\b.*|ausschreibung aufgehoben\b.*|"
+    r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu)$")
+# je Durchgang eine Vorsilbe: „6. Los 1 Firma Mercedes Benz AG“, „1. Gewerk Holzbauarbeiten Holzbau Hafner“, „4. Die Wüstenrot … GmbH“,
+# „1. Preis: …“ (Wettbewerbe)
+_AN_DAVOR = re.compile(r"^(?:\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+\s*:?\s+|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
+                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ]))")
+_MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
+_AN_DAHINTER = re.compile(
+    r"\s+(?:(?i:keine(?:\s+Angaben?)?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor|k\.\s?A\.?)(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?|" + _MONATE
+    + r"|\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+)$")
+_AN_SATZ = re.compile(
+    r"\s+(?:(?:Die|Diese|Das|Der)\s+[A-ZÄÖÜ]\w+\s+(?:wird|wurde|erfolgte)\b|(?:hat|wird|wurde)\s+(?:den\s+)?(?:Auftrag|Zuschlag)\b"
+    r"|,?\s*\d{2,6}\s?[A-Z][\w .]*?\b(?:Road|Street|Avenue|Ave\.|Drive|Blvd\.?|Boulevard)\b).*$")
+_PLZ_PLATZHALTER = frozenset({"00000", "11111", "12345", "99999"})
+
+
+def auftragnehmer_name(name: str | None) -> str | None:
+    """Name eines beauftragten Unternehmens bereinigt; None, wenn kein Name übrig bleibt (Platzhalter, nur Rest)."""
+    if not name:
+        return None
+    name = re.sub(r"\s+", " ", html_modul.unescape(name)).strip(" ,;:-–/")
+    if _AN_PLATZHALTER.match(name):
+        return None
+    name = _AN_SATZ.sub("", name)
+    vorher = None
+    while vorher != name:
+        vorher = name
+        name = _AN_DAVOR.sub("", name, count=1).strip(" ,;:-–/")
+        name = _AN_DAHINTER.sub("", name).strip(" ,;:-–/")
+    if re.search(r"[&+]$", name):  # abgeschnitten („Zimmer Architekten &“): der Rest trägt noch, „B &“ nicht
+        name = name[:-1].strip(" ,;:-–/")
+        if len(name) < 6:
+            return None
+    if len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name):
+        return None
+    return name
+
+
+def auftragnehmer_bereinigt(a: Auftragnehmer) -> Auftragnehmer | None:
+    """Name bereinigen, Platzhalter in PLZ und Ort leeren, angehängten Ort aus dem Namen nehmen, Wert unter 100 EUR (Zählung,
+    Platzhalter 1,00) weglassen; None, wenn kein Name bleibt."""
+    name = auftragnehmer_name(a.name)
+    if name is None:
+        return None
+    plz = m.group(0) if a.plz and (m := re.search(r"\d{4,5}", a.plz)) else a.plz
+    if plz in _PLZ_PLATZHALTER:
+        plz = None
+    ort = a.ort if a.ort and auftragnehmer_name(a.ort) is not None else None
+    if ort and name.endswith(", " + ort) and len(name) - len(ort) > 5:
+        name = name[: -len(ort)].strip(" ,;:-–/")  # „Steinberg-Elektroanlagen, Grabow“ (nicht „Stadtwerke Unna“)
+    wert = a.wert if a.wert is not None and a.wert >= 100 else None
+    if (name, plz, ort, wert) == (a.name, a.plz, a.ort, a.wert):
+        return a
+    return a.model_copy(update={"name": name, "plz": plz, "ort": ort, "wert": wert})
+
+
+def auftragnehmer_liste(liste: list[Auftragnehmer]) -> list[Auftragnehmer]:
+    """Bereinigte Liste ohne Leere und ohne Doppelte (gleicher Name und Los)."""
+    aus: list[Auftragnehmer] = []
+    gesehen: set[tuple[str, str | None]] = set()
+    for a in liste:
+        b = auftragnehmer_bereinigt(a)
+        if b is None or (b.name.casefold(), b.los_nr) in gesehen:
+            continue
+        gesehen.add((b.name.casefold(), b.los_nr))
+        aus.append(b)
+    return aus
+
+
 class Los(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
