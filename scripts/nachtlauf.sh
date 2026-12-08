@@ -33,6 +33,13 @@ ENDE=$(( $(date +%s) + FENSTER_MINUTEN * 60 ))
 # abgearbeitet, statt die Übergabe aller anderen Plattformen zu verzögern. 12.11.2026: von 90 auf 180 min
 # erhöht (Erstimporte; Notebook mit CPU unter 70 % und RAM unter 1,2 GB weit unter der Grenze).
 CRAWL_MINUTEN="${NACHTLAUF_CRAWL_MINUTEN:-180}"
+# Längeres Budget (08.12.2026, Nutzerentscheidung): ratssysteme-sessionnet erreichte jede Nacht die 180 min und ließ
+# rund 1.300 Aufträge liegen (Komm.ONE verbietet paralleles Abrufen). Diese Crawls bekommen LANG_MINUTEN und dürfen
+# bis zu LANG_ZUSATZ_MINUTEN über das Zeitfenster der Nacht hinaus laufen. Übergabe und Import warten auf alle Ketten
+# und beginnen dann gegen 23:30 statt 22:30; der Nachtlauf endet gegen 01:00, die Unterlagen laufen danach bis 09:00.
+LANGE_CRAWLS=" ${NACHTLAUF_LANGE_CRAWLS-ratssysteme-sessionnet} "
+LANG_MINUTEN="${NACHTLAUF_LANG_MINUTEN:-240}"
+LANG_ZUSATZ_MINUTEN="${NACHTLAUF_LANG_ZUSATZ_MINUTEN:-60}"
 NACHLADEN_MINUTEN="${NACHTLAUF_NACHLADEN_MINUTEN:-60}"
 mkdir -p "$DATEN/logs" "$DATEN/state"
 LOG="$DATEN/logs/nachtlauf-$(date +%Y-%m-%d).log"
@@ -56,12 +63,17 @@ VOLLTEXT=" doe dtvp meinauftrag-rib vergabe-niedersachsen bayvebe deutsche-everg
 kette() {
   local kennung rc=0 rc_crawl
   for kennung in "$@"; do
-    rest=$(( (ENDE - $(date +%s)) / 60 ))
+    grenze=$CRAWL_MINUTEN
+    ende=$ENDE
+    case "$LANGE_CRAWLS" in
+      *" $kennung "*) grenze=$LANG_MINUTEN; ende=$(( ENDE + LANG_ZUSATZ_MINUTEN * 60 )) ;;
+    esac
+    rest=$(( (ende - $(date +%s)) / 60 ))
     if [ "$rest" -lt 5 ]; then
       echo "== crawl $kennung übersprungen: Zeitfenster der Nacht erschöpft ($(date '+%T'))"
       continue
     fi
-    minuten=$(( rest < CRAWL_MINUTEN ? rest : CRAWL_MINUTEN ))
+    minuten=$(( rest < grenze ? rest : grenze ))
     echo "== crawl $kennung ($(date '+%T'), höchstens $minuten min)"
     cli crawl "$kennung" --incremental --hoechstens-minuten "$minuten"
     rc_crawl=$?

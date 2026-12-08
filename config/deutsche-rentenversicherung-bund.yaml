@@ -10,7 +10,10 @@ produktfamilie: AI Vergabemanager / NetServer
 rate_limit_sekunden: 5.0
 prioritaet: 2
 welle: 8
-status: aktiv
+# pausiert seit 08.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): ConnectError in den Nachtläufen vom 05., 06. und
+# 07.12.2026, nur am 04.12. ging eine Probe kurz durch; wie beim DAB eine Sperre unserer IP. Keine Umgehung, die
+# Bestandsdaten bleiben; siehe docs/sperren.md. Wenn die Sperre endet: status aktiv.
+status: pausiert
 befund_nutzung: unbekannt
 befund_robots: keine
 befund_datum: 2026-11-14
