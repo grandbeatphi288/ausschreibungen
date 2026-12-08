@@ -76,6 +76,7 @@ import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
+from urllib.parse import urlsplit
 
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
@@ -471,7 +472,13 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
     if eu and ordnung == "VOB/A":
         ordnung = "VOB/A-EU"
     cpv = h.cpv_codes(fakten.get("CPV-Code"))
-    ort = _ort_bereinigt(zeile.ort if zeile else None) or _ort_bereinigt(bloecke.get("Erfüllungsort"))
+    # Ort: aus der Listenzeile (mit PLZ), sonst aus dem Abschnitt unter der Karte („63073 Offenbach“), sonst die Kopfangabe
+    karte = h.erstes(doc, "//section[contains(@class,'results-detail__map-section')]")
+    karten_ort = None
+    if karte is not None:
+        teile = [h.norm(t) for t in karte.xpath(".//text()[not(ancestor::h2) and not(ancestor::gsb-map) and not(ancestor::svg)]")]
+        karten_ort = h.norm(" ".join(t for t in teile if t)) or None
+    ort = _ort_bereinigt(zeile.ort if zeile else None) or _ort_bereinigt(karten_ort) or _ort_bereinigt(bloecke.get("Erfüllungsort"))
     kuerzel = BUNDESLAND_KUERZEL.search(beschreibung or "")
     land = LAENDER[land_vorn.group(1)] if land_vorn else kuerzel.group(1) if kuerzel else None
     frist = h.zeitpunkt_de(bloecke.get("Ausschreibungsfrist")) if not (vergeben or angekuendigt) else None
@@ -632,9 +639,18 @@ class ServiceBundAdapter(h.ListenAdapter):
         return inhalt, url, eintrag.schluessel
 
     def einzel_laden(self, quell_id_: str, version: int | None = None) -> tuple[bytes, str]:
-        """Golden-Set: Das neue Portal braucht zur Nummer die Prüfsumme aus der Liste; ein Einzelabruf über die Quell-ID
-        allein ist nicht möglich, und die alten Pfade enden seit dem Neubau mit HTTP 404."""
-        raise RuntimeError(f"{quell_id_}: Einzelabruf nicht möglich (service.bund.de seit 07.12.2026 neu gebaut, Golden-Set erneuern)")
+        """Das neue Portal braucht zur Nummer die Prüfsumme aus der Liste; ein Einzelabruf über die Quell-ID allein ist nicht
+        möglich (Golden-Set: ``einzel_laden_adresse``), und die alten Pfade enden seit dem Neubau mit HTTP 404."""
+        raise RuntimeError(f"{quell_id_}: Einzelabruf nur über die Adresse mit Prüfsumme (service.bund.de seit 07.12.2026 neu gebaut)")
+
+    def einzel_laden_adresse(self, url: str) -> tuple[bytes, str]:
+        """Golden-Set (08.12.2026): Detailseite über die im Browser geprüfte Adresse mit ``cHash``, ohne Listenzeile; die Art
+        kommt aus der Seite („Vergebener Auftrag“)."""
+        teile = urlsplit(url)
+        m = UID.search(teile.query)
+        if teile.hostname != "service.bund.de" or m is None or "cHash=" not in teile.query:
+            raise ValueError(f"keine Detailadresse des neuen Portals mit Prüfsumme: {url[:160]}")
+        return self._laden(m.group(1), f"{teile.path}?{teile.query}", None, b"")
 
     def gesamtzahl(self) -> tuple[int, str, int]:
         """Summe der Angebote beider Listen („8732 Angebote“), ohne Zeitfenster."""

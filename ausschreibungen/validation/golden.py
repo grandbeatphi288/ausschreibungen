@@ -318,6 +318,11 @@ def pruefen_live(golden: GoldenSet, adapter, abrufer, jetzt: datetime, melden=la
 
 
 def _einzelabruf(adapter, abrufer, eintrag: GoldenEintrag, jetzt: datetime) -> Bekanntmachung:
+    if hasattr(adapter, "einzel_laden_adresse") and eintrag.url:
+        # Plattformen, deren Adresse eine Prüfsumme trägt, die sich aus der Quell-ID nicht bilden lässt (service.bund.de seit
+        # dem Neubau 07.12.2026: ``cHash``); die Adresse im Golden-Set ist die im Browser geprüfte
+        inhalt, url = adapter.einzel_laden_adresse(eintrag.url)
+        return adapter.parse(inhalt, jetzt, url)
     if hasattr(adapter, "einzel_laden"):
         # Plattformen, deren Rohdatei mehr als ein GET braucht (Sitzung, Bündel aus Liste und Detail)
         inhalt, url = adapter.einzel_laden(eintrag.quell_id, eintrag.version)
