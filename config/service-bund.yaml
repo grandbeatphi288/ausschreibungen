@@ -8,18 +8,20 @@
 # dürfen urheberrechtlich geschützte Texte ohne vorherige Zustimmung des BVA nicht vervielfältigt oder verbreitet werden
 # (Copyright der Bekanntmachungen bei der einstellenden Behörde); die robots.txt sperrt die Suche und verlangt 30 s Abstand:
 # nur Testphase.
+# 08.12.2026: Portal neu gebaut (TYPO3, Listen /ausschreibungen, Detailseiten mit cHash); alles nachholen mit 5 s Abstand
+# statt 10 s (Entscheidung des Nutzers 08.12.2026); die robots.txt sperrt jetzt /ausschreibungen ganz, Crawl-delay 30.
 kennung: service-bund
 name: service.bund.de – Ausschreibungen
-basis_url: https://www.service.bund.de/Content/DE/Ausschreibungen/Suche/Formular.html
+basis_url: https://service.bund.de/ausschreibungen
 land: DE
 zugangsart: html
-produktfamilie: service.bund.de (Government Site Builder)
-rate_limit_sekunden: 10.0
+produktfamilie: service.bund.de (TYPO3, tx_solr/tx_tenders)
+rate_limit_sekunden: 5.0
 prioritaet: 2
 welle: 22
 status: aktiv
 befund_nutzung: eingeschraenkt  # Impressum: Vervielfältigung geschützter Inhalte nur mit Zustimmung des BVA (22.11.2026)
-befund_robots: teilweise  # Disallow /Content/DE/Ausschreibungen/Suche/ (die Listen), Crawl-delay 30; IMPORTE/ (Detailseiten) frei (22.11.2026)
-befund_datum: 2026-11-22
+befund_robots: verbot  # 08.12.2026: Disallow /ausschreibungen (Listen und Detailseiten), Crawl-delay 30; bis 07.12. nur die Suche gesperrt
+befund_datum: 2026-12-08
 befund_quelle: https://www.service.bund.de/Content/DE/Service/Impressum/impressum_node.html
 freigabe: testphase

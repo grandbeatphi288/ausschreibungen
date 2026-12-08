@@ -1,4 +1,30 @@
-"""Adapter service.bund.de (Ausschreibungen des Bundesportals; Kennung ``service-bund``), Welle 22 (22.11.2026).
+"""Adapter service.bund.de (Ausschreibungen des Bundesportals; Kennung ``service-bund``), Welle 22 (22.11.2026),
+seit 08.12.2026 für das neu gebaute Portal.
+
+**Neubau (Befund 08.12.2026, Fehlerbericht des Nachtlaufs 07./08.12.):** Das Portal läuft seit dem 07.12.2026 auf TYPO3
+(Erweiterungen ``tx_solr`` für die Listen, ``tx_tenders`` für die Detailseiten). Die alten Adressen (``Content/DE/
+Ausschreibungen/Suche/Formular.html``, ``IMPORTE/Ausschreibungen/…``) leiten auf ``service.bund.de`` ohne ``www`` und
+enden dort mit HTTP 404; der Nachtlauf vom 07.12. lud 0 Einträge.
+
+* **Listen:** ``/ausschreibungen?tx_solr[tenderType]=open|awarded&tx_solr[sort]=created desc&tx_solr[page]=<Seite>``,
+  15 Zeilen je Seite (08.12.2026: 8.732 laufende, 13.863 vergebene Einträge), Zahl der Seiten im Link „Letzte
+  Suchergebnisseite“. Je Zeile Titel, Vergabestelle, Leistung, Vergabeordnung, Ort (mit PLZ), Angebotsfrist und der Link
+  zur Detailseite. Kein Veröffentlichungsdatum (``veroeffentlicht_am`` bleibt leer, es wird nichts geschätzt).
+* **Detailseite:** ``/ausschreibungen/ausschreibungen-detail?…[tenderUid]=<Nr>&cHash=<Prüfsumme>``. Ohne die Prüfsumme
+  liefert TYPO3 eine andere, zwischengespeicherte Ausschreibung (Befund 08.12.: Nr. 23822 ohne ``cHash`` zeigte Nr. 23641);
+  der Adapter nimmt deshalb nur Links aus der Liste und prüft die Nummer der geladenen Seite. Inhalt: Titel, Vergabestelle
+  (teils mit Land davor, „Thüringen: …“), Merkmale (Leistung, „National“/„EU-Weit“, Verfahren oder „Vergebener Auftrag“,
+  Vergabeordnung), CPV-Code, Erfüllungsort, Ausschreibungsfrist, Beschreibung und der Link zur Quellplattform.
+* **Quell-ID:** ``tender/<Nr>``. Die Nummern des Neubaus haben keinen Bezug zu den alten Pfaden; dieselbe Bekanntmachung
+  kann im Bestand also unter der alten und der neuen Quell-ID stehen (die Dubletten-Gruppen fassen sie zusammen). Die alten
+  Links werden später in einem eigenen Bestandslauf umgeschrieben (Entscheidung des Nutzers 08.12.2026).
+* **Umfang und Abstand (Entscheidung des Nutzers 08.12.2026):** alles nachholen, neueste zuerst, mit 5 s Abstand. Jeder
+  Lauf liest beide Listen im Wechsel von vorn, bis eine Seite nichts Unbekanntes mehr hat, und setzt danach den Rückstand
+  an der gemerkten Seite fort (Fortschritt ``neu-<Liste>``), bis die letzte Seite erreicht ist.
+
+Die Rohdateien des alten Portals (bis 06.12.2026) bleiben lesbar (Neueinlesen des Bestands); ihr Aufbau steht unten.
+
+--- Altes Portal (Government Site Builder, bis 06.12.2026) ---
 
 Befund 22.11.2026 (Kommunal-Scan-Sitzung, Notiz ``landes-pflichtmedien-2026-11-22.md``; in der Hauptsession live
 nachgeprüft): service.bund.de ist der bundesweite Anker für unterschwellige Bekanntmachungen (§ 28 Abs. 1 UVgO, in
@@ -47,30 +73,18 @@ import io
 import json
 import re
 import zipfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.model.schema import Adresse, Bekanntmachung
 
 KENNUNG = "service-bund"
-BASIS = "https://www.service.bund.de/"
-SUCHE = f"{BASIS}Content/DE/Ausschreibungen/Suche/Formular.html?nn=4641482&resultsPerPage=100&gtp=4642258_list={{seite}}"
-LISTEN = {"0": "laufende Ausschreibungen", "1": "vergebene Aufträge"}
-AB = date(2026, 10, 1)
-NACHLAUF_TAGE = 14
-GESAMT_TAGE = 3
-JE_SEITE = 100
+BASIS = "https://www.service.bund.de/"  # altes Portal (Quell-URLs des Bestands bis 06.12.2026)
 DOPPELT = {"subreport15": "subreport"}
-# Einspeisequellen mit eigenem Bestand (27.11.2026): Im Abgleich vom 22.11. (Kommunal-Scan-Sitzung) fehlten von ihnen
-# mindestens 6 % in der DB, laufend oder vergeben (editor 19/23 %, aumass 10/20 %, healyhudson vergeben 11 %, obb 24 %,
-# svb 23 %, asp 16 % …); die übrigen kommen fast vollständig über den Datenservice oder eigene Crawler. Im Rückstand des
-# ersten Durchgangs zuerst geladen (``ServiceBundAdapter._durchgang``).
-VORRANG = frozenset({"editor", "healyhudson", "aumass", "obb", "asp", "svb", "abc", "baysol", "gmsh", "ai-fhb", "bi-medien-prod",
-                     "sib", "hsvv", "hessen", "hbm", "subreport"})
-PFAD = re.compile(r"^IMPORTE/Ausschreibungen/([^;?#\s]+?)\.html")
+PFAD =re.compile(r"^IMPORTE/Ausschreibungen/([^;?#\s]+?)\.html")
 SUBREPORT = re.compile(r"^subreport/\d+/\d+/(E\d{6,})$")
 BI_MEDIEN = re.compile(r"^bi-medien[a-z-]*/\d+/\d+/(D4\d{8})$")
 ZEILE = re.compile(rb"<li>\s*<a href=\"IMPORTE/Ausschreibungen/.*?</li>", re.S)
@@ -91,10 +105,6 @@ VERGEBEN = ("Vergebener Auftrag", "Auftragsvergabe")
 # vergebener Aufträge“ mit Vergabeart „Verhandlungsvergabe“, Befund 22.11.2026)
 EXPOST = re.compile(r"Vergabebekanntmachung bereits vergebener Aufträge|Name des beauftragten Unternehmens|"
                     r"Information über (?:die )?(?:beschränkte Ausschreibungen|freihändige Vergaben|erteilte Aufträge)", re.I)
-
-
-def listen_url(liste: str, seite: int) -> str:
-    return SUCHE.format(seite=seite) + ("&type=1&searchResult=true" if liste == "1" else "")
 
 
 def quell_id(pfad: str) -> str:
@@ -242,7 +252,15 @@ def _auftraggeber(name: str | None) -> tuple[str | None, Adresse | None]:
 
 
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
+    """Rohdatei des neuen Portals (``abruf.json`` mit ``uid``, ab 08.12.2026) oder des alten (``pfad``)."""
     zeile_roh, seite, abruf = entbuendeln(rohdaten)
+    if "uid" in abruf:
+        return _neu_bekanntmachung(rohdaten, zeile_roh, seite, abruf, abgerufen_am, veroeffentlicht_am)
+    return _alt_bekanntmachung(rohdaten, zeile_roh, seite, abruf, abgerufen_am, veroeffentlicht_am)
+
+
+def _alt_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: dict, abgerufen_am: datetime,
+                        veroeffentlicht_am: datetime | None) -> Bekanntmachung:
     doc = h.dokument(seite)
     inhalt = h.erstes(doc, "//div[@class='content-box']")
     if inhalt is None or h.erstes(inhalt, ".//section[contains(@class,'shortlist')]") is None:
@@ -319,28 +337,198 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     )
 
 
-# ---------------------------------------------------------------- Adapter
+# ---------------------------------------------------------------- Neues Portal (ab 07.12.2026): Liste
+
+
+NEU_BASIS = "https://service.bund.de"
+NEU_LISTE = (NEU_BASIS + "/ausschreibungen?tx_solr%5Bq%5D=&tx_solr%5BtenderType%5D={liste}&tx_solr%5Bsort%5D=created+desc"
+             "&tx_solr%5Bpage%5D={seite}")
+LISTEN = {"open": "laufende Ausschreibungen", "awarded": "vergebene Aufträge"}
+JE_SEITE = 15
+UID = re.compile(r"tx_tenders_tenders(?:%5B|\[)tenderUid(?:%5D|\])=(\d+)")
+NEU_ZEILE = re.compile(rb'<li class="results-list__item">.*?(?=<li class="results-list__item">|</ol>)', re.S)
+LETZTE = re.compile(r'class="page-link page-last[^"]*"\s+href="[^"]*tx_solr%5Bpage%5D=(\d+)')
+ANGEBOTE = re.compile(r"([\d.]+)\s+Angebote")
+LAND_VORN = re.compile(r"^(" + "|".join(re.escape(x) for x in LAENDER) + r"):\s*")
+BUNDESLAND_KUERZEL = re.compile(r"\bBundesland:\s*(" + "|".join(LAENDER.values()) + r")\b")
+SUBREPORT_NR = re.compile(r"subreport(?:-elvis)?\.de/(?:.*/)?(E\d{6,})\b")
+ORDNUNGEN = {"VOB", "VOL", "VgV", "UVgO", "UVgo", "VOF", "SektVO", "KonzVgV", "VSVgV", "sonstige", "andere"}
+NEU_LEISTUNG = {**LEISTUNG, "soziale und besondere Dienstleistungen": "dienstleistung", "Arbeitsmarktdienstleistungen": "dienstleistung"}
+
+
+def neue_quell_id(uid: str) -> str:
+    return f"tender/{uid}"
+
+
+def neue_liste_url(liste: str, seite: int) -> str:
+    return NEU_LISTE.format(liste=liste, seite=seite)
+
+
+@dataclass
+class NeueZeile:
+    uid: str
+    href: str  # Pfad der Detailseite mit ``cHash`` (ohne ihn zeigt TYPO3 eine andere Ausschreibung)
+    titel: str | None
+    vergabestelle: str | None
+    leistung: str | None
+    ordnung: str | None
+    ort: str | None
+    frist: date | None
+    roh: bytes
+
+    @property
+    def quell_id(self) -> str:
+        return neue_quell_id(self.uid)
+
+    @property
+    def url(self) -> str:
+        return NEU_BASIS + self.href
+
+
+def _meta(li, label: str) -> str | None:
+    """Wert hinter der Beschriftung („Leistung:“, „Vergabeart:“, „Ort:“) einer Listenzeile."""
+    for el in li.xpath(".//li[contains(@class,'results-list__meta')]"):
+        beschriftung = h.erstes(el, "./span[contains(@class,'results-list__meta-label')]")
+        if beschriftung is not None and h.norm(beschriftung.text_content()) == label:
+            return h.norm(el.text_content().replace(beschriftung.text_content(), "", 1)) or None
+    return None
+
+
+def neue_zeilen(rohdaten: bytes) -> tuple[list[NeueZeile], int, int | None]:
+    """Zeilen einer Listenseite, Zahl der Seiten (ohne Seitenleiste 1) und Gesamtzahl („8732 Angebote“)."""
+    text = rohdaten.decode("utf-8", "replace")
+    doc = h.dokument(rohdaten)
+    knoten = doc.xpath("//ol[contains(@class,'results-list--tenders')]/li[contains(@class,'results-list__item')]")
+    roh = NEU_ZEILE.findall(rohdaten)
+    if len(roh) != len(knoten):
+        raise RuntimeError(f"Liste: {len(roh)} Zeilen in den Bytes, {len(knoten)} im Dokument (umgebaut?)")
+    zeilen = []
+    for li, bytes_ in zip(knoten, roh):
+        a = h.erstes(li, ".//h3[contains(@class,'results-list__title')]/a[@href]")
+        m = UID.search(a.get("href") or "") if a is not None else None
+        if m is None or "cHash=" not in (a.get("href") or ""):
+            raise RuntimeError("Listenzeile ohne Link mit Nummer und Prüfsumme (umgebaut?)")
+        frist = h.erstes(li, ".//*[contains(@class,'results-list__deadline')]")
+        zeilen.append(NeueZeile(
+            uid=m.group(1),
+            href=a.get("href"),
+            titel=h.norm(a.text_content()) or None,
+            vergabestelle=h.norm(h.text(h.erstes(li, ".//p[contains(@class,'results-list__meta--provider')]"))) or None,
+            leistung=_meta(li, "Leistung:"),
+            ordnung=_meta(li, "Vergabeart:"),
+            ort=_meta(li, "Ort:"),
+            frist=h.datum_de(frist.text_content()) if frist is not None else None,
+            roh=bytes_,
+        ))
+    letzte = LETZTE.search(text)
+    gesamt = ANGEBOTE.search(text)
+    return zeilen, int(letzte.group(1)) if letzte else 1, int(gesamt.group(1).replace(".", "")) if gesamt else None
+
+
+# ---------------------------------------------------------------- Neues Portal: Detailseite
+
+
+def _ort_bereinigt(ort: str | None) -> str | None:
+    """„32832 32832 Augustdorf (Lippe)“ → „32832 Augustdorf (Lippe)“; „- Stadt Dortmund (…)“ ohne Strich."""
+    if not ort:
+        return None
+    ort = re.sub(r"^(\d{5})\s+\1\b", r"\1", h.norm(ort)).lstrip("-– ").strip()
+    ort = re.sub(r"^0{5}\s+", "", ort)  # „00000 Hamburg“ (Platzhalter-PLZ)
+    return ort or None
+
+
+def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: dict, abgerufen_am: datetime,
+                        veroeffentlicht_am: datetime | None) -> Bekanntmachung:
+    doc = h.dokument(seite)
+    detail = h.erstes(doc, "//div[contains(@class,'results-detail--tenders')]")
+    titel = h.norm(h.text(h.erstes(detail, ".//h1[contains(@class,'results-detail__title')]"))) if detail is not None else None
+    if detail is None or not titel:
+        raise ValueError(f"{KENNUNG}: Nr. {abruf.get('uid')} ohne Ausschreibung (keine Detailseite?)")
+    zeile = neue_zeilen(b'<ol class="results-list results-list--tenders">' + zeile_roh + b"</ol>")[0][0] if zeile_roh else None
+    stelle = h.norm(h.text(h.erstes(detail, ".//p[contains(@class,'results-detail__employer')]"))) or (zeile.vergabestelle if zeile else None)
+    land_vorn = LAND_VORN.match(stelle or "")
+    name, adresse = _auftraggeber(LAND_VORN.sub("", stelle) if stelle else None)
+    merkmale = [h.norm(x.text_content()) for x in detail.xpath(".//li[contains(@class,'results-detail__tag')]")]
+    fakten = {h.norm(h.text(dt)): h.norm(h.erstes(dt, "following-sibling::dd[1]").text_content())
+              for dt in detail.xpath(".//div[contains(@class,'results-detail__fact')]/dt") if h.erstes(dt, "following-sibling::dd[1]") is not None}
+    bloecke = {h.norm(h.text(h.erstes(b, ".//p[contains(@class,'results-detail__label')]"))): h.norm(h.text(h.erstes(b, ".//p[contains(@class,'results-detail__value')]")))
+               for b in detail.xpath(".//div[contains(@class,'results-detail__apply-block')]")}
+    beschreibung_el = h.erstes(detail, ".//div[contains(@class,'results-detail__description')]")
+    links = [a.get("href") for a in beschreibung_el.xpath(".//a[@href]")] if beschreibung_el is not None else []
+    links = [x for x in links if re.match(r"https?://", x or "") and "service.bund.de" not in x]
+    beschreibung = h.volltext(beschreibung_el, entfernen=("./h2",)) if beschreibung_el is not None else None
+
+    weite = next((m for m in merkmale if m in ("National", "EU-Weit") or m.startswith("EU")), None)
+    ordnung_text = next((m for m in merkmale if m in ORDNUNGEN), None) or (zeile.ordnung if zeile else None)
+    leistung = next((m for m in merkmale if m in NEU_LEISTUNG), None) or (zeile.leistung if zeile else None) or (merkmale[0] if merkmale else None)
+    verfahren = next((m for m in merkmale if m not in (weite, ordnung_text, leistung)), None)
+    vergeben = (abruf.get("liste") == "awarded" or verfahren in VERGEBEN or "Vergebener Auftrag" in merkmale
+                or bool(beschreibung and EXPOST.search(beschreibung)))
+    angekuendigt = not vergeben and bool(verfahren and re.match(r"(?i)beabsichtigte\b", verfahren))
+    verfahren = verfahren if verfahren and verfahren not in VERGEBEN else None
+    eu = None if weite is None else weite != "National"
+    ordnung = h.vergabeordnung((ordnung_text or "").replace("UVgo", "UVgO")) if ordnung_text else None
+    if eu and ordnung == "VOB/A":
+        ordnung = "VOB/A-EU"
+    cpv = h.cpv_codes(fakten.get("CPV-Code"))
+    ort = _ort_bereinigt(zeile.ort if zeile else None) or _ort_bereinigt(bloecke.get("Erfüllungsort"))
+    kuerzel = BUNDESLAND_KUERZEL.search(beschreibung or "")
+    land = LAENDER[land_vorn.group(1)] if land_vorn else kuerzel.group(1) if kuerzel else None
+    frist = h.zeitpunkt_de(bloecke.get("Ausschreibungsfrist")) if not (vergeben or angekuendigt) else None
+    unterlagen = next((f"https://www.subreport.de/{m.group(1)}" for x in links if (m := SUBREPORT_NR.search(x))), None) or (links[0] if links else None)
+    # Volltext aus den Angaben der Seite und der Beschreibung (ohne Karte, Hinweiskasten, „Weitere Ausschreibungen dieses
+    # Auftraggebers“, Weiterempfehlen und Ausschreibungs-Alarm)
+    kopf = [titel, f"Vergabestelle: {stelle}" if stelle else "", " · ".join(merkmale),
+            *(f"{k}: {v}" for k, v in fakten.items() if k and v), *(f"{k}: {v}" for k, v in bloecke.items() if k and v)]
+    voll = "\n".join([*(x for x in kopf if x), "", beschreibung or ""]).strip() or None
+    return h.bekanntmachung(
+        rohdaten,
+        quelle=KENNUNG,
+        quell_id=neue_quell_id(abruf["uid"]),
+        quell_url=abruf["url"],
+        abgerufen_am=abgerufen_am,
+        bekanntmachungsart="vergabebekanntmachung" if vergeben else "vorinformation" if angekuendigt else "auftragsbekanntmachung",
+        titel=titel,
+        auftraggeber_name=name,
+        auftraggeber=adresse,
+        eu=eu,
+        vergabeordnung=ordnung,
+        verfahrensart=verfahren,
+        verfahrensart_eforms=None if angekuendigt else h.verfahrensart_eforms(
+            verfahren.replace("mit öffentlichem Teilnahmewettbewerb", "mit Teilnahmewettbewerb") if verfahren else None),
+        auftragsart=NEU_LEISTUNG.get(leistung or "", "unbekannt"),
+        ausfuehrungsorte=[ort] if ort else [],
+        bundesland=land,
+        cpv_codes=cpv,
+        langbeschreibung=beschreibung,
+        vergabeunterlagen_url=unterlagen,
+        angebotsfrist=frist,
+        veroeffentlicht_am=veroeffentlicht_am,
+        volltext=voll,
+        volltext_quelle="seite" if voll else None,
+    )
+
+
+# ---------------------------------------------------------------- Adapter (neues Portal)
 
 
 class ServiceBundAdapter(h.ListenAdapter):
-    """Zwei Listen (laufend, vergeben) seitenweise bis zum Stichtag bzw. Nachlauf → Detailseite nur für Neues."""
+    """Zwei Listen (laufend, vergeben) im Wechsel: von vorn bis zur ersten Seite ohne Unbekanntes, danach der Rückstand
+    ab der gemerkten Seite bis zur letzten → Detailseite nur für Neues."""
 
     kennung = KENNUNG
     datei_endung = "zip"
-    # Die Listen sind sortiert, der Abbruch steht aber in ``seiten``: der Rahmen hörte sonst an der ersten Seite ohne
-    # Neues auf, auch mitten im Rückstand des ersten Durchgangs und vor späten Übernahmen.
+    # Die Listen sind nach Einstellung sortiert, der Abbruch steht aber in ``seiten`` (Kopf, dann Rückstand)
     liste_sortiert = False
-    heute: Callable[[], date] = staticmethod(h.heute_berlin)  # Tests
     je_seite = JE_SEITE  # Tests: kleinere Seiten
+    ruecksprung = 2  # Seiten vor der gemerkten Rückstandsseite (neue Einträge verschieben die Liste)
 
     def __init__(self, konfiguration, abrufer) -> None:
         super().__init__(konfiguration, abrufer)
         self._status = None
-        self._seiten: dict[tuple[str, int], tuple[list[Zeile], int]] = {}
+        self._seiten: dict[tuple[str, int], tuple[list[NeueZeile], int, int | None]] = {}
 
     def abschnitte(self) -> Iterable[str | None]:
-        # 27.11.2026: ein gemeinsamer Abschnitt, die Listen im Wechsel (``seiten``); bis dahin las jeder Lauf erst Liste 0
-        # und kam im Zeitbudget nie bis zu den vergebenen Aufträgen
         return [None]
 
     def list(self, status, modus: Modus, seit: date | None = None):
@@ -348,27 +536,24 @@ class ServiceBundAdapter(h.ListenAdapter):
         self._seiten = {}  # jeder Lauf liest die Listen neu
         yield from super().list(status, modus, seit)
 
-    def _seite(self, liste: str, nr: int) -> tuple[list[Zeile], int]:
+    def _seite(self, liste: str, nr: int) -> tuple[list[NeueZeile], int, int | None]:
         if (liste, nr) in self._seiten:
             return self._seiten[(liste, nr)]
-        antwort = self.abrufer.get(listen_url(liste, nr))
+        antwort = self.abrufer.get(neue_liste_url(liste, nr))
         h.antwort_pruefen(antwort, f"Liste {liste} Seite {nr}")
-        zeilen, seiten = zeilen_der_liste(antwort.content)
-        if seiten is None:
-            raise RuntimeError(f"Liste {liste} Seite {nr}: ohne Seitenzahl (umgebaut?)")
+        zeilen, seiten, gesamt = neue_zeilen(antwort.content)
         if nr < seiten and len(zeilen) != self.je_seite:
             raise RuntimeError(f"Liste {liste} Seite {nr} von {seiten}: {len(zeilen)} statt {self.je_seite} Zeilen (umgebaut?)")
         if nr <= seiten and not zeilen:
             raise RuntimeError(f"Liste {liste} Seite {nr} von {seiten}: keine Zeilen (umgebaut?)")
-        self._seiten[(liste, nr)] = (zeilen, seiten)
-        return zeilen, seiten
+        self._seiten[(liste, nr)] = (zeilen, seiten, gesamt)
+        return zeilen, seiten, gesamt
 
     def _bekannt(self, qid: str) -> bool:
         return self._status is not None and self._status.gesehen(self.kennung, qid, 1) is not None
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-        """Ohne Abschnitt beide Listen im Wechsel, Seite um Seite (laufende und vergebene Aufträge kommen in jedem Lauf
-        voran); mit Abschnitt nur diese Liste."""
+        """Ohne Abschnitt beide Listen im Wechsel, Seite um Seite; mit Abschnitt nur diese Liste."""
         if abschnitt is not None:
             yield from self._liste(abschnitt, modus)
             return
@@ -380,77 +565,87 @@ class ServiceBundAdapter(h.ListenAdapter):
                 except StopIteration:
                     laeufe.remove(lauf)
 
-    def _stand(self, merker: str) -> bool:
-        stand = self._status.fortschritt(self.kennung, merker) if self._status is not None else None
-        return stand is not None and stand.status == "erreicht"
+    def _eintraege(self, liste: str, zeilen: list[NeueZeile]) -> list[h.Eintrag]:
+        return [h.Eintrag(schluessel=z.quell_id, daten={"liste": liste, "uid": z.uid, "href": z.href, "titel": z.titel,
+                                                         "zeile": z.roh.decode("utf-8")}) for z in zeilen]
+
+    def _merken(self, merker: str, status: str, nr: int) -> None:
+        if self._status is not None:
+            self._status.fortschritt_setzen(self.kennung, merker, status, nr)
 
     def _liste(self, liste: str, modus: Modus) -> Iterator[list[h.Eintrag]]:
-        """Eine Liste: im Rückstand erst der Vorrang-Durchgang (``VORRANG``), dann der volle Durchgang bis ``AB``; ist der
-        Rückstand erreicht, nur der Nachlauf."""
-        nachlauf = modus == "incremental" and self._stand(f"rueckstand-{liste}")
-        if not nachlauf and not self._stand(f"vorrang-{liste}"):
-            yield from self._durchgang(liste, f"vorrang-{liste}", AB, vorrang=True)
-        yield from self._durchgang(liste, f"rueckstand-{liste}", max(AB, self.heute() - timedelta(days=NACHLAUF_TAGE)) if nachlauf else AB)
-
-    def _durchgang(self, liste: str, merker: str, grenze: date, vorrang: bool = False) -> Iterator[list[h.Eintrag]]:
-        """Seiten der Liste bis zum Stichtag ``AB`` (dann ``merker`` erreicht) bzw. bis vor ``grenze``, solange eine Seite
-        Unbekanntes hat. Im Vorrang-Durchgang nur Einträge der Einspeisequellen in ``VORRANG`` und die der letzten
-        ``NACHLAUF_TAGE`` Tage (Neues aller Quellen bleibt aktuell); die übrigen holt der volle Durchgang danach."""
-        frisch = self.heute() - timedelta(days=NACHLAUF_TAGE)
+        """Kopf: ab Seite 1 bis zur ersten Seite ohne Unbekanntes (bzw. bis zur letzten). Rückstand, solange der Fortschritt
+        ``neu-<Liste>`` nicht „erreicht“ ist: ab der gemerkten Seite (minus ``ruecksprung``) bis zur letzten. Gemerkt wird
+        die begonnene Seite (vor ihren Aufträgen: endet der Lauf im Zeitbudget, kehrt der Rahmen nicht mehr in die Liste
+        zurück); der Rücksprung holt im nächsten Lauf nach, was auf ihr noch fehlte. ``full`` liest alles."""
+        merker = f"neu-{liste}"
+        stand = self._status.fortschritt(self.kennung, merker) if self._status is not None else None
+        erreicht = modus != "full" and stand is not None and stand.status == "erreicht"
+        gemerkt = 0 if modus == "full" or stand is None else stand.anzahl
         nr = 0
         while True:
             nr += 1
-            zeilen, seiten = self._seite(liste, nr)
-            eintraege = [h.Eintrag(schluessel=z.quell_id, veroeffentlicht_am=_tag(z.veroeffentlicht),
-                                   daten={"liste": liste, "pfad": z.pfad, "titel": z.titel, "zeile": z.roh.decode("utf-8")})
-                         for z in zeilen if (z.veroeffentlicht is None or z.veroeffentlicht >= AB)
-                         and (not vorrang or einspeisequelle(z.quell_id) in VORRANG or z.veroeffentlicht is None or z.veroeffentlicht >= frisch)]
+            zeilen, seiten, _ = self._seite(liste, nr)
+            eintraege = self._eintraege(liste, zeilen)
             unbekannt = any(not self._bekannt(e.schluessel) for e in eintraege)  # vor dem Laden der Seite
+            if not erreicht and nr > gemerkt:
+                gemerkt = nr
+                self._merken(merker, "laeuft", nr)
             yield eintraege
-            daten = [z.veroeffentlicht for z in zeilen if z.veroeffentlicht]
-            aelteste = min(daten) if daten else None
-            am_ende = nr >= seiten or (aelteste is not None and aelteste < AB)
-            if am_ende:
-                if self._status is not None:
-                    self._status.fortschritt_setzen(self.kennung, merker, "erreicht", nr)
+            if nr >= seiten:
+                self._merken(merker, "erreicht", nr)
                 return
-            if not vorrang and aelteste is not None and aelteste < grenze and not unbekannt:
-                return  # Nachlauf erreicht und auf dieser Seite war nichts Unbekanntes
+            if not unbekannt and modus != "full":
+                break
+        if erreicht:
+            return
+        nr = max(nr, gemerkt - self.ruecksprung)
+        while True:
+            nr += 1
+            zeilen, seiten, _ = self._seite(liste, nr)
+            if not zeilen:  # die Liste ist seit dem letzten Lauf kürzer geworden
+                self._merken(merker, "erreicht", nr)
+                return
+            if nr > gemerkt:
+                gemerkt = nr
+                self._merken(merker, "laeuft", nr)
+            yield self._eintraege(liste, zeilen)
+            if nr >= seiten:
+                self._merken(merker, "erreicht", nr)
+                return
 
-    def _laden(self, pfad: str, liste: str | None, zeile: bytes) -> tuple[bytes, str]:
-        url = detail_url(pfad)
+    def _laden(self, uid: str, href: str, liste: str | None, zeile: bytes) -> tuple[bytes, str]:
+        url = NEU_BASIS + href
         antwort = self.abrufer.get(url)
-        h.antwort_pruefen(antwort, f"Detail {quell_id(pfad)}")
-        if b"class=\"shortlist\"" not in antwort.content:
-            raise RuntimeError(f"{quell_id(pfad)}: Detailseite ohne Kurzinfo (umgebaut?)")
-        return buendel(zeile, antwort.content, {"liste": liste, "pfad": pfad}), url
+        h.antwort_pruefen(antwort, f"Detail {neue_quell_id(uid)}")
+        # ohne gültige Prüfsumme zeigt TYPO3 eine andere Ausschreibung: die Nummer der Seite muss passen
+        kopie = re.search(rb'data-copy-url="[^"]*tenderUid%5D=(\d+)', antwort.content)
+        if b"results-detail--tenders" not in antwort.content or kopie is None:
+            raise RuntimeError(f"{neue_quell_id(uid)}: Detailseite ohne Ausschreibung (umgebaut?)")
+        if kopie.group(1).decode() != uid:
+            raise RuntimeError(f"{neue_quell_id(uid)}: Seite zeigt Nr. {kopie.group(1).decode()} (Prüfsumme ungültig?)")
+        return buendel(zeile, antwort.content, {"liste": liste, "uid": uid, "url": url}), url
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
         d = eintrag.daten
-        inhalt, url = self._laden(d["pfad"], d["liste"], d["zeile"].encode("utf-8"))
+        inhalt, url = self._laden(d["uid"], d["href"], d["liste"], d["zeile"].encode("utf-8"))
         return inhalt, url, eintrag.schluessel
 
     def einzel_laden(self, quell_id_: str, version: int | None = None) -> tuple[bytes, str]:
-        """Golden-Set: die Detailseite direkt über den Pfad (ohne Listenzeile; die Art kommt aus der Seite)."""
-        return self._laden(f"IMPORTE/Ausschreibungen/{quell_id_}.html", None, b"")
+        """Golden-Set: Das neue Portal braucht zur Nummer die Prüfsumme aus der Liste; ein Einzelabruf über die Quell-ID
+        allein ist nicht möglich, und die alten Pfade enden seit dem Neubau mit HTTP 404."""
+        raise RuntimeError(f"{quell_id_}: Einzelabruf nicht möglich (service.bund.de seit 07.12.2026 neu gebaut, Golden-Set erneuern)")
 
     def gesamtzahl(self) -> tuple[int, str, int]:
-        """Verschiedene Quell-IDs beider Listen mit Veröffentlichung in den letzten ``GESAMT_TAGE`` Tagen (subreport
-        zählt einmal, wie in der Datenbank); liest die Seiten bis vor den Stichtag (~10 Seiten je Liste)."""
-        tag = self.heute() - timedelta(days=GESAMT_TAGE)
-        ids: set[str] = set()
-        teile = []
+        """Summe der Angebote beider Listen („8732 Angebote“), ohne Zeitfenster."""
+        teile, summe = [], 0
         for liste, name in LISTEN.items():
-            vorher, nr = len(ids), 0
-            while True:
-                nr += 1
-                zeilen, seiten = self._seite(liste, nr)
-                ids |= {z.quell_id for z in zeilen if z.veroeffentlicht and z.veroeffentlicht > tag}
-                daten = [z.veroeffentlicht for z in zeilen if z.veroeffentlicht]
-                if nr >= seiten or not daten or min(daten) <= tag:
-                    break
-            teile.append(f"{name} {len(ids) - vorher}")
-        return len(ids), f"Einträge mit Veröffentlichung nach dem {tag:%d.%m.%Y} ({', '.join(teile)})", GESAMT_TAGE
+            _, _, gesamt = self._seite(liste, 1)
+            if gesamt is None:
+                raise RuntimeError(f"Liste {liste}: ohne Gesamtzahl (umgebaut?)")
+            summe += gesamt
+            teile.append(f"{name} {gesamt}")
+        return summe, f"Einträge in beiden Listen ({', '.join(teile)})", 0
 
     @classmethod
     def parse(cls, rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:
