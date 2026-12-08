@@ -395,6 +395,7 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     import json
     from collections import Counter
 
+    from sqlalchemy import null as sa_null
     from sqlalchemy import select
     from sqlalchemy.orm import Session
 
@@ -424,7 +425,8 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                             if neu == alt:
                                 continue
                             frisch = zeile_aus_modell(modell.model_copy(update={"auftragnehmer": liste}), importiert_am=zeile.importiert_am)
-                            zeile.auftragnehmer = frisch.auftragnehmer
+                            # leer: SQL-NULL, nicht JSON-null (07.12.2026: 19 geleerte Zeilen trugen JSON-null)
+                            zeile.auftragnehmer = frisch.auftragnehmer if neu is not None else sa_null()
                             zeile.felder = frisch.felder
                     except ValueError as fehler:
                         zaehler["ungueltig"] += 1
