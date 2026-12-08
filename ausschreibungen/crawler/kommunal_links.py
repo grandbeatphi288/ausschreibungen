@@ -2360,7 +2360,9 @@ KOMMUNAL_SONSTIGE = Familie(
         Stelle("ahrensboek.de", "Gemeinde Ahrensbök", "SH", (_so18(
             "/Aktuelles-und-Service/Bekanntmachungen.htm/Seiten/Ausschreibungen.html",
             r"^/city_info/display/dokument/show\.cfm\?region_id=\d+&id=\d+$|^/Aktuelles-und-Service/Bekanntmachungen\.htm/Seiten/[^/]+\.html$",
-            abfrage_behalten=r"/show\.cfm$", ausschluss=r"Barrierefreiheit|^A A A$"),)),
+            # „^A A A$“ gestrichen (08.12.2026): griff nie (Prüfung gegen „Titel Linktext Pfad Kopf“), der Schriftgrößen-Link
+            # passt ohnehin nicht zum Linkmuster
+            abfrage_behalten=r"/show\.cfm$", ausschluss=r"Barrierefreiheit"),)),
         # 087 Süßen: Unterseite „Europaweite Ausschreibung“ mit Dateitabelle (dvv-Mastertemplates-Anhänge
         # /site/Suessen-Internet/get/params_E…_Dattachment/…pdf), Linktext = Dateiname mit „.pdf“
         Stelle("suessen.de", "Stadt Süßen", "BW", (_so18(
@@ -2786,10 +2788,11 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("amt-luetjenburg.de", "Amt Lütjenburg", "SH", (_iks("/Ihr-Amt-L%C3%BCtjenburg/Ausschreibungen/", kontext="ueberschrift_art",
         art_muster=((r"Bekanntgabe Ergebnisse", _V), (r"Bekanntgabe Ausschreibungen", _A)), ausschluss=r"Aufhebung"),)),
     # Amt Pinnau: je Gemeinde „Öffentliche Ausschreibungen“, „Vergebene Aufträge“, „Geplante Ausschreibungen“; ein Link
-    # „Geplante Ausschreibungen“ ohne Gegenstand
+    # „Geplante Ausschreibungen“ ohne Gegenstand (als Überschrift gesetzte Datei unter „Vergebene Aufträge“). Geprüft wird
+    # „Titel Linktext Pfad Kopf“, deshalb nicht „^…$“ (griff nie, Fehlerbericht 07.12.2026)
     Stelle("amt-pinnau.de", "Amt Pinnau", "SH", (_iks("/B%C3%BCrgerservice/Ausschreibungen-Vergaben/", kontext="ueberschrift_art",
         art_muster=((r"Vergebene Auftr", _V), (r"Geplante Ausschreibung", _P), (r"Öffentliche Ausschreibung", _A)),
-        ausschluss=r"^Geplante Ausschreibungen$"),)),
+        ausschluss=r"^Geplante Ausschreibungen Geplante Ausschreibungen "),)),
     # Amt Wittenburg: „Ausschreibungen“ (alle Arten, Art aus dem Titel) und „Vergebene Aufträge“; Titel „Stadt/Gemeinde … - …“
     Stelle("amt-wittenburg.de", "Amt Wittenburg", "MV", (
         _iks("/Verwaltung-Aktuelles/Ausschreibungen/", art_muster=_IK_ART, auftraggeber_titel=r"^((?:Stadt|Gemeinde|Amt)\s[^-]+?)\s+-\s"),
@@ -3302,7 +3305,10 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("kreis-vg.de", "Landkreis Vorpommern-Greifswald", "MV", (replace(
         _ik_detail("/Landkreis/%C3%96ffentliche-Bekanntmachungen/Bekanntmachungen-der-Zentralen-Vergabestelle/", dateien=False), art=_V,
-        gesperrt=r"object=tx,3079", ausschluss=r"Kriterien$",
+        # kein Ausschluss „Kriterien$“ mehr (08.12.2026): griff nie, und die „… Kriterien“-Einträge (B13–B16) sind die
+        # einzigen Einträge dieser Lose im Bereich „vergebene Aufträge“; ``None`` hält wie bisher auch die iKISS-Standard-
+        # ausschlüsse fern (das alte Muster ersetzte sie, ``replace`` überschreibt das Feld)
+        gesperrt=r"object=tx,3079", ausschluss=None,
         bereich=(r"<h2[^>]*>\s*Informationen (?:ü|&uuml;)ber vergebene", _W44_ENDE)),)),
     Stelle("kreis-oh.de", "Kreis Ostholstein", "SH", (replace(
         _ik_detail("/B%C3%BCrger-Kreis-Verwaltung/B%C3%BCrgerservice/Ausschreibungen-Vergabeverfahren/", dateien=False), art=_V,
@@ -3347,7 +3353,7 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     Stelle("barsbuettel.de", "Gemeinde Barsbüttel", "SH", (_no18("/buergerservice-politik/verwaltung/ausschreibungen/", hinweisseite=True),)),
     # Amt Hagenow-Land „Erfolgte Auftragsvergaben“: Meldungen je Gemeinde; der Inhalt der Meldung steht in ``nolis_content_site``
     Stelle("amt-hagenow-land.de", "Amt Hagenow-Land", "MV", (_no18("/verwaltung-service/vergabewesen/erfolgte-auftragsvergaben/",
-        ausschluss=r"^\d{4}$|jahresansicht", inhalt="//*[@id='nolis_content_site']"),)),
+        ausschluss=r"jahresansicht", inhalt="//*[@id='nolis_content_site']"),)),
     # Amt Gadebusch „Abgeschlossene Vergaben“: Überschrift allgemein, der Gegenstand steht im Text („Hier: …“ bzw. bei EU-Vergaben in der
     # Zeile nach der Rechtsgrundlage)
     Stelle("gadebusch.de", "Amt Gadebusch", "MV", (_no18("/verwaltung/vergaben/abgeschlosse-vergaben/", art="vergabebekanntmachung",
@@ -3449,7 +3455,8 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     # antwortet mit HTTP 403 (keine Sperre: auch die Kurzform mit Latin-1 und die Startseite mit 200 geprüft)
     Stelle("haldensleben.de", "Stadt Haldensleben", "ST", (_ik18("/Kurzmen%C3%BC/Informationen-%C3%BCber-vergebene-Auftr%C3%A4ge.php?object=tx,2048.1861.1&kuo=1&sub=0", art="vergabebekanntmachung",
         ausschluss=r"Gastgeberverzeichnis|Bauturbo"),)),
-    Stelle("xn--nordpflzerland-bib.de", "Verbandsgemeinde Nordpfälzer Land", "RP", (_ik18("/rathaus/ausschreibungen/", ausschluss=r"^hier$|Bieterverzeichnis",
+    # 08.12.2026: „^hier$“ gestrichen (griff nie; der Link „hier.“ zum Datenschutz-PDF fällt schon anders heraus)
+    Stelle("xn--nordpflzerland-bib.de", "Verbandsgemeinde Nordpfälzer Land", "RP", (_ik18("/rathaus/ausschreibungen/", ausschluss=r"Bieterverzeichnis",
         titel_vorspann=r"Vergabebekanntmachung:\s*", titel_nachspann=r"\s+\d{1,2}\.\d{1,2}\.\d{4}\s+Mehr$"),)),
 ))
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (

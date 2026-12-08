@@ -1104,7 +1104,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("leinefelde-worbis.de", "Stadt Leinefelde-Worbis", "TH", (Liste(
         "/de/rathaus/stadtverwaltung/ausschreibungen-bekanntmachungen/bekanntmachungen/", r'<li class="accordion-item"',
         bereich=(r'class="xhtmlcomponent component-accordion', r"</main>|<footer"), titel=(r"Leistung",), art=_V, auftraggeber=(),
-        ausschluss=r"Endbericht|kommunalen Wärmeplanung$"),)),
+        ausschluss=r"Endbericht"),)),  # „kommunalen Wärmeplanung$“ gestrichen (08.12.2026): griff nie, „Endbericht“ genügt
     # --- Welle 30 (28.11.2026) ---
     # Amt Löcknitz-Penkun: je Verfahren ein Kasten mit Kopf „TT.MM.JJJJ Gemeinde … – Maßnahme“. „Auftragsvergaben“ nach dem
     # VHB-Muster (a) Auftraggeber mit „Name: …“, b) Verfahren, c) Auftragsgegenstand = Gewerk, e) beauftragtes Unternehmen)
