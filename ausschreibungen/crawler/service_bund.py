@@ -21,6 +21,9 @@ enden dort mit HTTP 404; der Nachtlauf vom 07.12. lud 0 Einträge.
 * **Umfang und Abstand (Entscheidung des Nutzers 08.12.2026):** alles nachholen, neueste zuerst, mit 5 s Abstand. Jeder
   Lauf liest beide Listen im Wechsel von vorn, bis eine Seite nichts Unbekanntes mehr hat, und setzt danach den Rückstand
   an der gemerkten Seite fort (Fortschritt ``neu-<Liste>``), bis die letzte Seite erreicht ist.
+* **Anriss nachladen (09.12.2026):** Das Bekanntmachungs-PDF der verlinkten Quellplattform (Staatsanzeiger, subreport ELViS,
+  cosinex-Projektraum, Deutsche eVergabe) wird Begleitdatei, beim Crawl und mit ``volltext-nachladen service-bund``; eigener
+  Abrufer mit 5 s je Host, gesperrte Hosts nie (Abschnitt „Bekanntmachungs-PDFs der Quellplattform“ unten).
 
 Die Rohdateien des alten Portals (bis 06.12.2026) bleiben lesbar (Neueinlesen des Bestands); ihr Aufbau steht unten.
 
@@ -72,14 +75,23 @@ import html
 import io
 import json
 import re
+import time
 import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
+import httpx
+
+from ausschreibungen.config import PlattformKonfiguration
+from ausschreibungen.crawler import begleit
+from ausschreibungen.crawler import deutsche_evergabe as de
+from ausschreibungen.crawler import doe
+from ausschreibungen.crawler import dtvp
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
+from ausschreibungen.crawler.http import Abrufer, HostGesperrt
 from ausschreibungen.model.schema import Adresse, Bekanntmachung
 
 KENNUNG = "service-bund"
@@ -438,6 +450,20 @@ def _ort_bereinigt(ort: str | None) -> str | None:
     return ort or None
 
 
+def _quell_links(beschreibung_el) -> list[str]:
+    """Links der Beschreibung auf Quellplattformen (ohne service.bund.de), in der Reihenfolge der Seite."""
+    links = [a.get("href") for a in beschreibung_el.xpath(".//a[@href]")] if beschreibung_el is not None else []
+    return [x for x in links if re.match(r"https?://", x or "") and "service.bund.de" not in x]
+
+
+def quell_links(seite: bytes) -> list[str]:
+    """Links auf die Quellplattform in einer Detailseite des neuen Portals (ohne Doppelte)."""
+    detail = h.erstes(h.dokument(seite), "//div[contains(@class,'results-detail--tenders')]")
+    if detail is None:
+        return []
+    return list(dict.fromkeys(_quell_links(h.erstes(detail, ".//div[contains(@class,'results-detail__description')]"))))
+
+
 def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: dict, abgerufen_am: datetime,
                         veroeffentlicht_am: datetime | None) -> Bekanntmachung:
     doc = h.dokument(seite)
@@ -455,8 +481,7 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
     bloecke = {h.norm(h.text(h.erstes(b, ".//p[contains(@class,'results-detail__label')]"))): h.norm(h.text(h.erstes(b, ".//p[contains(@class,'results-detail__value')]")))
                for b in detail.xpath(".//div[contains(@class,'results-detail__apply-block')]")}
     beschreibung_el = h.erstes(detail, ".//div[contains(@class,'results-detail__description')]")
-    links = [a.get("href") for a in beschreibung_el.xpath(".//a[@href]")] if beschreibung_el is not None else []
-    links = [x for x in links if re.match(r"https?://", x or "") and "service.bund.de" not in x]
+    links = _quell_links(beschreibung_el)
     beschreibung = h.volltext(beschreibung_el, entfernen=("./h2",)) if beschreibung_el is not None else None
 
     weite = next((m for m in merkmale if m in ("National", "EU-Weit") or m.startswith("EU")), None)
@@ -516,6 +541,89 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
     )
 
 
+# ---------------------------------------------------------------- Bekanntmachungs-PDFs der Quellplattform (09.12.2026)
+#
+# Anriss nachladen: Viele Detailseiten des neuen Portals tragen nur einen Steckbrief (Stand 09.12.2026: 427 von 1.009 neuen
+# Vergabebekanntmachungen unter 800 Zeichen, 810 ohne Auftragnehmer). Die Beschreibung verlinkt die Quellplattform. Wo diese
+# das Bekanntmachungs-PDF ohne Anmeldung ausliefert, wird es Begleitdatei (``begleit.py``); der Import setzt seinen Text als
+# Volltext und liest daraus u. a. den Auftragnehmer (``importer/felder.py``). Je Link-Art ein Weg, alle aus vorhandenen
+# Adaptern übernommen:
+#
+# * ``subreport``: Link direkt auf das PDF bei subreport ELViS (wie ``doe.subreport_pdf``).
+# * ``staatsanzeiger``: Landeseite ``besuJs/BekLanding4Bund`` → Rahmen → PDF (wie ``doe.staatsanzeiger_pdf``).
+# * ``cosinex``: ``https://<Satellit>/<Präfix>/notice/<CX…>`` leitet auf den Projektraum; dessen Bekanntmachungs-PDFs
+#   (``./announcements/<n>/<Datei>.pdf``, ohne „Hinweis auf Bekanntmachungsorte“) wie bei ``dtvp.CosinexAdapter``.
+#   Probe 09.12.2026: EU-Verfahren (dtvp, evergabe.nrw) haben nur den Verweis, ihr Text kommt über den Datenservice.
+# * ``deutsche-evergabe``: Deeplink ``bieterzugang…/subproject/<GUID>`` bzw. ``www.deutsche-evergabe.de/dashboards/
+#   dashboard_off/<GUID>``; die GUID ist die der Ausschreibung im Portal, das Modal ``BekSummaryModal/<GUID>`` verlinkt das
+#   PDF wie bei ``deutsche_evergabe``. **Nicht** für ``…/awardnotice`` (vergebene Aufträge): das Modal zeigt dann die
+#   Ausschreibung, nicht die Vergabe (Probe 09.12.2026: Text der Ausschreibung mit Angebotsfrist, kein Auftragnehmer); die
+#   Zuschläge haben im Portal eigene GUIDs und Nummern (6.389 Rohdateien: keine Nummer in V und Z zugleich), und nur 4 von 214
+#   Vergaben fanden einen gleichnamigen Zuschlag in der Liste Z. Der Deeplink selbst führt in die Bieter-Anwendung (am
+#   09.12.2026 HTTP 503 „Wartungsarbeiten“ mit ``Retry-After: 3600``).
+#
+# Nicht abgerufen: gesperrte Hosts (``GESPERRT``, ``docs/sperren.md``), Hosts im Sperrgedächtnis, Bieter-Anwendungen mit
+# Anmeldung bzw. JavaScript (Healy Hudson ``evergabe.bieter``: Hamburg, DB, evergabe.bayern, KfW …) und AI-NetServer-Seiten
+# (``PublicationControllerServlet``): die liefern nur HTML, und der Import kennt keine HTML-Begleitdateien (die Plattformen
+# sind meist selbst angebunden; ``importer/volltext.service_bund_fuellen`` übernimmt deren Text über die Gruppe).
+
+QUELLEN = PlattformKonfiguration(
+    kennung="service-bund-quellen",
+    name="Quellplattformen der service.bund.de-Bekanntmachungen (Bekanntmachungs-PDFs)",
+    basis_url="https://service.bund.de/",
+    zugangsart="pdf",
+    produktfamilie="verschiedene (cosinex, Deutsche eVergabe, Staatsanzeiger, subreport)",
+    rate_limit_sekunden=5.0,  # je Host (der Abrufer hält den Abstand je Host)
+    prioritaet=2,
+    befund_robots="teilweise",  # je Host verschieden (z. B. subreport-elvis und Staatsanzeiger: Disallow /), Testphase
+    befund_datum=date(2026, 12, 9),
+    freigabe="testphase",
+)
+# Hosts (und ihre Unterdomains), die nicht abgerufen werden: IP-Sperre, WAF, pausiert auf Nutzerwunsch (docs/sperren.md und
+# config/*.yaml mit Status ``pausiert``)
+GESPERRT = (
+    "aumass.de",  # plattform.aumass.de: IP-Sperre, plattform-aumass und aumass-websuche pausiert
+    "auftragsboerse.de",
+    "evergabe.de",  # CloudWAF HTTP 418, evergabe pausiert (nicht deutsche-evergabe.de)
+    "deutsches-ausschreibungsblatt.de",  # verweigert die Verbindung, dab-kommunal pausiert
+    "sachsen-vergabe.de",  # AWS-WAF-Challenge
+    "deutsche-rentenversicherung-bund.de",  # keine Verbindung, pausiert
+    "wsv.de",  # HTTP 403
+)
+WARTEN_HOECHSTENS = 60.0  # s; ``Retry-After: 3600`` (Wartungsseite) hielte sonst den ganzen Lauf eine Stunde an
+COSINEX_NOTICE = re.compile(r"^https?://[^/?#]+/[A-Za-z]+/notice/CX[A-Z0-9]{6,}(?:[/?#]|$)")
+DE_LINK = re.compile(r"^https?://(?:bieterzugang|www|portal)\.deutsche-evergabe\.de/[^?#]*?(?:subproject|dashboard_off)/"
+                     r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(/awardnotice)?", re.I)
+ANMELDUNG = ("id.dtvp.de", "openid-connect", "/login", "keycloak")
+
+
+def gesperrt(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == g or host.endswith("." + g) for g in GESPERRT)
+
+
+def begleit_ziele(seite: bytes) -> list[tuple[str, str]]:
+    """(Weg, Ziel) je verwertbarem Link der Detailseite: ``subreport``/``staatsanzeiger``/``cosinex`` mit der URL,
+    ``deutsche-evergabe`` mit der GUID. Gesperrte Hosts und Links ohne Weg fehlen."""
+    ziele: list[tuple[str, str]] = []
+    for url in quell_links(seite):
+        if gesperrt(url):
+            continue
+        if doe.SUBREPORT_PDF.fullmatch(url.encode()):
+            ziele.append(("subreport", url))
+        elif doe.STAATSANZEIGER_LANDING.fullmatch(url.encode()):
+            ziele.append(("staatsanzeiger", url))
+        elif COSINEX_NOTICE.match(url):
+            ziele.append(("cosinex", url))
+        elif (m := DE_LINK.match(url)) and not m.group(2):
+            ziele.append(("deutsche-evergabe", m.group(1).lower()))
+    return list(dict.fromkeys(ziele))
+
+
+def _kurz_schlafen(sekunden: float) -> None:
+    time.sleep(min(sekunden, WARTEN_HOECHSTENS))
+
+
 # ---------------------------------------------------------------- Adapter (neues Portal)
 
 
@@ -530,10 +638,93 @@ class ServiceBundAdapter(h.ListenAdapter):
     je_seite = JE_SEITE  # Tests: kleinere Seiten
     ruecksprung = 2  # Seiten vor der gemerkten Rückstandsseite (neue Einträge verschieben die Liste)
 
-    def __init__(self, konfiguration, abrufer) -> None:
+    def __init__(self, konfiguration, abrufer, begleit_abrufer: Abrufer | None = None) -> None:
         super().__init__(konfiguration, abrufer)
         self._status = None
         self._seiten: dict[tuple[str, int], tuple[list[NeueZeile], int, int | None]] = {}
+        # eigener Abrufer für die Quellplattformen (QUELLEN: testphase, 5 s je Host); der Name zählt in ``volltext-nachladen`` mit
+        self._begleit_abrufer = begleit_abrufer
+
+    # --- Bekanntmachungs-PDFs der Quellplattform (Anriss nachladen, 09.12.2026) ---
+
+    @property
+    def begleit_abrufer(self) -> Abrufer:
+        if self._begleit_abrufer is None:
+            # Tests: läuft der Hauptabrufer gegen einen MockTransport, dann auch dieser (nie ins Netz aus pytest)
+            transport = getattr(getattr(self.abrufer, "client", None), "_transport", None)
+            mock = isinstance(transport, httpx.MockTransport)
+            self._begleit_abrufer = Abrufer(QUELLEN, transport=transport if mock else None, schlafen=self.abrufer.schlafen if mock else _kurz_schlafen,
+                                            gedaechtnis=getattr(self.abrufer, "gedaechtnis", None), melden=getattr(self.abrufer, "melden", None))
+        return self._begleit_abrufer
+
+    def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
+        """Beim Crawl keine: der Rückstand des neuen Portals (Nutzer 08.12.2026: alles nachholen, neueste zuerst) soll nicht auf
+        Fremdhosts warten. Die PDFs holt ``volltext-nachladen service-bund`` im Nachtlauf nach dem Crawl (``scripts/nachtlauf.sh``)."""
+        return []
+
+    def begleitdateien_nachladen(self, inhalt: bytes, quell_id: str) -> list[bytes]:
+        """Bekanntmachungs-PDFs der Quellplattform zur Rohdatei ``inhalt`` (ZIP des neuen Portals; das alte Portal: keine)."""
+        try:
+            _, seite, abruf = entbuendeln(inhalt)
+        except (zipfile.BadZipFile, KeyError, ValueError):
+            return []
+        if "uid" not in abruf:
+            return []
+        pdfs: list[bytes] = []
+        for weg, ziel in begleit_ziele(seite):
+            try:
+                if weg == "subreport":
+                    neu = [doe.subreport_pdf(self.begleit_abrufer, ziel, quell_id)]
+                elif weg == "staatsanzeiger":
+                    neu = [p for p in [doe.staatsanzeiger_pdf(self.begleit_abrufer, ziel, quell_id)] if p is not None]
+                elif weg == "cosinex":
+                    neu = self._cosinex_pdfs(ziel, quell_id)
+                else:
+                    neu = self._deutsche_evergabe_pdfs(ziel, quell_id)
+            except HostGesperrt:
+                continue  # Host im Sperrgedächtnis: kein Abruf, keine Umgehung; der Lauf geht weiter
+            pdfs.extend(p for p in neu if p not in pdfs)
+        return pdfs
+
+    def _holen(self, url: str, was: str):
+        antwort = self.begleit_abrufer.get(url)
+        if gesperrt(str(antwort.url)):
+            raise HostGesperrt(f"{was}: Weiterleitung auf den gesperrten Host {antwort.url}")
+        return antwort
+
+    def _pdf(self, url: str, was: str) -> bytes:
+        antwort = self._holen(url, was)
+        h.antwort_pruefen(antwort, was)
+        if not begleit.ist_pdf(antwort.content):
+            raise RuntimeError(f"{was}: kein PDF ({antwort.headers.get('content-type')})")
+        return antwort.content
+
+    def _cosinex_pdfs(self, url: str, quell_id: str) -> list[bytes]:
+        """Projektraum über ``…/notice/<CX…>`` (Weiterleitung auf den Satelliten), dann dessen Bekanntmachungs-PDFs."""
+        antwort = self._holen(url, f"Projektraum {quell_id}")
+        if any(x in str(antwort.url) for x in ANMELDUNG):
+            return []  # Projektraum nur mit Anmeldung: keine Umgehung
+        if antwort.status_code in dtvp.GELOESCHT:
+            raise begleit.NichtMehrVorhanden(f"Projektraum {quell_id}: HTTP {antwort.status_code} für {antwort.url}")
+        h.antwort_pruefen(antwort, f"Projektraum {quell_id}")
+        return [self._pdf(urljoin(str(antwort.url), href), f"Bekanntmachungs-PDF {quell_id}") for href in dtvp.bekanntmachungs_links(antwort.content)]
+
+    def _deutsche_evergabe_pdfs(self, guid: str, quell_id: str) -> list[bytes]:
+        """Modal der Ausschreibung im Portal der Deutschen eVergabe, dann die PDFs seines Reiters „Bekanntmachung“."""
+        antwort = self._holen(de.MODAL.format(guid=guid), f"Modal {quell_id}")
+        if antwort.status_code == 404:
+            raise begleit.NichtMehrVorhanden(f"Modal {quell_id}: HTTP 404 für {antwort.url}")
+        h.antwort_pruefen(antwort, f"Modal {quell_id}")
+        pdfs = []
+        for dok in de.dokument_ids(antwort.content):
+            datei = self._holen(de.DOKUMENT.format(dok=dok), f"Bekanntmachungs-PDF {quell_id}")
+            h.antwort_pruefen(datei, f"Bekanntmachungs-PDF {quell_id}")
+            if de.DOKUMENT_WEG.match(datei.content):
+                continue  # Dokument nicht mehr im Portal
+            if not begleit.ist_pdf(datei.content):
+                raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: kein PDF ({datei.headers.get('content-type')})")
+            pdfs.append(datei.content)
+        return pdfs
 
     def abschnitte(self) -> Iterable[str | None]:
         return [None]

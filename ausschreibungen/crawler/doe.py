@@ -105,6 +105,33 @@ def staatsanzeiger_links(rohdaten: bytes) -> list[str]:
     return list(dict.fromkeys(m.decode() for m in STAATSANZEIGER_LANDING.findall(rohdaten)))
 
 
+def subreport_pdf(abrufer: Abrufer, url: str, quell_id: str) -> bytes:
+    """Bekanntmachungs-PDF bei subreport ELViS (auch für service.bund.de, 09.12.2026)."""
+    antwort = abrufer.get(url)
+    if antwort.status_code == 404:
+        raise begleit.NichtMehrVorhanden(f"Bekanntmachungs-PDF {quell_id}: HTTP 404 für {url}")
+    if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
+        raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
+    return antwort.content
+
+
+def staatsanzeiger_pdf(abrufer: Abrufer, url: str, quell_id: str) -> bytes | None:
+    """PDF hinter der Landeseite ``BekLanding4Bund`` des Staatsanzeigers; None, wenn der Rahmen keine Datei trägt
+    (Bekanntmachung zurückgezogen o. ä.). Auch für service.bund.de (09.12.2026)."""
+    rahmen = abrufer.get(url)
+    if rahmen.status_code == 404:
+        raise begleit.NichtMehrVorhanden(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP 404 für {url}")
+    if rahmen.status_code != 200:
+        raise RuntimeError(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP {rahmen.status_code} für {url}")
+    datei = STAATSANZEIGER_DATEI.search(rahmen.text)
+    if datei is None:
+        return None
+    antwort = abrufer.get(datei.group(1))
+    if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
+        raise RuntimeError(f"Staatsanzeiger-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
+    return antwort.content
+
+
 class DoeAdapter:
     kennung = KENNUNG
 
@@ -132,27 +159,11 @@ class DoeAdapter:
         return self._sta_abrufer
 
     def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
-        pdfs = []
-        for url in subreport_links(inhalt):
-            antwort = self.begleit_abrufer.get(url)
-            if antwort.status_code == 404:
-                raise begleit.NichtMehrVorhanden(f"Bekanntmachungs-PDF {quell_id}: HTTP 404 für {url}")
-            if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
-                raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
-            pdfs.append(antwort.content)
+        pdfs = [subreport_pdf(self.begleit_abrufer, url, quell_id) for url in subreport_links(inhalt)]
         for url in staatsanzeiger_links(inhalt):
-            rahmen = self.sta_abrufer.get(url)
-            if rahmen.status_code == 404:
-                raise begleit.NichtMehrVorhanden(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP 404 für {url}")
-            if rahmen.status_code != 200:
-                raise RuntimeError(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP {rahmen.status_code} für {url}")
-            datei = STAATSANZEIGER_DATEI.search(rahmen.text)
-            if datei is None:
-                continue  # Rahmen ohne Datei (Bekanntmachung zurückgezogen o. ä.): kein PDF, der Lauf vermerkt „leer“
-            antwort = self.sta_abrufer.get(datei.group(1))
-            if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
-                raise RuntimeError(f"Staatsanzeiger-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
-            pdfs.append(antwort.content)
+            pdf = staatsanzeiger_pdf(self.sta_abrufer, url, quell_id)
+            if pdf is not None:  # Rahmen ohne Datei: kein PDF, der Lauf vermerkt „leer“
+                pdfs.append(pdf)
         return pdfs
 
     def begleitdateien_nachladen(self, rohdatei: bytes, quell_id: str) -> list[bytes]:

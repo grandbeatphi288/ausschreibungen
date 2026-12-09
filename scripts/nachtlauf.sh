@@ -57,7 +57,7 @@ cli() { uv run --frozen ausschreibungen "$@"; }
 
 # Bekanntmachungs-PDFs (Volltext, 10.11.2026): was beim Abruf scheiterte und die subreport-PDFs zu
 # neuen Übernahmen des Datenservice. Ein Fehler hier hält die Übergabe nicht auf.
-VOLLTEXT=" doe dtvp meinauftrag-rib vergabe-niedersachsen bayvebe deutsche-evergabe "
+VOLLTEXT=" doe dtvp meinauftrag-rib vergabe-niedersachsen bayvebe deutsche-evergabe service-bund "
 
 # Eine Kette: die Plattformen eines Hosts nacheinander. Exit 1, wenn ein Crawl fehlschlug.
 kette() {
