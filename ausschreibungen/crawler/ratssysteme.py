@@ -171,7 +171,30 @@ STELLEN = STELLEN + (
     Stelle("ratsinfo.mainhardt.de", "Gemeinde Mainhardt", "BW", "https://ratsinfo.mainhardt.de/bi/", gruppe="kivbf"),  # ~2/Jahr
     Stelle("buergerinfo.norden.de", "Stadt Norden", "NI", "https://buergerinfo.norden.de/"),  # ~2/Jahr
     Stelle("session.rhein-kreis-neuss.de", "Rhein-Kreis Neuss", "NW", "https://session.rhein-kreis-neuss.de/bi/"),  # ~2/Jahr
-    Stelle("buergerinfo.holtriem.de", "Samtgemeinde Holtriem", "NI", "https://buergerinfo.holtriem.de/"),  # ~2/Jahr
+    Stelle("buergerinfo.holtriem.de", "Samtgemeinde Holtriem", "NI", "https://buergerinfo.holtriem.de/", gruppe="194.76.64/22"),  # ~2/Jahr
+)
+# Stufe 3 (Welle 60, 09.12.2026; Kandidaten des Kommunal-Scans vom 06.12., ``welle58-ratssysteme-kandidaten.tsv``): Kalender eines
+# Monats, die Sitzung mit dem Beispiel-Punkt und für einen Vergabe-Kandidaten TOP-Seite bzw. Vorlage-PDF am 09.12.2026 je System
+# abgerufen (eigener User-Agent, keine Sperrseite; session.markkleeberg.de antwortet normal, anders als die Amtsblatt-Seite
+# www.markkleeberg.de). Kommentar: erwartete Vergaben mit Auftragnehmer im Jahr (Stichprobe Sep–Nov hochgerechnet, × 0,52).
+# robots.txt erlaubt überall den Kalender (bzw. fehlt). Neue Gruppe „194.76.64/22“: Edewecht, Bockhorn, Friesland (194.76.65.x),
+# Hoppegarten, Dötlingen und Holtriem (194.76.66.x) – die fünf neuen Hosts liefern dieselbe robots.txt (IIS-Vorlage eines
+# Hosting-Anbieters), daher nur nacheinander. Nicht dabei: Halle (Saale) (ältere SessionNet-Fassung; die Vergabebeschlüsse
+# stehen im nichtöffentlichen Teil ohne Dokument, öffentlich nur gesammelt in der „Bekanntgabe der in nicht öffentlicher Sitzung
+# gefassten Beschlüsse“ – dafür müsste der Baustein Sammel-Vorlagen in einzelne Vergaben teilen), Laupheim (TLS-Kette
+# unvollständig, auch http leitet auf https; keine Umgehung der Zertifikatsprüfung), Straubing (Tagesordnung ohne Vorlagen,
+# TOP-Seiten und Dokumente: nichts zu lesen).
+STELLEN = STELLEN + (
+    Stelle("session.cottbus.de", "Stadt Cottbus", "BB", "https://session.cottbus.de/bi/"),  # ~17/Jahr
+    Stelle("buergerinfo.edewecht.de", "Gemeinde Edewecht", "NI", "https://buergerinfo.edewecht.de/", gruppe="194.76.64/22"),  # ~10/Jahr
+    Stelle("bi.landkreis-erding.de", "Landkreis Erding", "BY", "https://bi.landkreis-erding.de/"),  # ~4/Jahr, Bekanntgaben oft ohne Dokument
+    Stelle("session.markkleeberg.de", "Stadt Markkleeberg", "SN", "https://session.markkleeberg.de/bi/"),  # ~4/Jahr
+    Stelle("buergerinfo.gemeinde-hoppegarten.de", "Gemeinde Hoppegarten", "BB", "https://buergerinfo.gemeinde-hoppegarten.de/", gruppe="194.76.64/22"),  # ~4/Jahr
+    Stelle("buergerinfo.bockhorn.de", "Gemeinde Bockhorn", "NI", "https://buergerinfo.bockhorn.de/", gruppe="194.76.64/22"),  # ~2/Jahr
+    Stelle("buergerinfo.doetlingen.de", "Gemeinde Dötlingen", "NI", "https://buergerinfo.doetlingen.de/", gruppe="194.76.64/22"),  # ~2/Jahr
+    Stelle("buergerinfo.friesland.de", "Landkreis Friesland", "NI", "https://buergerinfo.friesland.de/", gruppe="194.76.64/22"),  # ~2/Jahr
+    Stelle("ratsinfo.olfen.de", "Stadt Olfen", "NW", "https://ratsinfo.olfen.de/bi/"),  # ~2/Jahr
+    Stelle("session.wilkau-hasslau.de", "Stadt Wilkau-Haßlau", "SN", "https://session.wilkau-hasslau.de/bi/", ext="php"),  # ~2/Jahr
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 QUELL_ID = re.compile(r"^(?P<host>.+?)/(?P<art>vo|si)/(?P<nr>.+)$")
@@ -222,24 +245,35 @@ ZELLE = re.compile(r"<td\b([^>]*)>(.*?)</td\s*>", re.S | re.I)
 LINK = re.compile(r'<a\b[^>]*?\bhref="([^"]*)"[^>]*>(.*?)</a\s*>', re.S | re.I)
 
 
+# Sitzungslink im Kalender: ``si0057…__ksinr=``; ältere SessionNet-Fassung (Welle 60, Halle) ``to0040…__ksinr=``
+SITZUNGSLINK = re.compile(r'<a\b([^>]*?\bhref="[^"]*(?:si0057|to0040)\.\w+\?__ksinr=\d+[^"]*"[^>]*)>(.*?)</a\s*>', re.S | re.I)
+_TITEL_DATUM = re.compile(r'\btitle="Details anzeigen:[^"]*?\s(\d{1,2})\.(\d{1,2})\.(\d{4})"')
+
+
 def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
-    """Sitzungen der Kalenderseite eines Monats: je Zeile mit ``si0057…__ksinr=`` der Tag aus der ersten Zelle („9 Mo“)."""
+    """Sitzungen der Kalenderseite eines Monats: je Zeile mit Sitzungslink der Tag aus der ersten Zelle („9 Mo“). Ohne Tag dort
+    (Welle 60: weitere Sitzung am selben Tag mit leeren Tageszellen – Cottbus 13 von 30 Sitzungen im November 2026; Halle mit
+    Bildzelle vorn) gilt das Datum im Linktitel „Details anzeigen: <Gremium> TT.MM.JJJJ“."""
     q = parse_qs(urlsplit(url).query)
     jahr, monat = int(q["__cjahr"][0]), int(q["__cmonat"][0])
     seite = roh.decode("utf-8", "replace")
     aus: dict[str, Sitzung] = {}
     for z in ZEILE.finditer(seite):
         zeile = z.group(1)
-        links = [(html_modul.unescape(u), t) for u, t in LINK.findall(zeile) if re.search(r"si0057\.\w+\?__ksinr=\d+", u)]
+        links = SITZUNGSLINK.findall(zeile)
         if not links:
             continue
         zellen = ZELLE.findall(zeile)
         tag = re.match(r"\s*(\d{1,2})\b", _text(zellen[0][1])) if zellen else None
-        if not tag:
-            continue
-        for u, t in links:
-            nr = re.search(r"__ksinr=(\d+)", u).group(1)
-            aus.setdefault(nr, Sitzung(nr, date(jahr, monat, int(tag.group(1))), _text(t)))
+        for attribute, t in links:
+            nr = re.search(r"__ksinr=(\d+)", attribute).group(1)
+            if tag:
+                datum = date(jahr, monat, int(tag.group(1)))
+            elif d := _TITEL_DATUM.search(attribute):
+                datum = date(int(d.group(3)), int(d.group(2)), int(d.group(1)))
+            else:
+                continue
+            aus.setdefault(nr, Sitzung(nr, datum, _text(t)))
     return list(aus.values())
 
 
