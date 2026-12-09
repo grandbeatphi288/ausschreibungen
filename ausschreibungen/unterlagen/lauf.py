@@ -29,6 +29,9 @@ NEU_VOR_FRIST = timedelta(days=3)  # zweiter Abruf kurz vor Fristende (geändert
 MINDESTALTER = timedelta(days=2)
 VERSUCHE = 4
 SPERREN_BIS_ABBRUCH = 3  # so viele Sperrantworten in Folge beenden die Kette
+# kein Abruf, weil keine freigegebene Plattform zum Host passt; vermerkt nur für die Anzeige, der nächste Lauf versucht es wieder
+OHNE_PLATTFORM = "ohne_plattform"
+STAND_DATEI = "_stand.jsonl"  # auf dem Server unter unterlagen/, liest ``eintragen.stand_eintragen``
 Melden = Callable[[str], None]
 
 
@@ -66,13 +69,19 @@ class Stand:
         with self.sperre, self.db:
             self.db.executemany("update ablage set uebergeben_am=? where pfad=?", [(jetzt.isoformat(), o) for o in ordner])
 
+    def alle(self) -> list[dict]:
+        """Alle Aufträge mit letztem Versuch, für die Anzeige des Abholstands auf dem Server (9.12.2026)."""
+        spalten = ("familie", "schluessel", "quelle", "quell_id", "zustand", "hinweis", "abgerufen_am", "versuche", "version")
+        with self.sperre:
+            return [dict(zip(spalten, z)) for z in self.db.execute(f"select {', '.join(spalten)} from auftrag order by familie, schluessel")]
+
     def zaehlen(self) -> Counter:
         with self.sperre:
             return Counter({(f, z): n for f, z, n in self.db.execute("select familie, zustand, count(*) from auftrag group by 1, 2")})
 
 
 def faellig(a: Auftrag, stand: dict | None, jetzt: datetime) -> bool:
-    if stand is None:
+    if stand is None or stand["zustand"] == OHNE_PLATTFORM:
         return True
     alter = jetzt - datetime.fromisoformat(stand["abgerufen_am"])
     if stand["zustand"] in ("fehler", "gesperrt") and stand["versuche"] < VERSUCHE:
@@ -145,6 +154,10 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
                 if p is None:
                     with sperre:
                         ergebnis["ohne Plattform"] += 1
+                    alt = stand.lesen(a)
+                    if alt is None or alt["zustand"] == OHNE_PLATTFORM:
+                        host = (urlsplit(a.url).hostname or "?").removeprefix("www.")
+                        stand.schreiben(a, OHNE_PLATTFORM, f"keine freigegebene Plattform für {host}", "", 0, 0, jetzt())
                     continue
                 alt = stand.lesen(a)
                 if not faellig(a, alt, jetzt()) or gesperrt[p.kennung] >= SPERREN_BIS_ABBRUCH:
@@ -209,9 +222,11 @@ def auftraege_holen(ziel: sync.Ziel, starten: sync.Starter = sync._starten) -> l
 
 
 def uebergeben(stand: Stand, wurzel: Path, ziel: sync.Ziel, *, starten: sync.Starter = sync._starten, eintragen: bool = True, melden: Melden = print) -> int:
-    """Überträgt Offenes, prüft die Hashes, trägt ein und löscht lokal nur Bestätigtes. Rückgabe: bestätigte Verfahren."""
+    """Überträgt Offenes, prüft die Hashes, trägt ein und löscht lokal nur Bestätigtes. Rückgabe: bestätigte Verfahren.
+    Dazu jedes Mal den ganzen Stand (``_stand.jsonl``) für die Anzeige des Abholstands, auch wenn nichts Neues geladen ist."""
     offen = [z for z in stand.offen() if (wurzel / z["ordner"]).is_dir()]
-    if not offen:
+    alle = stand.alle()
+    if not offen and not alle:
         melden("nichts zu übergeben")
         return 0
     ablage = f"{ziel.wurzel}/unterlagen"
@@ -221,8 +236,15 @@ def uebergeben(stand: Stand, wurzel: Path, ziel: sync.Ziel, *, starten: sync.Sta
     sperre_von_uns = "SPERRE=gesetzt" in vorher.stdout
     try:
         platz = re.search(r"PLATZ=(\d+)", vorher.stdout)
-        if platz is None or int(platz.group(1)) >= PLATZ_SERVER_HALT:
+        if offen and (platz is None or int(platz.group(1)) >= PLATZ_SERVER_HALT):
             raise sync.SyncFehler(f"Serverplatte {platz.group(1) if platz else '?'} % belegt (Grenze {PLATZ_SERVER_HALT} %), nichts übertragen")
+        stand_datei = shlex.quote(f"{ablage}/{STAND_DATEI}")
+        antwort = starten(ziel.fernbefehl(f"cat > {stand_datei}.neu && mv {stand_datei}.neu {stand_datei}"),
+                          "".join(json.dumps(z, ensure_ascii=False) + "\n" for z in alle))
+        if antwort.returncode != 0:
+            raise sync.SyncFehler(f"Stand nicht geschrieben (rc={antwort.returncode})")
+        if not offen:
+            melden(f"nichts zu übergeben, Stand von {len(alle)} Verfahren übertragen")
         name = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}.jsonl"
         bestaetigt: list[dict] = []
         for i in range(0, len(offen), 200):

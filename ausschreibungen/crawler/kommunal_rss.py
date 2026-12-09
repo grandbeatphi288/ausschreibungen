@@ -21,8 +21,9 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
+from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler import kommunal_weblication as wb
 from ausschreibungen.crawler.basis import Modus
@@ -80,7 +81,12 @@ def rohdatei(item: bytes) -> bytes:
     return KOPF + item
 
 
+# 09.12.2026 (Bad Münder 1844): jDownloads-Platzhalter „{jd_file file==2167}“ statt Text; die Bekanntmachung ist die Datei
+JD_FILE = re.compile(r"\{jd_file\s+file==(\d+)\}")
+
+
 def text_der_beschreibung(beschreibung: str) -> list[str]:
+    beschreibung = JD_FILE.sub(" ", beschreibung)  # der Platzhalter ist kein Text (Datei: ``begleitdateien``)
     t = re.sub(r"<br\s*/?>|</(?:p|div|li|h\d|tr)\s*>", "\n", beschreibung, flags=re.I)
     t = html_modul.unescape(re.sub(r"<[^>]+>", " ", t)).replace("\xa0", " ")
     return [z for z in (h.norm(x) for x in t.split("\n")) if z]
@@ -157,6 +163,28 @@ class KommunalRssAdapter(h.ListenAdapter):
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
         return rohdatei(eintrag.daten["item"].encode("utf-8", "surrogateescape")), eintrag.daten["link"], eintrag.schluessel
+
+    def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
+        """09.12.2026 (Bad Münder 1844): Der Artikel besteht nur aus dem jDownloads-Platzhalter ``{jd_file file==N}``; die
+        Bekanntmachung ist die Datei. Ihr Link (``…/send/<Kategorie>/<N>-<Name>.html``) steht erst auf der Artikelseite."""
+        item = _item(inhalt)
+        nummern = JD_FILE.findall(item.findtext("description") or "")
+        if not nummern:
+            return []
+        link = item.findtext("link").strip()
+        seite = self.abrufer.get(link)
+        h.antwort_pruefen(seite, f"Artikel {quell_id}")
+        text = seite.content.decode("utf-8", "replace")
+        pdfs = []
+        for nummer in dict.fromkeys(nummern):
+            m = re.search(rf'href="([^"]*/send/[^"]*/{nummer}-[^"]*)"', text)
+            if not m:
+                continue
+            datei = self.abrufer.get(urljoin(link, html_modul.unescape(m.group(1))))
+            h.antwort_pruefen(datei, f"Datei {nummer} zu {quell_id}")
+            if begleit.ist_pdf(datei.content):
+                pdfs.append(datei.content)
+        return pdfs
 
     def einzel_url(self, qid: str, version: int | None = None) -> str:
         host = qid.partition("/")[0]

@@ -287,7 +287,12 @@ def _pz(wert: float | None) -> str:
 
 def _volltext_zeile(k: str, v: Vollstaendigkeit, praefix: str) -> str:
     herkunft = ", ".join(f"{q} {_tsd(n)}" for q, n in sorted(v.volltext_je_quelle.items())) or "keiner"
-    return f"{k}: {praefix}Volltext {_pz(v.volltext_prozent)} ({_tsd(v.volltext_gefuellt)} von {_tsd(v.datensaetze)}; aus {herkunft}; ohne Schwelle)"
+    zeile = f"{k}: {praefix}Volltext {_pz(v.volltext_prozent)} ({_tsd(v.volltext_gefuellt)} von {_tsd(v.datensaetze)}; aus {herkunft}; ohne Schwelle)"
+    if v.seitentexte:
+        wege = ", ".join(f"{w} {_tsd(n)}" for w, n in sorted(v.seitenreste_je_weg.items()))
+        zeile += f"; Seitenreste {_pz(v.seitenreste_prozent)} ({_tsd(v.seitenreste)} von {_tsd(v.seitentexte)} Seitentexten{'; ' + wege if wege else ''}" \
+                 f"{'; z. B. ' + ', '.join(v.seitenreste_beispiele[:3]) if v.seitenreste_beispiele else ''})"
+    return zeile
 
 
 def _leer_zeilen(k: str, v: Vollstaendigkeit, praefix: str) -> list[str]:

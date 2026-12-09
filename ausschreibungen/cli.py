@@ -296,7 +296,7 @@ def _cmd_unterlagen(args: argparse.Namespace) -> int:
                     print(json.dumps(asdict(a), ensure_ascii=False))
             else:
                 wurzel = Path(os.environ.get("AUSSCHREIBUNGEN_DATEN", "/daten")) / "unterlagen"
-                print(f"{eintragen.eintragen(sitzung, wurzel)} Unterlagen eingetragen")
+                print(f"{eintragen.eintragen(sitzung, wurzel)} Unterlagen eingetragen, Abholstand von {eintragen.stand_eintragen(sitzung, wurzel)} Verfahren")
         engine.dispose()
         return 0
 

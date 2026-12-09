@@ -4,7 +4,8 @@ Zwei Arten, beide an 214 PDFs der Datenbank erprobt (29.11.2026):
 
 * ``werte``: Formblätter, die mit „Microsoft: Print To PDF“ gedruckt wurden. Die Beschriftung ist Text, die ausgefüllten Werte sind
   nur gezeichnet. Erkannt wird das ganze Blatt, übernommen werden nur Wörter, an deren Stelle kein Text steht.
-* ``alles``: Schriften ohne Zeichentabelle (Ghostscript, Acrobat Distiller); der Text besteht aus fremden Zeichen.
+* ``alles``: Schriften ohne Zeichentabelle (Ghostscript, Acrobat Distiller); der Text besteht aus fremden Zeichen. Seit 09.12.2026
+  auch „Print To PDF“ ganz ohne Textschicht, dessen Schrift nur als Pfade gezeichnet ist (Stadt Eisenberg).
 
 Reine Bild-Scans sind nicht erprobt und werden nicht gelesen. Ohne Tesseract auf dem Rechner bleibt alles wie bisher.
 
@@ -79,8 +80,13 @@ def art(rohdaten: bytes) -> str | None:
         if len(doc) > SEITEN_HOECHSTENS:
             return None
         text = " ".join(seite.get_text() for seite in doc)
-        if (doc.metadata or {}).get("producer", "").startswith(PRINT_TO_PDF) and text.strip():
+        druck = (doc.metadata or {}).get("producer", "").startswith(PRINT_TO_PDF)
+        if druck and text.strip():
             return "werte"
+        # 09.12.2026 (Eisenberg): „Print To PDF“ ganz ohne Textschicht – die Schrift ist nur gezeichnet (Pfade, kein Wort); das
+        # ganze Blatt wird erkannt. Reine Bild-Scans bleiben weiter außen vor.
+        if druck and not text.strip() and any(seite.get_drawings() for seite in doc):
+            return "alles"
         return "alles" if unlesbar(text) else None
 
 

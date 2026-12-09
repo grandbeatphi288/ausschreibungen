@@ -47,6 +47,12 @@ table.gruppe td.nr { white-space: nowrap; }
     {% for name in begleitdateien %}<a href="/bekanntmachung/{{ zeile.id }}/begleit/{{ name }}">Bekanntmachungs-PDF {{ loop.index }}</a>{% endfor %}
     <a href="/api/bekanntmachung/{{ zeile.id }}">JSON</a>
   </div>
+  {% if abholstand %}
+  <div class="klein" style="margin-top:6px" id="abholstand"><strong>Vergabeunterlagen:</strong>
+    {% if abholstand.geladen %}<a href="#unterlagen">{{ abholstand.text }}</a>{% else %}{{ abholstand.text }}{% endif %}{% if abholstand.wann %}, {{ "am" if abholstand.geladen else "zuletzt versucht" }} {{ abholstand.wann | zeitpunkt }}{% endif %}
+    {% if abholstand.url and abholstand.url != modell.vergabeunterlagen_url %} · <a href="{{ abholstand.url }}" rel="noreferrer noopener" target="_blank">Adresse ↗</a>{% elif not abholstand.url %} <span class="leise">· keine Adresse</span>{% endif %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="karte" id="gruppe">
@@ -69,7 +75,7 @@ table.gruppe td.nr { white-space: nowrap; }
 </section>
 
 {% if unterlagen %}
-<section class="karte">
+<section class="karte" id="unterlagen">
   <h2>Vergabeunterlagen</h2>
   {% for u in unterlagen %}
   <p class="leise klein">Version {{ u.version }}, geladen {{ u.abgerufen_am.strftime("%d.%m.%Y") }}, {{ "%.1f"|format(u.bytes / 1000000) }} MB, aus {{ u.quelle }}</p>

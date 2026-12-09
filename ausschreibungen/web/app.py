@@ -34,6 +34,7 @@ from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.ablage import datenverzeichnis
 from ausschreibungen.model import db
 from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, modell_aus_zeile, UnterlagenZeile
+from ausschreibungen.unterlagen import abholstand
 from ausschreibungen.unterlagen.eintragen import zu_bekanntmachung
 from ausschreibungen.web import anzeige
 from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, direkt, optionen, suchen
@@ -372,8 +373,24 @@ def detail(request: Request, zeile_id: int) -> HTMLResponse:
             "begleitdateien": _begleitdateien(zeile),
             "unterlagen": (unterlagen := zu_bekanntmachung(sitzung, zeile)),
             "gruppe": _gruppe(sitzung, zeile, unterlagen),
+            "abholstand": _abholstand(sitzung, zeile, unterlagen),
         }
         return vorlagen.TemplateResponse(request, "detail.html", kontext)
+
+
+def _abholstand(sitzung: Session, zeile: BekanntmachungZeile, unterlagen: list[UnterlagenZeile]) -> abholstand.Abholstand | None:
+    """Abholstand der Vergabeunterlagen (09.12.2026); Unterlagen, die über eine andere Meldung desselben Verfahrens geladen
+    wurden, zählen mit."""
+    if zeile.bekanntmachungsart not in abholstand.ARTEN:
+        return None
+    eigen = abholstand.berechnen(sitzung, [abholstand.Zeile(zeile.id, zeile.quelle, zeile.quell_id, zeile.quell_url, zeile.vergabeunterlagen_url,
+                                                            zeile.bekanntmachungsart, zeile.angebotsfrist, zeile.teilnahmefrist)]).get(zeile.id)
+    if unterlagen and (eigen is None or not eigen.geladen):
+        neu = max(unterlagen, key=lambda u: (u.abgerufen_am, u.version))
+        anzahl = len(neu.dateien)
+        text = f"geladen ({anzahl} Datei{'en' if anzahl != 1 else ''}, {neu.bytes / 1e6:.1f} MB) über {neu.quelle}".replace(".", ",")
+        return abholstand.Abholstand(eigen.url if eigen else None, "geladen", text, neu.abgerufen_am, neu.id)
+    return eigen
 
 
 @app.get("/unterlagen/{unterlagen_id}/{nr}")
@@ -549,6 +566,8 @@ def api_suche(request: Request) -> JSONResponse:
                     "angebotsfrist": _iso(t.angebotsfrist), "teilnahmefrist": _iso(t.teilnahmefrist),
                     "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "eingang_am": _iso(t.eingang_am), "auch_bei": t.auch_bei, "eu": t.eu,
                     "aufhebung": t.aufhebung,
+                    "unterlagen": None if t.unterlagen is None else {
+                        "url": t.unterlagen.url, "zustand": t.unterlagen.zustand, "text": t.unterlagen.text, "wann": _iso(t.unterlagen.wann)},
                 }
                 for t in ergebnis.treffer
             ],

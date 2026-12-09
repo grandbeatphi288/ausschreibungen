@@ -118,7 +118,9 @@ def quell_id_kuerzen(quell_id: str | None) -> str | None:
 
 # Parser, die schon beim Lesen merken, dass die Quelle keinen Auftraggeber bzw. Titel nennt (Staatsanzeiger 660989 im
 # Import #7828 vom 08.12.2026: ein einzelner solcher Fall setzte den ganzen Import auf „fehler“)
-QUELLENFEHLER_TEXTE = ((re.compile(r"\bkein(?:en)? Auftraggeber\b"), "ohne Auftraggeber"), (re.compile(r"\bohne Titel\b"), "ohne Titel"))
+# Import #8133 vom 09.12.2026: service.bund tender/6232, Detailseite ohne Titel – ebenso nur ein Mangel der Quelle
+QUELLENFEHLER_TEXTE = ((re.compile(r"\bkein(?:en)? Auftraggeber\b"), "ohne Auftraggeber"), (re.compile(r"\bohne Titel\b"), "ohne Titel"),
+                       (re.compile(r"\bohne Ausschreibung \(keine Detailseite\?\)"), "ohne Ausschreibung"))
 
 
 def quellenfehler(fehler: Exception) -> str | None:
@@ -390,6 +392,13 @@ def datei_verarbeiten(
     # Titel, der nur die Verfahrensart nennt (Wedemark, 01.12.2026): der Gegenstand steht am Anfang des PDFs
     if pdf_text and kennung.startswith("kommunal-") and (gegenstand := titel_modul.gegenstand_aus_pdf(modell.titel, pdf_text)):
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"titel": gegenstand})
+    # Berliner Vorinformationen (09.12.2026): „Maßnahme“ der Portalseite ist eine Sammelbezeichnung („Einkauf 2026“); der Gegenstand
+    # steht im eForms-PDF („2.1 Verfahren“ → „Titel :“). Der Parser behält die Angabe der Seite (Golden-Set), der Import nimmt das PDF
+    if pdf_text and kennung == "vergabeplattform-berlin" and modell.quell_id.startswith("vi-"):
+        from ausschreibungen.crawler.rib_ansicht import be_titel_aus_pdf
+
+        if (gegenstand := be_titel_aus_pdf(pdf_text)) and gegenstand != modell.titel:
+            modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"titel": gegenstand})
     # Überlange Titel (29.11.2026): nach der Einstufung, die den ganzen Titel sieht; vor dem Leistungstext, der die Beschreibung bekommt
     modell = titel_modul.kuerzen(modell)
     # Leistungstext (Abschnitt 7): Abschnitt des Bekanntmachungs-PDFs, sonst Beschreibung der Quelle

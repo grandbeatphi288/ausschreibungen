@@ -428,6 +428,27 @@ def be_pdf_links(inhalt: bytes) -> list[str]:
     return [l for l in dict.fromkeys(links) if l.startswith("http")]
 
 
+def be_titel_aus_pdf(pdf_text: str) -> str | None:
+    """Gegenstand aus dem eForms-PDF einer Vorinformation („2.1 Verfahren“ → „Titel :“), None ohne diese Angabe.
+
+    09.12.2026: „Maßnahme“ der Portalseite ist eine Sammelbezeichnung der Vergabestelle („Einkauf 2026“, „Bauunterhaltsmaßnahmen
+    FM“); der Gegenstand steht nur im PDF (vi-835: „MfN-41-2026, Trockenfischsammlung des Museums für Naturkunde Berlin“). Weiche
+    Trennstriche stehen dort für Bindestriche."""
+    zeilen = pdf_text.splitlines()
+    for i, z in enumerate(zeilen):
+        if z.strip() != "2.1 Verfahren":
+            continue
+        for j in range(i + 1, min(i + 4, len(zeilen))):
+            if m := re.match(r"Titel\s*:\s*(.+)", zeilen[j].strip()):
+                teile = [m.group(1)]
+                for f in zeilen[j + 1:j + 4]:
+                    if not f.strip() or re.match(r"[^:]{1,60}\s:\s", f.strip()):
+                        break
+                    teile.append(f.strip())
+                return h.norm(" ".join(teile).replace("\xad", "-")) or None
+    return None
+
+
 def _be_felder(doc) -> dict[str, object]:
     felder = {}
     for dt in doc.xpath("//div[@id='layout-grid__area--maincontent']//dl/dt"):

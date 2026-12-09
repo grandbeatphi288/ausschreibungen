@@ -77,7 +77,7 @@ form.importwahl label { display: flex; flex-direction: column; font-size: 13px; 
   <h2>Tageszahlen je Plattform</h2>
   <p class="leise klein">Letzter Tag mit Lauf; Verlauf der letzten {{ d.konfig.verlauf_tage }} Tage ({{ d.konfig.einbruch.messgroesse }} je Tag, rot = Einbruchswarnung, graue Marke = kein Lauf). Referenz = Median derselben Wochentage der letzten {{ d.konfig.einbruch.wochen }} Wochen; Einbruch unter {{ d.konfig.einbruch.schwelle_prozent | int }} % davon.</p>
   <div class="tabelle-rahmen"><table class="zahlen">
-    <tr><th>Plattform</th><th>letzter Lauf</th><th>Tag</th><th>geladen</th><th>neu</th><th>geändert</th><th>Fehler</th><th>Referenz</th><th>Zustand</th><th>Verlauf</th></tr>
+    <tr><th>Plattform</th><th>letzter Lauf</th><th>Tag</th><th>geladen</th><th>neu</th><th>geändert</th><th>Fehler</th><th>Referenz</th><th>Zustand</th><th title="Anteil der Volltexte aus Webseiten mit Resten des Seitenrahmens (Menü, Fußzeile), letzte Prüfung über 30 Tage">Seitenreste</th><th>Verlauf</th></tr>
     {% for p in d.plattformen %}{% set w = p.letzter_wert %}{% set ref = p.referenz(d.konfig.einbruch.wochen) %}
     <tr>
       <td>{{ p.quelle }}</td>
@@ -87,6 +87,8 @@ form.importwahl label { display: flex; flex-direction: column; font-size: 13px; 
       <td class="z">{{ w.geaendert if w else "–" }}</td><td class="z">{{ w.fehler if w else "–" }}</td>
       <td class="z">{{ "%g" | format(ref) if ref is not none else "–" }}</td>
       <td>{% if p.offene_warnungen %}<span class="zustand"><span class="punkt warnung"></span>{{ p.offene_warnungen }} Warnung(en)</span>{% else %}<span class="zustand"><span class="punkt ok"></span>ok</span>{% endif %}</td>
+      {% set sr = p.seitenreste %}
+      <td class="z">{% if sr and sr.seitentexte %}<span title="{{ sr.anzahl }} von {{ sr.seitentexte }} Seitentexten{% if sr.beispiele %}; z. B. {{ sr.beispiele[:3] | join(', ') }}{% endif %}">{{ "%.1f" | format(sr.prozent or 0) }} %</span>{% else %}–{% endif %}</td>
       <td>{{ p.verlauf_svg() }}</td>
     </tr>
     {% endfor %}

@@ -738,6 +738,19 @@ def _zeilen_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Listene
     return list(ergebnis.values())
 
 
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def _woerter(text: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", text.lower().translate(_UMLAUT)) if len(w) >= 4}
+
+
+def _naehe_zum_dateinamen(titel: str, url: str) -> float:
+    """Anteil der Wörter des Titels (ab vier Zeichen, Umlaute umschrieben), die im Dateinamen stehen."""
+    w = _woerter(titel)
+    return len(w & _woerter(unquote(urlsplit(url).path.rsplit("/", 1)[-1]))) / len(w) if w else 0.0
+
+
 def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Listeneintrag]:
     if liste.zeilen:
         return _zeilen_der_seite(roh, seiten_url, liste)
@@ -883,8 +896,14 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         if liste.ausschluss and re.search(liste.ausschluss, f"{titel} {linktext} {unquote(teile.path)} {kopf}", re.I):
             continue
         qid = quell_id(url, seiten_url)
-        # NOLIS: erst ein Symbol-Link ohne Text („herunterladen/öffnen“), dann derselbe Link mit Titel; der mit Text gilt
-        if qid not in ergebnis or (not ergebnis[qid].linktext and linktext):
+        # NOLIS: erst ein Symbol-Link ohne Text („herunterladen/öffnen“), dann derselbe Link mit Titel; der mit Text gilt.
+        # 09.12.2026 (Haiterbach): zwei Listenpunkte verweisen auf dieselbe Datei, der erste mit dem Linktext einer anderen Leistung
+        # („…-Metallbau- u. Verglasungsarbeiten-Dachoberlicht“ → ``…-Geruestbauarbeiten-Bestandsgebaeude.pdf``); es gilt der
+        # Linktext, der besser zum Dateinamen passt
+        alt = ergebnis.get(qid)
+        if (alt is None or (not alt.linktext and linktext)
+                or (linktext and alt.linktext and titel != alt.titel
+                    and _naehe_zum_dateinamen(titel, url) > _naehe_zum_dateinamen(alt.titel, url))):
             ergebnis[qid] = Listeneintrag(url, titel, linktext, fragment, None if host_kurz(seiten_url) in OHNE_DATUM | OHNE_TITELDATUM else datum, pdf, kontext, qid)
     return list(ergebnis.values())
 

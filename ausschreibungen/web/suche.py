@@ -28,6 +28,9 @@ Bekanntmachungen ohne erkennbaren Status bleiben beim Ausblenden sichtbar.
 Nummer (03.12.2026): jede Bekanntmachung zeigt ihre Nummer (``id`` der Zeile, „Nr. 58518“). ``direkt`` findet zum
 Suchtext die Bekanntmachung mit dieser Nummer oder dieser Kennung der Quelle (``quell_id``), jeweils in der neuesten
 Version; eine neue Version bekommt eine neue Nummer, die alte führt weiter auf die neueste.
+
+Vergabeunterlagen (09.12.2026): Auftragsbekanntmachungen und Berichtigungen tragen ihren Abholstand
+(``unterlagen/abholstand.py``): Adresse der Unterlagen, geladen oder warum nicht, und wann.
 """
 
 from __future__ import annotations
@@ -47,6 +50,8 @@ from ausschreibungen import geo
 from ausschreibungen.categories.katalog import Katalog
 from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
 from ausschreibungen.model.tabellen import BekanntmachungZeile as B
+from ausschreibungen.unterlagen import abholstand
+from ausschreibungen.unterlagen.abholstand import Abholstand
 
 BERLIN = ZoneInfo("Europe/Berlin")
 EU_FILTER = ("ohne", "nur")
@@ -138,6 +143,9 @@ class Treffer:
     ort_herkunft: str | None = None
     eu: bool = False  # EU-weite Ausschreibung (Zeile oder Gruppe)
     aufhebung: str | None = None  # ohne Zuschlag beendet: „ganz“ oder „teilweise“ (model/aufhebung.py)
+    quell_url: str | None = None
+    vergabeunterlagen_url: str | None = None
+    unterlagen: Abholstand | None = None  # nur Auftragsbekanntmachungen und Berichtigungen (unterlagen/abholstand.py)
 
 
 @dataclass
@@ -373,7 +381,7 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
     seite = max(1, anfrage.seite)
     spalten = [B.id, B.quelle, B.quell_id, B.version, B.titel, B.auftraggeber_name, B.auftraggeber_ort, B.bekanntmachungsart, B.auftragsart,
                B.kategorien, B.angebotsfrist, B.teilnahmefrist, B.veroeffentlicht_am, B.eingang_am, B.bundesland, B.gruppe_id, B.ort_herkunft,
-               B.breite, B.laenge, B.aufhebung]
+               B.breite, B.laenge, B.aufhebung, B.quell_url, B.vergabeunterlagen_url]
     text = func.coalesce(B.leistungstext, B.kurzbeschreibung, B.langbeschreibung, "")
     if tsq is not None:
         auszug = func.ts_headline(
@@ -394,6 +402,10 @@ def suchen(sitzung: Session, anfrage: Suchanfrage, katalog: Katalog) -> Sucherge
         treffer.append(t)
     _auch_bei(sitzung, treffer)
     _eu_marke(sitzung, treffer)
+    stand = abholstand.berechnen(sitzung, [abholstand.Zeile(t.id, t.quelle, t.quell_id, t.quell_url, t.vergabeunterlagen_url, t.bekanntmachungsart,
+                                                            t.angebotsfrist, t.teilnahmefrist) for t in treffer])
+    for t in treffer:
+        t.unterlagen = stand.get(t.id)
     return Suchergebnis(anfrage=anfrage, gesamt=gesamt, treffer=treffer, mitte=mitte)
 
 

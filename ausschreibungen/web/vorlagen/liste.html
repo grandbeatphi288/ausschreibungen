@@ -131,6 +131,10 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
     <span>{{ anzeige.BEKANNTMACHUNGSARTEN.get(t.bekanntmachungsart, t.bekanntmachungsart) }} · {{ anzeige.AUFTRAGSARTEN.get(t.auftragsart, t.auftragsart) }}{% if t.bundesland %} · {{ anzeige.BUNDESLAENDER.get(t.bundesland, t.bundesland) }}{% endif %}</span>
     <span><span title="Nummer der Bekanntmachung, suchbar als „Nr. {{ t.id }}“">Nr. {{ t.id }}</span> · {{ t.quelle }}{% if t.auch_bei %} · auch bei {{ t.auch_bei | join(", ") }}{% endif %}</span>
   </div>
+  {% if t.unterlagen %}{% set u = t.unterlagen %}
+  <div class="zeile"><span{% if u.geladen %} class="frist"{% endif %}>Vergabeunterlagen: {% if u.geladen %}<a href="/bekanntmachung/{{ t.id }}#unterlagen">{{ u.text }}</a>{% else %}{{ u.text }}{% endif %}{% if u.wann %}, {{ "am" if u.geladen else "zuletzt versucht" }} {{ u.wann | zeitpunkt }}{% endif %}</span>
+    {% if u.url %}<a href="{{ u.url }}" rel="noreferrer noopener" target="_blank">Adresse der Unterlagen ↗</a>{% endif %}</div>
+  {% endif %}
   <div>{% for k in t.kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ katalog.kategorien[k].name if k in katalog.kategorien else k }}</a>{% endfor %}</div>
 </article>
 {% else %}

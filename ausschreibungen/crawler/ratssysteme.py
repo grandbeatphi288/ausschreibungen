@@ -44,6 +44,9 @@ KENNUNG = "ratssysteme-sessionnet"
 _V = "vergabebekanntmachung"
 START = (2026, 1)  # erster Monat (Probelauf: Sitzungen ab Januar 2026)
 MONAT_FERTIG_NACH = timedelta(days=7)  # danach gilt ein Monat mit lauter gelesenen Sitzungen als erledigt (wie ALLRIS, Welle 58)
+# Nachtläufe 07./08.12.2026: digitalfabrix (Rosenheim, Fürstenfeldbruck, Dachau, Neustadt/Aisch) beantwortet nachts einzelne
+# Kalender mit 404, die tagsüber mit 200 kommen (09.12. geprüft): einmal nach dieser Pause wiederholen
+WIEDERHOLEN_NACH_404 = 60.0
 
 
 @dataclass(frozen=True)
@@ -633,6 +636,9 @@ class RatssystemeAdapter(h.ListenAdapter):
             yield []  # Monat abgeschlossen und alle Sitzungen gelesen: kein Abruf mehr (Nachtlauf 06.12.2026: Listen fraßen das Zeitbudget)
             return
         antwort = self._get(abschnitt)
+        if antwort.status_code == 404 and stelle.host.endswith(".digitalfabrix.de"):
+            getattr(self.abrufer, "schlafen", time.sleep)(WIEDERHOLEN_NACH_404)
+            antwort = self._get(abschnitt)
         h.antwort_pruefen(antwort, f"Kalender {abschnitt}")
         heute = h.heute_berlin()
         vergangen = [s for s in sitzungen(antwort.content, abschnitt) if s.tag < heute]

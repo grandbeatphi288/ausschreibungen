@@ -6,10 +6,10 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from ausschreibungen.model.tabellen import BekanntmachungZeile, UnterlagenZeile
+from ausschreibungen.model.tabellen import BekanntmachungZeile, UnterlagenStandZeile, UnterlagenZeile
 from ausschreibungen.unterlagen.auftraege import erkennen
 
 
@@ -31,6 +31,30 @@ def eintragen(sitzung: Session, wurzel: Path) -> int:
             neu += 1
     sitzung.commit()
     return neu
+
+
+def stand_eintragen(sitzung: Session, wurzel: Path) -> int:
+    """``_stand.jsonl`` des Notebooks (ganzer Stand des Unterlagen-Laufs) ersetzt die Tabelle ``unterlagen_stand``. Fehlt die
+    Datei oder ist eine Zeile unlesbar, bleibt die Tabelle unverändert. Rückgabe: eingetragene Verfahren (0 ohne Datei)."""
+    datei = wurzel / "_stand.jsonl"
+    if not datei.is_file():
+        return 0
+    zeilen = []
+    for text in datei.read_text(encoding="utf-8").splitlines():
+        if not text.strip():
+            continue
+        try:
+            z = json.loads(text)
+        except ValueError:
+            return 0  # halb geschrieben: beim nächsten Mal
+        zeilen.append(UnterlagenStandZeile(
+            familie=z["familie"], schluessel=z["schluessel"], quelle=z["quelle"], quell_id=z["quell_id"], zustand=z["zustand"],
+            hinweis=z.get("hinweis") or None, versucht_am=datetime.fromisoformat(z["abgerufen_am"]) if z.get("abgerufen_am") else None,
+            versuche=z.get("versuche") or 0, version=z.get("version") or 0))
+    sitzung.execute(delete(UnterlagenStandZeile))
+    sitzung.add_all(zeilen)
+    sitzung.commit()
+    return len(zeilen)
 
 
 def zu_bekanntmachung(sitzung: Session, zeile: BekanntmachungZeile) -> list[UnterlagenZeile]:

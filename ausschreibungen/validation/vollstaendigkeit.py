@@ -25,6 +25,8 @@ Größen je Herkunft:
 * **Volltext**: Anteil mit vollständigem Bekanntmachungstext (Spalte ``volltext``, seit
   10.11.2026), gezählt je Herkunft des Texts (seite, pdf, eforms). Gemessen und berichtet; eine
   Schwelle legt der Nutzer fest (GOAL.md Abschnitt 14).
+* **Seitenreste** (09.12.2026): Anteil der Texte aus Webseiten mit Resten des Seitenrahmens
+  (``seitenreste.py``), gemessen und berichtet, ohne Schwelle.
 * **Füllgrad** der übrigen Zielfelder: gemessen und berichtet, nicht geprüft.
 
 Die Schwellen sind Invariante 3: sie werden nicht gesenkt.
@@ -40,6 +42,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ausschreibungen.model.tabellen import BekanntmachungZeile
+from ausschreibungen.validation.seitenreste import seitenrest
 
 SCHWELLE_BESCHREIBUNG_PROZENT = 95.0
 SCHWELLE_KERNFELDER_PROZENT = 90.0
@@ -120,6 +123,10 @@ class Vollstaendigkeit:
     leer_anzahl: dict[str, int] = field(default_factory=dict)
     leer_beispiele: dict[str, list[str]] = field(default_factory=dict)
     fuellgrad_gefuellt: dict[str, int] = field(default_factory=dict)
+    # Seitenreste in Texten aus Webseiten (validation/seitenreste.py, 09.12.2026): je Suchweg gezählt, Beispiele mit Quell-ID
+    seitentexte: int = 0
+    seitenreste_je_weg: dict[str, int] = field(default_factory=dict)
+    seitenreste_beispiele: list[str] = field(default_factory=list)
     # Nur beim nativen Hauptergebnis: die gesondert gemessenen Übernahmen (None = keine im Zeitraum).
     uebernahmen: Vollstaendigkeit | None = None
 
@@ -142,6 +149,14 @@ class Vollstaendigkeit:
     @property
     def volltext_prozent(self) -> float | None:
         return _prozent(self.volltext_gefuellt, self.datensaetze)
+
+    @property
+    def seitenreste(self) -> int:
+        return sum(self.seitenreste_je_weg.values())
+
+    @property
+    def seitenreste_prozent(self) -> float | None:
+        return _prozent(self.seitenreste, self.seitentexte)
 
     def fuellgrad_prozent(self) -> dict[str, float | None]:
         return {feld: _prozent(self.fuellgrad_gefuellt.get(feld, 0), self.datensaetze) for feld in FUELLGRAD_FELDER}
@@ -175,6 +190,8 @@ class Vollstaendigkeit:
                 "schwelle": SCHWELLE_KERNFELDER_PROZENT if self.herkunft == HERKUNFT_NATIV else None,
             },
             "volltext": {"gefuellt": self.volltext_gefuellt, "prozent": self.volltext_prozent, "je_quelle": dict(self.volltext_je_quelle), "schwelle": None},
+            "seitenreste": {"anzahl": self.seitenreste, "seitentexte": self.seitentexte, "prozent": self.seitenreste_prozent,
+                            "je_weg": dict(self.seitenreste_je_weg), "beispiele": list(self.seitenreste_beispiele), "schwelle": None},
             "leer": {feld: {"anzahl": anzahl, "beispiele": self.leer_beispiele.get(feld, [])} for feld, anzahl in self.leer_anzahl.items()},
             "fuellgrad_prozent": self.fuellgrad_prozent(),
         }
@@ -254,6 +271,12 @@ def _zeile_messen(ergebnis: Vollstaendigkeit, zeile: BekanntmachungZeile) -> Non
     if not ist_leer(zeile.volltext):
         quelle = zeile.volltext_quelle or "unbekannt"
         ergebnis.volltext_je_quelle[quelle] = ergebnis.volltext_je_quelle.get(quelle, 0) + 1
+        if quelle == "seite":
+            ergebnis.seitentexte += 1
+            if (weg := seitenrest(zeile.volltext)) is not None:
+                ergebnis.seitenreste_je_weg[weg] = ergebnis.seitenreste_je_weg.get(weg, 0) + 1
+                if len(ergebnis.seitenreste_beispiele) < BEISPIELE_MAX:
+                    ergebnis.seitenreste_beispiele.append(zeile.quell_id)
     else:
         _leer_merken(ergebnis, "volltext", zeile.quell_id)
     vollstaendig = True

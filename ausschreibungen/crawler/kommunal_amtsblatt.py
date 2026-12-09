@@ -337,7 +337,10 @@ def treffer(seiten: Iterable[str]) -> list[Treffer]:
                         continue
                     gefunden.append(rs.Ergebnis(n[0], n[1], None, satz))
         for e in gefunden:
-            i = s.find(e.satz[:60])
+            # 09.12.2026 (Neukieritzsch): gleich beginnende Abstimmungsblöcke – erst den ganzen Satz suchen, nicht die erste Fundstelle
+            # seiner ersten 60 Zeichen
+            i = s.find(e.satz)
+            i = s.find(e.satz[:60]) if i < 0 else i
             vor = s[max(0, i - 700):i] if i >= 0 else ""
             if not (KONTEXT.search(e.satz) or KONTEXT.search(vor)):
                 continue  # Beschlusskontext im Satz oder in den 700 Zeichen davor
@@ -349,8 +352,42 @@ def treffer(seiten: Iterable[str]) -> list[Treffer]:
             # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
             aus_nummer = re.search(r"(?<!\d)(20[12]\d)(?!\d)|[/\-](2\d)$", nummer or "")
             jahr = (int(aus_nummer.group(1)) if aus_nummer.group(1) else 2000 + int(aus_nummer.group(2))) if aus_nummer else (max(jahre) if jahre else None)
-            aus.append(Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, e.satz[:1500], nummer, jahr))
+            aus.append(Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, beschluss_satz(e.satz)[:1500], nummer, jahr))
     return aus
+
+
+# 09.12.2026 (Neukieritzsch, Leubsdorf): Die Abstimmung steht hinter dem Beschlusstext und endet ohne Punkt. Der Satz begann deshalb
+# mit dem Abstimmungsergebnis des vorigen Beschlusses, und der Volltext war die ganze Seite (Navigation, alle übrigen Beschlüsse).
+BESCHLUSS_ANFANG = re.compile(r"Beschlussnummer\s*:|\bBeschluss(?:-|\s)?(?:Nr\.?|Nummer)\s*:?\s*(?=[A-Z0-9])")
+ABSTIMMUNG = re.compile(r"Abstimmungsergebnis\s*:?\s*(?:einstimmig\s*)?(?:\([^)]{0,120}\)|[^.]{0,300}?Stimmenthaltungen\s*:\s*(?:\d+|[-–]))", re.I)
+FENSTER_NACH = 800  # Zeichen nach dem Satz höchstens, wenn weder Abstimmung noch nächster Beschluss folgt
+
+
+def beschluss_satz(satz: str) -> str:
+    """Satz ohne das Abstimmungsergebnis des vorigen Beschlusses am Anfang."""
+    if re.match(r"(?i)Abstimmungsergebnis\b", satz) and (b := BESCHLUSS_ANFANG.search(satz, 0, 400)):
+        return satz[b.start():]
+    return satz
+
+
+def beschluss_fenster(text: str, satz: str) -> str | None:
+    """Der Beschluss ab seiner Nummer bis zu seinem Abstimmungsergebnis, höchstens bis zum nächsten Beschluss bzw. ``FENSTER_NACH``
+    Zeichen nach ``satz``. Beginnt der Satz mitten im Beschluss (Satzende nach „Gem.“), gilt die letzte Nummer bis 600 Zeichen davor,
+    sofern dazwischen keine Abstimmung steht. None, wenn der Satz nicht im Text steht oder keine Beschlussnummer dazu gehört."""
+    i = text.find(satz)
+    if i < 0:
+        return None
+    anfang = i
+    if not BESCHLUSS_ANFANG.match(satz):
+        davor = list(BESCHLUSS_ANFANG.finditer(text, max(0, i - 600), i))
+        if not davor or ABSTIMMUNG.search(text, davor[-1].end(), i):
+            return None
+        anfang = davor[-1].start()
+    ende = i + len(satz)
+    naechster = BESCHLUSS_ANFANG.search(text, ende)
+    grenze = min(naechster.start() if naechster else len(text), ende + FENSTER_NACH)
+    a = ABSTIMMUNG.search(text, ende, grenze)
+    return text[anfang:a.end() if a else grenze].strip()
 
 
 def kern(name: str) -> str:
@@ -440,7 +477,10 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     if stelle is None:
         raise ValueError(f"{KENNUNG}: {meta['stelle']} ist keine angebundene Stelle")
     text = seitentext(html_text(seite) if html else "\n".join(pdf_seiten(seite)))
-    t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), meta["satz"], meta.get("nummer"), meta.get("jahr"))
+    # 09.12.2026: ``beschluss_satz`` auch hier, damit ein Reparse die vor dem Tag gespeicherten Sätze berichtigt
+    t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), beschluss_satz(meta["satz"]), meta.get("nummer"), meta.get("jahr"))
+    # Volltext: Kopf und der Beschluss selbst (``beschluss_fenster``); ohne erkennbares Fenster wie bisher die ganze Seite
+    rumpf = beschluss_fenster(text, t.satz) or text.strip()
     kopf = [f"Beauftragtes Unternehmen: {t.auftragnehmer}" + (f", {t.ort}" if t.ort else ""), f"Beschluss: {t.satz}",
             f"Fundstelle: {meta['linktext'] or 'Amtsblatt'}, Seite {t.seite}" + (f", Beschluss-Nr. {t.nummer}" if t.nummer else "")]
     if NACHTRAG.search(t.satz):
@@ -458,7 +498,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         auftragsart=rs.wb._auftragsart(None, titel(t), t.satz),
         auftragswert=t.betrag,
         veroeffentlicht_am=veroeffentlicht_am or (datetime(datum.year, datum.month, datum.day, tzinfo=h.BERLIN) if datum else None),
-        volltext="\n".join(kopf) + ("\n\n" + text.strip() if text.strip() else ""),
+        volltext="\n".join(kopf) + ("\n\n" + rumpf if rumpf else ""),
         volltext_quelle="seite" if html else "pdf",
         bundesland=stelle.land,
         land="DE",

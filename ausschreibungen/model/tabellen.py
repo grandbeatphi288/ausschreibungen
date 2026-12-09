@@ -272,6 +272,25 @@ class UnterlagenZeile(Basis):
     dateien: Mapped[list] = mapped_column(JsonSpalte, nullable=False, comment="name, titel, bytes, sha256")
 
 
+class UnterlagenStandZeile(Basis):
+    """Letzter Versuch des Unterlagen-Laufs je Verfahren (Revision 0017, 9.12.2026): Zustand des Notebook-Stands
+    (geladen, keine, fehler, gesperrt, zu_gross, ohne_plattform), Grund und Zeitpunkt; die Tabelle wird bei jeder Übergabe
+    ersetzt. Anzeige über ``ausschreibungen.unterlagen.abholstand``."""
+
+    __tablename__ = "unterlagen_stand"
+    __table_args__ = (Index("ix_unterlagen_stand_quell_id", "quell_id"),)
+
+    familie: Mapped[str] = mapped_column(String(8), primary_key=True)
+    schluessel: Mapped[str] = mapped_column(String(255), primary_key=True)
+    quelle: Mapped[str] = mapped_column(String(63), nullable=False)
+    quell_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    zustand: Mapped[str] = mapped_column(String(20), nullable=False)
+    hinweis: Mapped[str | None] = mapped_column(Text)
+    versucht_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    versuche: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
 class FundstelleZeile(Basis):
     """Bekanntmachung, die eine Plattform listet, deren Rohdatei aber unter einer anderen Plattform derselben
     Spiegelgruppe liegt (Revision 0008, 12.11.2026). Übernommen aus ``raw/incoming/_logs/fundstellen.jsonl``;

@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 
 from markupsafe import Markup
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ausschreibungen.dashboard.kennzahlen import Tageswert, berliner_tag, tageszahlen
@@ -30,6 +30,7 @@ class Plattformzeile:
     letzter_lauf: LaufprotokollZeile | None = None
     einbrueche: set[date] = field(default_factory=set)
     offene_warnungen: int = 0
+    seitenreste: dict | None = None  # aus der letzten Validierung (vollstaendigkeit.seitenreste), 09.12.2026
 
     @property
     def letzter_tag(self) -> date | None:
@@ -260,6 +261,19 @@ def _letzter(sitzung: Session, art: str, **filter_) -> LaufprotokollZeile | None
     return sitzung.scalar(abfrage.order_by(LaufprotokollZeile.gestartet_am.desc()).limit(1))
 
 
+def seitenreste_je_quelle(sitzung: Session) -> dict[str, dict]:
+    """Kennzahl Seitenreste (Punkt 11, 09.12.2026) aus der jeweils letzten Validierung je Plattform."""
+    L = LaufprotokollZeile
+    letzte = select(L.quelle, func.max(L.gestartet_am).label("t")).where(L.art == "validierung").group_by(L.quelle).subquery()
+    abfrage = select(L.quelle, L.details).join(letzte, and_(L.quelle == letzte.c.quelle, L.gestartet_am == letzte.c.t)).where(L.art == "validierung")
+    ergebnis = {}
+    for quelle, details in sitzung.execute(abfrage):
+        sr = ((details or {}).get("vollstaendigkeit") or {}).get("seitenreste")
+        if sr:
+            ergebnis[quelle] = sr
+    return ergebnis
+
+
 def dashboard_daten(sitzung: Session, konfig: DashboardKonfig, jetzt: datetime | None = None, warnungen_tage: int = 14) -> Dashboard:
     jetzt = jetzt or datetime.now(timezone.utc)
     heute = berliner_tag(jetzt)
@@ -282,9 +296,10 @@ def dashboard_daten(sitzung: Session, konfig: DashboardKonfig, jetzt: datetime |
     for w in sitzung.scalars(select(WarnungZeile).where(WarnungZeile.art == "einbruch", WarnungZeile.stufe == "warnung", WarnungZeile.bezugstag >= tage[0])):
         einbrueche.setdefault(w.quelle, set()).add(w.bezugstag)
     quellen = sorted(set(crawlbare_kennungen()) | set(zahlen))
+    seitenreste = seitenreste_je_quelle(sitzung)
     plattformen = []
     for q in quellen:
-        zeile = Plattformzeile(q, tage, zahlen.get(q, {}), konfig.einbruch.messgroesse, einbrueche=einbrueche.get(q, set()))
+        zeile = Plattformzeile(q, tage, zahlen.get(q, {}), konfig.einbruch.messgroesse, einbrueche=einbrueche.get(q, set()), seitenreste=seitenreste.get(q))
         zeile.letzter_lauf = _letzter(sitzung, "crawl", quelle=q)
         # Zustand der Tageszahlen: nur Einbruch und Ausfall (Validierung und Übergabe stehen in der Warnliste)
         zeile.offene_warnungen = sum(1 for w in warnungen if w.quelle == q and w.stufe == "warnung" and w.art in ("einbruch", "ausfall", "import_wenig"))
