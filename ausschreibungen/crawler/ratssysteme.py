@@ -414,7 +414,8 @@ AUS_TITEL = re.compile(r"ermächtig|vollmacht|einleitung|vergabeverfahren(?:s)?\
 # Außerhalb des Beschlusses (Bekanntgabe, Information) nur mit eindeutiger Entscheidung im selben Satz
 ENTSCHEIDUNG = re.compile(r"Zuschlag\b.{0,120}?\berteilt|\bwurde[n]?\b.{0,160}?\b(?:vergeben|beauftragt)|\bwird\b.{0,160}?\b(?:vergeben|beauftragt)|"
                           r"\bhat\b.{0,160}?\bden\s+(?:Auftrag|Zuschlag)\b|erhielt\s+den\s+(?:Auftrag|Zuschlag)", re.I)
-KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|Förder(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter", re.I)
+# 09.12.2026 (Lößnitz): Entlastung von Geschäftsführung/Aufsichtsrat ist keine Vergabe
+KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|Förder(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter|\bentlast(?:en|ung)\b", re.I)
 ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+Sitz\s+in\s+|\s+in\s+)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
                  r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
 _STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)

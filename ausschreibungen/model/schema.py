@@ -566,6 +566,14 @@ class Bekanntmachung(BaseModel):
             wert = getattr(self, name)
             if wert is not None and wert > bezug + timedelta(days=5 * 366):
                 setattr(self, name, None)
+        # 09.12.2026 (Hinweis des Nutzers, 145668): Eine Vergabebekanntmachung, deren Angebots- oder Teilnahmefrist erst nach ihrer
+        # Veröffentlichung und dem Abruf endet, trägt einen Platzhalter (Staatsanzeiger-Meldungen an den Datenservice: Frist drei
+        # Monate nach der Meldung, 126 Datensätze). Ein vergebener Auftrag hat keine offene Frist.
+        if self.bekanntmachungsart == "vergabebekanntmachung":
+            for name in ("angebotsfrist", "teilnahmefrist"):
+                wert = getattr(self, name)
+                if wert is not None and wert > bezug + timedelta(days=1):
+                    setattr(self, name, None)
 
     # --- eForms-Zuordnung (keine eigenen Felder) ---
 

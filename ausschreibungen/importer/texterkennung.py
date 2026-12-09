@@ -7,7 +7,10 @@ Zwei Arten, beide an 214 PDFs der Datenbank erprobt (29.11.2026):
 * ``alles``: Schriften ohne Zeichentabelle (Ghostscript, Acrobat Distiller); der Text besteht aus fremden Zeichen. Seit 09.12.2026
   auch „Print To PDF“ ganz ohne Textschicht, dessen Schrift nur als Pfade gezeichnet ist (Stadt Eisenberg).
 
-Reine Bild-Scans sind nicht erprobt und werden nicht gelesen. Ohne Tesseract auf dem Rechner bleibt alles wie bisher.
+Seit 09.12.2026 (Nutzer: „Texterkennung für Bild-Scans bauen“) auch reine Bild-Scans (``alles``): kein Text im ganzen PDF (höchstens
+``SCAN_ZEICHEN_JE_SEITE`` je Seite, etwa ein Stempel) und auf mindestens der Hälfte der Seiten ein Bild über ``SCAN_BILDANTEIL`` der
+Fläche (Scanner, Fax; Bad Münder). PDFs mit Text und eingefügten Scan-Seiten bleiben, wie sie sind. Ohne Tesseract auf dem Rechner
+bleibt alles wie bisher.
 
 Kästchen: Der Zustand kommt nie aus dem erkannten Text (aus Haken werden dort Buchstaben). Die Kästchen werden vor der Erkennung
 geweißt und danach mit ihrem Zustand eingesetzt. Zwei unabhängige Messungen, PDF-Objekte und Bild, müssen übereinstimmen; bei
@@ -51,6 +54,8 @@ HINWEIS_WERTE = HINWEIS.replace('"vt-erkannt"', '"vt-erkannt vt-werte"')
 STEUERZEICHEN = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]")
 FREMD = re.compile(r"[\u00a1-\u00a6\u00a8-\u00af\u00b1\u00b4-\u00c3\u00c5-\u00d5\u00d7-\u00db\u00dd\u00de\u00e0-\u00e3\u00e5-\u00f5\u00f7-\u00fb\u00fd-\u00ff]")
 STEUER_ANTEIL, FREMD_ANTEIL = 0.05, 0.4
+SCAN_ZEICHEN_JE_SEITE = 20  # Bild-Scan: so wenig Text je Seite höchstens (Stempel, Seitenzahl)
+SCAN_BILDANTEIL = 0.5  # Bild-Scan: das größte Bild deckt mindestens diesen Anteil der Seite
 
 
 @cache
@@ -87,7 +92,22 @@ def art(rohdaten: bytes) -> str | None:
         # ganze Blatt wird erkannt. Reine Bild-Scans bleiben weiter außen vor.
         if druck and not text.strip() and any(seite.get_drawings() for seite in doc):
             return "alles"
+        if bild_scan(doc, text):
+            return "alles"
         return "alles" if unlesbar(text) else None
+
+
+def bild_scan(doc, text: str) -> bool:
+    """Reiner Bild-Scan: kaum Text und auf mindestens der Hälfte der Seiten ein Bild über den größten Teil der Fläche."""
+    if not len(doc) or len(re.sub(r"\s", "", text)) > SCAN_ZEICHEN_JE_SEITE * len(doc):
+        return False
+    gescannt = 0
+    for seite in doc:
+        flaeche = max(1.0, seite.rect.width * seite.rect.height)
+        bilder = [b["bbox"] for b in seite.get_image_info()]
+        anteil = max(((x1 - x0) * (y1 - y0) / flaeche for x0, y0, x1, y1 in bilder), default=0.0)
+        gescannt += anteil >= SCAN_BILDANTEIL
+    return gescannt * 2 >= len(doc)
 
 
 def lesen(rohdaten: bytes) -> ps.PdfInhalt | None:

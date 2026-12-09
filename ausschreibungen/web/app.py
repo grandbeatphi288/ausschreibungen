@@ -402,7 +402,8 @@ def unterlagen_datei(unterlagen_id: int, nr: int) -> Response:
 
     with _sitzung() as sitzung:
         zeile = sitzung.get(UnterlagenZeile, unterlagen_id)
-        pfad = dateipfad(datenverzeichnis() / "unterlagen", zeile, nr) if zeile else None
+        # 09.12.2026: Unterlagen abgelaufener Verfahren liegen im Archiv auf dem RAID (scripts/unterlagen_archivieren.sh), gleicher Ordner
+        pfad = next((p for w in ("unterlagen", "unterlagen-archiv") if (p := dateipfad(datenverzeichnis() / w, zeile, nr))), None) if zeile else None
     if pfad is None:
         raise HTTPException(404, "Datei nicht gefunden")
     return FileResponse(pfad, media_type="application/octet-stream", filename=pfad.name, headers={"X-Content-Type-Options": "nosniff"})

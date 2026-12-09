@@ -79,15 +79,43 @@ def subreport_links(rohdaten: bytes) -> list[str]:
     return list(dict.fromkeys(m.decode() for m in SUBREPORT_PDF.findall(rohdaten)))
 
 
+# 09.12.2026 (Hinweis des Nutzers, 145668): Bayerische Kommunen melden über den Staatsanzeiger an den Datenservice; die eForms-Datei
+# trägt dann kaum Text, ihr „Vergabeunterlagen“-Link ``besuJs/BekLanding4Bund?z_param=…`` ist ein Rahmen um das Bekanntmachungs-PDF
+# (``besuJs/GetFile2?z_param1=<n>``, Formblatt VHL Bayern, bei Vergaben mit dem beauftragten Unternehmen). 232 Datensätze, alle
+# mit unter 400 Zeichen Volltext. Gleiche Regeln wie der Staatsanzeiger-Adapter (testphase, 5 s).
+STAATSANZEIGER = PlattformKonfiguration(
+    kennung="staatsanzeiger-bund",
+    name="Staatsanzeiger eServices (Bekanntmachungs-PDFs zu Datenservice-Übernahmen)",
+    basis_url="https://www.staatsanzeiger-eservices.de/",
+    zugangsart="pdf",
+    produktfamilie="Staatsanzeiger eServices",
+    rate_limit_sekunden=5.0,
+    prioritaet=2,
+    befund_robots="verbot",
+    befund_datum=date(2026, 12, 9),
+    befund_quelle="https://www.staatsanzeiger-eservices.de/robots.txt",
+    freigabe="testphase",
+)
+STAATSANZEIGER_LANDING = re.compile(rb"https://www\.staatsanzeiger-eservices\.de/besuJs/BekLanding4Bund\?z_param=[\w\-]+")
+STAATSANZEIGER_DATEI = re.compile(r'src\s*=\s*["\'](https://www\.staatsanzeiger-eservices\.de/besuJs/GetFile2\?z_param1=\d+)["\']', re.I)
+
+
+def staatsanzeiger_links(rohdaten: bytes) -> list[str]:
+    """Landeseiten des Staatsanzeigers (Rahmen um das Bekanntmachungs-PDF) in einer eForms-Datei, ohne Doppelte."""
+    return list(dict.fromkeys(m.decode() for m in STAATSANZEIGER_LANDING.findall(rohdaten)))
+
+
 class DoeAdapter:
     kennung = KENNUNG
 
-    def __init__(self, konfiguration: PlattformKonfiguration, abrufer: Abrufer, heute: date | None = None, begleit_abrufer: Abrufer | None = None) -> None:
+    def __init__(self, konfiguration: PlattformKonfiguration, abrufer: Abrufer, heute: date | None = None, begleit_abrufer: Abrufer | None = None,
+                 sta_abrufer: Abrufer | None = None) -> None:
         self.konfiguration = konfiguration
         self.abrufer = abrufer
         self.basis_url = konfiguration.basis_url.rstrip("/") or BASIS_URL
         self.heute = heute or datetime.now(BERLIN).date()
         self._begleit_abrufer = begleit_abrufer  # eigener Abrufer mit den Regeln von SUBREPORT (testphase, 5 s)
+        self._sta_abrufer = sta_abrufer  # eigener Abrufer mit den Regeln von STAATSANZEIGER (testphase, 5 s)
 
     # --- Bekanntmachungs-PDFs (Volltext, subreport) ---
 
@@ -97,6 +125,12 @@ class DoeAdapter:
             self._begleit_abrufer = Abrufer(SUBREPORT, gedaechtnis=getattr(self.abrufer, "gedaechtnis", None), melden=getattr(self.abrufer, "melden", None))
         return self._begleit_abrufer
 
+    @property
+    def sta_abrufer(self) -> Abrufer:
+        if self._sta_abrufer is None:
+            self._sta_abrufer = Abrufer(STAATSANZEIGER, gedaechtnis=getattr(self.abrufer, "gedaechtnis", None), melden=getattr(self.abrufer, "melden", None))
+        return self._sta_abrufer
+
     def begleitdateien(self, inhalt: bytes, quell_id: str) -> list[bytes]:
         pdfs = []
         for url in subreport_links(inhalt):
@@ -105,6 +139,19 @@ class DoeAdapter:
                 raise begleit.NichtMehrVorhanden(f"Bekanntmachungs-PDF {quell_id}: HTTP 404 für {url}")
             if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
                 raise RuntimeError(f"Bekanntmachungs-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
+            pdfs.append(antwort.content)
+        for url in staatsanzeiger_links(inhalt):
+            rahmen = self.sta_abrufer.get(url)
+            if rahmen.status_code == 404:
+                raise begleit.NichtMehrVorhanden(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP 404 für {url}")
+            if rahmen.status_code != 200:
+                raise RuntimeError(f"Staatsanzeiger-Bekanntmachung {quell_id}: HTTP {rahmen.status_code} für {url}")
+            datei = STAATSANZEIGER_DATEI.search(rahmen.text)
+            if datei is None:
+                continue  # Rahmen ohne Datei (Bekanntmachung zurückgezogen o. ä.): kein PDF, der Lauf vermerkt „leer“
+            antwort = self.sta_abrufer.get(datei.group(1))
+            if antwort.status_code != 200 or not begleit.ist_pdf(antwort.content):
+                raise RuntimeError(f"Staatsanzeiger-PDF {quell_id}: HTTP {antwort.status_code}, kein PDF ({antwort.headers.get('content-type')})")
             pdfs.append(antwort.content)
         return pdfs
 

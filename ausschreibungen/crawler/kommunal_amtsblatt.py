@@ -109,6 +109,9 @@ STELLEN: tuple[Stelle, ...] = (
                                         "https://www.nellingen.de/rathaus-politik/mitteilungsblatt/archiv")),  # 2
     Stelle("Verwaltungsgemeinschaft Nottertal-Heilinger Höhen", "TH", ("https://www.nottertal-heilingerhoehen.de/downloads-kategorie/amtsblatt/",)),  # 2
     Stelle("Stadt Lößnitz", "SN", ("https://www.stadt-loessnitz.de/de/heimatblatt.html",)),  # 1
+    # 09.12.2026 (Nutzer: „soll wieder rein“): Gemeindeanzeiger mit Vergabebeschlüssen des Gemeinderats (GR 8/112/2026, 8/121/2026);
+    # auf der Ausschreibungsseite (kommunal-typo3) bleiben die Ausgaben ausgeschlossen, dort wären es ganze Hefte als Ausschreibung
+    Stelle("Gemeinde Stützengrün", "SN", ("https://www.stuetzengruen.de/deutsch/buergerservice/aktuelles/gemeindeanzeiger",)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
@@ -252,10 +255,13 @@ STRENG3 = re.compile(r"(?i)auftragsvergabe\b.{0,400}?\ban\b|\bvergabe\b.{0,400}?
 NEIN = re.compile(r"(?i)öffentliche\s+ausschreibung|angebote\s+sind|angebotsfrist|submission|ablauf\s+der\s+angebotsfrist|"
                   r"vergabeunterlagen|teilnahmeantr|stellenausschreibung|wir\s+suchen|bewerbung|anzeige|tel\.?\s*[:\d]|telefon|"
                   r"öffnungszeiten|www\.|@")
-AUFTRAG_AN_VERWALTUNG = re.compile(r"(?i)(?:bürgermeister(?:in)?|verwaltung|geschäftsführung|amtsdirektor(?:in)?)\s+(?:wird|werden)\s+(?:\w+\s+){0,3}beauftragt")
+# 09.12.2026 (Lößnitz, Nutzer: „nicht relevant“): auch die aktive Form „… und beauftragt den Bürgermeister, die Entlastung zu erklären“
+AUFTRAG_AN_VERWALTUNG = re.compile(r"(?i)(?:bürgermeister(?:in)?|verwaltung|geschäftsführung|amtsdirektor(?:in)?)\s+(?:wird|werden)\s+(?:\w+\s+){0,3}beauftragt|"
+                                   r"\bbeauftragt\s+(?:den|die)\s+(?:(?:ober)?bürgermeister(?:in)?|verwaltung|geschäftsführ\w*|amtsdirektor(?:in)?)\b")
 VERGABE_GEGENSTAND = re.compile(r"(?i)zuschlag|\bvergeben\b|\bvergabe\b|auftrag\s+(?:an|zu\s+erteilen)|\bzu\s+beauftragen\b")
 NICHT_VERGABE = re.compile(r"(?i)städtebaulich|bebauungsplan|flächennutzungsplan|windvorrang|windenergie|windpark|photovoltaik.{0,40}vertrag|"
                            r"gesellschafterversammlung|jahresabschluss\s+(?:\d{4}\s+)?(?:festgestellt|feststell)|verlust|stimmrecht|bevollmächtig|"
+                           r"jahresabschluss\b.{0,80}?\bfest\b|feststellung\s+des\s+jahresabschluss|\bentlast(?:en|ung)\b|"
                            r"pachtvertrag|landpacht|regress|förderantr|abwägung")
 _ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|\.(?:\s|$)|$))"
 HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Malermeister(?:betrieb)?|Malerbetrieb|Malerfachbetrieb|Elektromeister|Elektro|"
