@@ -87,21 +87,8 @@ def liste(rohdaten: bytes, stelle: str) -> list[h.Eintrag]:
 # ---------------------------------------------------------------- Detail
 
 
-def _cf_email(hexwert: str) -> str | None:
-    """Cloudflare-E-Mail-Schutz: erstes Byte ist der Schlüssel, die übrigen XOR damit."""
-    try:
-        schluessel = int(hexwert[:2], 16)
-        return "".join(chr(int(hexwert[i:i + 2], 16) ^ schluessel) for i in range(2, len(hexwert), 2))
-    except ValueError:
-        return None
-
-
-def _emails_entschluesseln(el) -> None:
-    for knoten in el.xpath(".//*[@data-cfemail]"):
-        adresse = _cf_email(knoten.get("data-cfemail") or "")
-        for kind in list(knoten):
-            knoten.remove(kind)
-        knoten.text = adresse or ""
+_cf_email = h.cf_email
+_emails_entschluesseln = h.emails_entschluesseln
 
 
 def _ist_beschriftung(zeile: str) -> bool:

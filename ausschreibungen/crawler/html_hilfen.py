@@ -83,11 +83,31 @@ def volltext(bereich: Any, entfernen: Iterable[str] = (), ohne_zeilen: Iterable[
         for element in kopie.xpath(xpath):
             if element.getparent() is not None:
                 element.drop_tree()
+    emails_entschluesseln(kopie)
     ergebnis = text_aus_html(lxml.html.tostring(kopie, encoding="unicode"), hauptbereich=hauptbereich)
     weg = frozenset(ohne_zeilen)
     if weg:
         ergebnis = re.sub(r"\n{3,}", "\n\n", "\n".join(z for z in ergebnis.split("\n") if z not in weg)).strip()
     return ergebnis or None
+
+
+def cf_email(hexwert: str) -> str | None:
+    """Cloudflare-E-Mail-Schutz (``data-cfemail``): erstes Byte ist der Schlüssel, die übrigen XOR damit."""
+    try:
+        schluessel = int(hexwert[:2], 16)
+        return "".join(chr(int(hexwert[i:i + 2], 16) ^ schluessel) for i in range(2, len(hexwert), 2)) or None
+    except ValueError:
+        return None
+
+
+def emails_entschluesseln(el: Any) -> None:
+    """Cloudflare-geschützte Adressen im Element lesbar machen (statt „[email protected]“; Volltext-Stichprobe
+    08.12.2026, evergabe-mv; zuerst bei den vergabe24-Whitelabel-Seiten)."""
+    for knoten in el.xpath(".//*[@data-cfemail]"):
+        adresse = cf_email(knoten.get("data-cfemail") or "")
+        for kind in list(knoten):
+            knoten.remove(kind)
+        knoten.text = adresse or ""
 
 
 def norm(wert: str | None) -> str | None:

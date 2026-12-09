@@ -382,6 +382,31 @@ ABGELEITETE_FELDER: tuple[str, ...] = ("auftragsart", "kategorien", "bundesland"
 
 
 BI_START = re.compile(r"^https?://(?:www\.|abruf\.)?bi-?medien\.de/?(?:start/?)?$", re.I)
+# Bedienwörter der Quellseiten, die als eigene Zeile im Volltext stehen (Volltext-Stichprobe 08.12.2026: „Bitte warten...“ bei
+# cosinex rund 7.400-mal, „Sie finden hier den Bekanntmachungstext … Drucken“ bei vergabe-hessen 388 und service-bund 17,
+# „Zurück zur Übersicht“ 214, „Zur Übersicht Seite teilen“ erfurt, „Details Ausschreibungsunterlagen Login Registrierung“ bsr,
+# „Vorlesen“). Nur ganze Zeilen, damit kein Satz der Bekanntmachung angeschnitten wird.
+BEDIENZEILE = re.compile(
+    r"^(?:Bitte warten\s*(?:\.{3}|…)?|Zurück zur Übersicht|Zur Übersicht(?: Seite teilen)?|Seite teilen|Teilen|"
+    r"(?:Seite(?:ninhalt)? )?[Vv]orlesen|Seiteninhalt|(?:Seite )?[Dd]rucken|Ausdrucken|Zum Seitenanfang|Nach oben|back-to-top|"
+    r"Details Ausschreibungsunterlagen Login Registrierung|Unterlagen & Nachrichten Drucken|"
+    r"Sie finden hier den Bekanntmachungstext (?:des ausgewählten vergebenen Auftrags|zur ausgewählten Ausschreibung)\.?"
+    r"(?: Unterlagen & Nachrichten)?(?: Drucken)?)$", re.I)
+# dieselben Bedienwörter vorn in einer Zeile („Sie finden hier den Bekanntmachungstext … Drucken a) Öffentlicher Auftraggeber …“)
+BEDIENVORSPANN = re.compile(r"^(?:Sie finden hier den Bekanntmachungstext (?:des ausgewählten vergebenen Auftrags|zur ausgewählten Ausschreibung)\.?"
+                            r"(?: Unterlagen & Nachrichten)? Drucken |Bitte warten\s*(?:\.{3}|…) )", re.I)
+BSR_BEDIENUNG = re.compile(r"(?m)^Details\nAusschreibungsunterlagen\nLogin\nRegistrierung$\n?")
+
+
+def volltext_bereinigt(text: str) -> str:
+    """Volltext ohne Bedienwörter der Quellseite und mit aufgelösten HTML-Entitäten (``&amp;`` bei evergabe-online)."""
+    if ENTITAET.search(text):
+        text = html_modul.unescape(text)
+    text = BSR_BEDIENUNG.sub("", text)
+    zeilen = [BEDIENVORSPANN.sub("", z) for z in text.split("\n") if not BEDIENZEILE.match(z.strip())]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(zeilen)).strip()
+
+
 SUBREPORT_PDF = re.compile(r"^https?://www\.subreport-elvis\.de/download/bund/(E\d+)/\d+/bekanntmachung\.pdf$")
 
 
@@ -509,6 +534,10 @@ class Bekanntmachung(BaseModel):
             wert = getattr(self, name)
             if wert and ENTITAET.search(wert):
                 setattr(self, name, html_modul.unescape(wert).strip())
+        if self.volltext and self.volltext_quelle == "seite":
+            self.volltext = volltext_bereinigt(self.volltext) or None
+            if not self.volltext:
+                self.volltext_quelle = None
         if self.auftraggeber is not None:
             for name in ("strasse", "ort"):
                 wert = getattr(self.auftraggeber, name)

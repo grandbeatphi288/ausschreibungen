@@ -116,8 +116,15 @@ def quell_id_kuerzen(quell_id: str | None) -> str | None:
     return f"{quell_id[:QUELL_ID_HOECHSTENS - 17]}-{pruefsumme}"
 
 
+# Parser, die schon beim Lesen merken, dass die Quelle keinen Auftraggeber bzw. Titel nennt (Staatsanzeiger 660989 im
+# Import #7828 vom 08.12.2026: ein einzelner solcher Fall setzte den ganzen Import auf „fehler“)
+QUELLENFEHLER_TEXTE = ((re.compile(r"\bkein(?:en)? Auftraggeber\b"), "ohne Auftraggeber"), (re.compile(r"\bohne Titel\b"), "ohne Titel"))
+
+
 def quellenfehler(fehler: Exception) -> str | None:
     """Bezeichnung, wenn ``fehler`` nur fehlende Angaben der Quelle meldet (siehe Punkt 5 oben), sonst None."""
+    if type(fehler) is ValueError:
+        return next((name for muster, name in QUELLENFEHLER_TEXTE if muster.search(str(fehler))), None)
     if not isinstance(fehler, ValidationError):
         return None
     meldungen = fehler.errors()

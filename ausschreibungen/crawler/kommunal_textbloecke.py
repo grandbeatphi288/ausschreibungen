@@ -398,6 +398,20 @@ def _ohne(html: bytes, liste: Liste) -> bytes:
 
 def _bis_ende(fragment: bytes, liste: Liste) -> bytes:
     m = re.search(liste.ende.encode(), fragment, re.I | re.S) if liste.ende else None
+    return ohne_fuss(fragment[: m.start()] if m else fragment)
+
+
+# Volltext-Stichprobe 08.12.2026: der letzte Block einer Seite lief bei rund 30 Stellen bis in die Fußzeile (Kontakt, Öffnungszeiten,
+# Impressum), wenn der Bereich kein Ende hatte. Ein Block endet deshalb spätestens am Fuß der Seite.
+# Nur der Fuß der Seite: ``<footer>`` ohne Angaben, mit Rolle „contentinfo“ oder mit der Klasse/ID „footer“ (auch „page-footer“ u. ä.);
+# kleine ``<footer>`` in Beiträgen und Bildern („entry-footer“, „image-copyright-footer“, Helbra/Hirrlingen) zählen nicht.
+_FUSS_NAME = rb"(?:page-|site-|main-|global-|content_|content-|seiten-)?(?:footer|fusszeile|fussbereich)"
+FUSS = re.compile(rb"<footer\s*>|<footer\b[^>]*\brole\s*=\s*[\"']contentinfo|</main\s*>"
+                  rb"|<(?:footer|div|section|aside)\b[^>]*\b(?:id|class)\s*=\s*[\"'](?:[^\"']*\s)?" + _FUSS_NAME + rb"[\s\"']", re.I)
+
+
+def ohne_fuss(fragment: bytes) -> bytes:
+    m = FUSS.search(fragment, 1)
     return fragment[: m.start()] if m else fragment
 
 
@@ -2249,6 +2263,7 @@ def _art(liste: Liste, rubrik: str, kopfzeile: str, titel: str, text: str, url: 
 
 def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None) -> Bekanntmachung:
     seiten_url, schluessel, block, rubrik_html = entbuendeln(rohdaten)
+    block = ohne_fuss(block)  # ältere Rohdateien enthalten beim letzten Block noch die Fußzeile
     stelle, liste = stelle_und_liste(seiten_url)
     kopf = kopf_aus(rohdaten)
     z = tabellen_zeilen(kopf, _ohne(block, liste), liste.spalten) if kopf is not None else zeilen(block)

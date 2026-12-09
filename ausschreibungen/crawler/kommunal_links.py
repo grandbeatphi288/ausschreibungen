@@ -28,6 +28,7 @@ from __future__ import annotations
 import html as html_modul
 import io
 import re
+import warnings
 import zipfile
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
@@ -1033,16 +1034,41 @@ def zerlegen(familie: Familie, qid: str) -> tuple[Stelle, str]:
 # --- Detailseite und Parser ---------------------------------------------------------------------
 
 
-def _inhalt(familie: Familie, doc):
+class InhaltsbereichWarnung(UserWarning):
+    """Keine der Angaben zum Inhaltsbereich traf, der Volltext kommt aus der ganzen Seite (Volltext-Stichprobe 08.12.2026)."""
+
+
+_BEDIENTEILE = (".//script | .//style | .//noscript | .//nav | .//*[contains(@class,'SP-Path')]"
+                " | .//article[contains(@class,'newsticker-position')]")
+# Volltext-Stichprobe 08.12.2026: fiel eine Detailseite auf ``//body`` zurück, standen Menü, Kopf, Fuß und Cookie-Hinweis im
+# Volltext (Max-Planck-Gesellschaft 134 von 134 Einträgen, im Mittel 40 % Seitenreste). Auf der ganzen Seite fallen diese Teile weg.
+_SEITENRAHMEN = (" | .//header[not(ancestor::article or ancestor::main)] | .//footer[not(ancestor::article or ancestor::main)]"
+                 " | .//aside[not(ancestor::article or ancestor::main)] | .//*[@role='navigation' or @role='banner' or @role='contentinfo' or @role='search']"
+                 " | .//*[contains(translate(@class,'COKIE','cokie'),'cookie') or contains(translate(@id,'COKIE','cokie'),'cookie')"
+                 " or contains(@class,'tracking-box')]"  # iKISS-Cookiehinweis (Drolshagen)
+                 " | .//*[contains(translate(@class,'SKIP','skip'),'skip') or contains(translate(@class,'BREADCRUMB','breadcrumb'),'breadcrumb')"
+                 " or contains(translate(@id,'BREADCRUMB','breadcrumb'),'breadcrumb')]")
+GANZE_SEITE = ("//body", "/html", "/")
+
+
+def bereinigt(bereich, ganze_seite: bool = False):
+    """Kopie des Inhaltsbereichs ohne Skripte und Navigation; als ganze Seite auch ohne Kopf, Fuß, Randspalte und Cookie-Hinweis."""
+    kopie = deepcopy(bereich)
+    for weg in kopie.xpath(_BEDIENTEILE + (_SEITENRAHMEN if ganze_seite else "")):
+        if weg.getparent() is not None:
+            weg.drop_tree()
+    return kopie
+
+
+def _inhalt(familie: Familie, doc, adresse: str | None = None, warnen: bool = True):
     for xpath in familie.inhalt:
         bereich = h.erstes(doc, xpath)
         if bereich is not None:
-            kopie = deepcopy(bereich)
-            for weg in kopie.xpath(".//script | .//style | .//noscript | .//nav | .//*[contains(@class,'SP-Path')]"
-                                  " | .//article[contains(@class,'newsticker-position')]"):
-                if weg.getparent() is not None:
-                    weg.drop_tree()
-            return kopie
+            ganze_seite = xpath in GANZE_SEITE
+            if ganze_seite and warnen:
+                warnings.warn(f"{familie.kennung}: Inhaltsbereich nicht gefunden, Text aus der ganzen Seite ohne Kopf, Fuß und Menü"
+                              f"{f' ({adresse})' if adresse else ''}", InhaltsbereichWarnung, stacklevel=2)
+            return bereinigt(bereich, ganze_seite)
     raise ValueError(f"{familie.kennung}: kein Inhaltsbereich auf der Detailseite")
 
 
@@ -1058,7 +1084,7 @@ def pdf_links(familie: Familie, rohdaten: bytes) -> list[str]:
         return [eintraege[0].url]
     if seite is None or not eintraege or not ist_html(seite):
         return []
-    bereich = _inhalt(familie, h.dokument(seite))
+    bereich = _inhalt(familie, h.dokument(seite), warnen=False)  # die Warnung kommt beim Lesen der Bekanntmachung
     links = []
     for a in bereich.xpath(".//a/@href"):
         wert = parse_qs(urlsplit(a).query).get(familie.datei_parameter, [""])[0] if familie.datei_parameter else ""
@@ -1189,7 +1215,7 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     if seite is not None:
         doc = h.dokument(seite)
         bereich = (h.erstes(doc, liste.inhalt) if liste.inhalt else None)
-        bereich = _inhalt(familie, doc) if bereich is None else bereich
+        bereich = _inhalt(familie, doc, seiten_url) if bereich is None else bereinigt(bereich)
         zeilen = [z for z in (h.norm(z) for z in h.zeilen(bereich)) if z]
         # Welle 18, Rest: eine Liste mit eigener Titelquelle (XPath) nimmt den Titel auch in Familien mit Titel aus der Liste
         # von der Detailseite (Nenndorf, Salem: Listeneinträge ohne Linktext)
@@ -1506,6 +1532,7 @@ _IK_DATEI = r"^/media/custom/[\d_]+\.pdf$|^/loadDocument\.phtml\?FID=[\d.]+&Ext=
 _IK_ABFRAGE = r"\.phtml$|\.php$"
 
 
+# „^index\.php\b“ wirkt (08.12.2026: ohne ihn zwei falsche Einträge bei Altenkirchen, test_welle41)
 _IK_WEG = r"^index\.php\b|Datenschutz|Organigramm|Öffnungszeiten|Telefon:"
 # Welle 13: allgemeine Art-Regeln für Rubrik-Überschriften (``kontext="ueberschrift_art"``) neuer Stellen; sie prüfen
 # Adresse, Titel und Überschrift
@@ -1563,7 +1590,8 @@ IKISS = Familie(
             art_muster=((r"Vergebene Auftr", "vergabebekanntmachung"), (r"Öffentliche Ausschreibungen", "auftragsbekanntmachung")),
             ausschluss=r"Begriffe des Vergaberechts|Wertgrenzen|Förderung von Projekten|\bAnschrift\b"),)),
     ),
-    inhalt=("//main", "//*[@id='content']", "//*[@id='inhalt']", "//body"),
+    # Klasse „inhalt“ (Amt Südtondern u. a., Volltext-Stichprobe 08.12.2026): sonst die ganze Seite
+    inhalt=("//main", "//*[@id='content']", "//*[@id='inhalt']", "//div[contains(concat(' ',normalize-space(@class),' '),' inhalt ')]", "//body"),
 )
 
 # NOLIS (Niedersachsen, MV): Dateilisten ``/downloads/datei/<Kennung>`` (je Datei fest, am 17.11.2026 zweimal gleich
@@ -3215,7 +3243,8 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     # Rostock: reine Rubrik „Veröffentlichung vergebener Aufträge“, Detailseiten ohne Datum
     Stelle("rathaus.rostock.de", "Hanse- und Universitätsstadt Rostock", "MV", (Liste(
         "/de/rathaus/stadtverwaltung/ausschreibungen/vergabe_bekanntgabe/255839", r"^/de/[^/]+/\d+$", _V,
-        bereich=(r"<h1>Veröffentlichung vergebener", r"</ul>"), inhalt="//div[contains(@class,'col-xl-9')][h1]"),), www=False),
+        # Inhaltsbereich: der Text der Meldung (08.12.2026; die Spalte „col-xl-9“ mit h1 gibt es nicht mehr, der Volltext kam aus der ganzen Seite)
+        bereich=(r"<h1>Veröffentlichung vergebener", r"</ul>"), inhalt="//div[contains(@class,'tiny-mce')]"),), www=False),
     # Kreis Kleve: gemischte Liste der Bekanntmachungen, vergebene Aufträge nur über die Adresse; Auftragnehmer im PDF
     Stelle("kreis-kleve.de", "Kreis Kleve", "NW", (Liste(
         "/kreis-kleve/kreisverwaltung/oeffentliche-bekanntmachungen-ausschreibungen-und-auftragsvergaben",
@@ -3510,7 +3539,9 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
 # --- Welle 50 (02.12.2026): öffentliche Einrichtungen (Hochschulen, Forschungsinstitute) mit eigener Liste vergebener Aufträge ---
 _MPG_EXPOST = dict(abfrage_behalten=r"/expost$", abfrage_weg=r"seite=\d+", folgeseiten=True, art=_V,
                    folgeseite_muster=r'<a class="next_page"[^>]*\shref="([^"]+)"',
-                   bereich=(r'<div class="teaser-list">', r'<nav aria-label="Paginierung"'))
+                   bereich=(r'<div class="teaser-list">', r'<nav aria-label="Paginierung"'),
+                   # Inhaltsbereich der Detailseite (Volltext-Stichprobe 08.12.2026: sonst die ganze Seite mit linker Leiste)
+                   inhalt="//div[contains(@class,'col-md-9')]//div[contains(concat(' ',normalize-space(@class),' '),' content ')]")
 KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
     # Max-Planck-Gesellschaft, Beschafferprofil „Ex Post“: alle Institute, Vergaben der letzten vier Wochen, getrennt nach Bau (vob) und
     # Liefer-/Dienstleistungen (vol), je zehn auf einer Seite mit Folgeseiten; die Detailseite nennt Institut, Auftragnehmer und

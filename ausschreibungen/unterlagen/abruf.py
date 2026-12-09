@@ -259,17 +259,21 @@ def _de(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
         if tiefe == 0:
             return Fund([], str(seite.url), seite, weiter=replace(auftrag, schluessel=guid, url=f"{DE_PORTAL}/dashboards/dashboard_off/{guid}"))
         # schon Ziel eines Verweises (service.bund → Bieterzugang): direkt weiter, ohne zweiten Verweis
-    fenster = _seite(abrufer, f"{DE_PORTAL}/verfahren/BekSummaryModal/{guid}?isProd=true&FullSize=false&DashOff=true&UID=")
-    if fenster.status_code != 200:
-        return Fund([], auftrag.url, fenster)
-    schluessel = re.search(r"DirectDocload/\?o=([^&\"'\s]+)", fenster.text)
+    # erst die Dateiliste (08.12.2026: bei rund 50 Verfahren je Nacht antwortet das Fenster mit HTTP 500 der Plattform, die
+    # Liste ist leer; ohne Dateien wird das Fenster nicht mehr abgerufen)
     liste = _seite(abrufer, f"{DE_PORTAL}/Verfahren/dxVUFilesForSupplier/{guid}")
     try:
         dateien = liste.json() if liste.status_code == 200 else []
     except ValueError:
         dateien = []
-    if schluessel is None or not isinstance(dateien, list) or not dateien:
-        return Fund([], auftrag.url, fenster, grund="keine Dateien freigegeben" if schluessel else "")
+    if not isinstance(dateien, list) or not dateien:
+        return Fund([], auftrag.url, liste, grund="keine Dateien freigegeben")
+    fenster = _seite(abrufer, f"{DE_PORTAL}/verfahren/BekSummaryModal/{guid}?isProd=true&FullSize=false&DashOff=true&UID=")
+    if fenster.status_code != 200:
+        return Fund([], auftrag.url, fenster)
+    schluessel = re.search(r"DirectDocload/\?o=([^&\"'\s]+)", fenster.text)
+    if schluessel is None:
+        return Fund([], auftrag.url, fenster)
     ids = dict.fromkeys(d["DokIDStr"] for d in dateien if isinstance(d, dict) and re.fullmatch(r"[0-9A-Fa-f-]{36}", str(d.get("DokIDStr", ""))))
     # zu den Unterlagen gehören auch Nachrichten an alle Bieter als HTML-Datei (Befund 4.12.2026)
     return Fund([f"https://addon-service.deutsche-evergabe.de/home/DirectDocload/?o={schluessel.group(1)}&id={i}" for i in ids], auftrag.url, fenster, html_datei=True)
@@ -338,6 +342,8 @@ SA_BASIS = "https://www.staatsanzeiger-eservices.de/aJs/"
 def _sa(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     """Staatsanzeiger eServices (Befund 07.12.2026): die Seite „Download von Vergabeunterlagen“ bietet „Anonym als Zip“ an
     (Formular ohne Eingaben, nur die Kennung); die Antwort „Download Vergabeunterlagen ohne Registrierung“ verlinkt das ZIP."""
+    if "/nJs/NatBekVuFind" in auftrag.url:
+        return _sa_national(abrufer, auftrag)
     seite = _seite(abrufer, auftrag.url)
     if seite.status_code != 200 or "DownlAsAnonym" not in seite.text:
         return Fund([], str(seite.url), seite)
@@ -346,6 +352,36 @@ def _sa(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
         return Fund([], str(seite.url), antwort)
     links = [html.unescape(u) for u in re.findall(r'href="(https?://[^"]+\.zip)"', antwort.text)]
     return Fund(list(dict.fromkeys(links)), str(antwort.url), antwort)
+
+
+SA_NICHTS = "Es wurden keine Vergabeunterlagen gefunden"
+
+
+def _versteckt(text: str, name: str) -> str | None:
+    m = re.search(rf'name="{name}"[^>]*\bvalue="([^"]*)"', text) or re.search(rf'value="([^"]*)"[^>]*\bname="{name}"', text)
+    return html.unescape(m.group(1)) if m else None
+
+
+def _sa_national(abrufer: Abrufer, auftrag: Auftrag) -> Fund:
+    """Nationale Bekanntmachungen des Staatsanzeigers (Befund 08.12.2026): ``NatBekVuFind`` bietet „Anonym als Zip“
+    (``NatBekVuAnonStart`` mit der verdeckten Kennung ``z_param1``), die Folgeseite die Bekanntmachungsnummer schon ausgefüllt
+    („Unterlagen suchen“, ``NatBekVuAnonInfo``). Keine persönlichen Angaben. Liegen die Unterlagen beim Ausschreiber, meldet
+    die Seite „Es wurden keine Vergabeunterlagen gefunden … elektronisch abgewickelt“."""
+    seite = _seite(abrufer, auftrag.url)
+    z1 = _versteckt(seite.text, "z_param1") if seite.status_code == 200 else None
+    if not z1 or "NatBekVuAnonStart" not in seite.text:
+        return Fund([], str(seite.url), seite)
+    start = abrufer.post(SA_BASIS + "NatBekVuAnonStart", data={"z_param1": z1}, headers={"Referer": str(seite.url)})
+    felder = {n: _versteckt(start.text, n) for n in ("z_check", "z_bek_nr_1", "z_bek_nr_2", "z_bek_nr_3", "z_bek_nr_4")}
+    if start.status_code != 200 or not all(felder.values()):
+        return Fund([], str(seite.url), start)
+    info = abrufer.post(SA_BASIS + "NatBekVuAnonInfo", data={**felder, "z_action": "Unterlagen suchen"}, headers={"Referer": str(start.url)})
+    if info.status_code != 200:
+        return Fund([], str(start.url), info)
+    if SA_NICHTS in info.text:
+        return Fund([], str(info.url), info, grund="keine Unterlagen beim Staatsanzeiger (laut Ausschreiber elektronisch abgewickelt)")
+    links = [html.unescape(u) for u in re.findall(r'href="(https?://[^"]+\.zip)"', info.text)]
+    return Fund(list(dict.fromkeys(links)), str(info.url), info)
 
 
 WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb, "de": _de, "sr": _sr, "sa": _sa}

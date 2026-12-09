@@ -33,7 +33,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
@@ -289,6 +289,45 @@ def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
 UEBERMITTLUNG = re.compile(r"Datum der Übermittlung der Bekanntmachung:\s*(\d{2})/(\d{2})/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?")
 
 
+# Frist und Unterlagen-Link aus dem Text (08.12.2026, Wunsch des Nutzers über die Datenbank-Sitzung: alle 325
+# Auftragsbekanntmachungen hatten weder Frist noch Unterlagen-Adresse, der Unterlagen-Lauf nahm sie deshalb nie).
+# National (PDF): „o) Ablauf der Angebotsfrist am 27.01.2027 um 14:00 Uhr“ (auch „13.00 Uhr“); eForms: „Frist für den
+# Eingang der Angebote: 21/01/2027 14:00 +01:00“.
+FRIST_NATIONAL = re.compile(r"Ablauf der Angebotsfrist\s+am\s+(\d{1,2})\.(\d{1,2})\.(\d{4})\s+um\s+(\d{1,2})[:.](\d{2})\s*Uhr")
+FRIST_EFORMS = re.compile(r"Frist für den Eingang der (Angebote|Teilnahmeanträge):\s*(\d{2})/(\d{2})/(\d{4})\s+(\d{1,2}):(\d{2})(?:\s*([+-]\d{2}):(\d{2}))?")
+UNTERLAGEN_LINK = re.compile(r"(?:https?://)?(?:www\.)?staatsanzeiger-eservices\.de/(nJs/NatBekVuFind\?z_paramI=\d+|aJs/EFormsBekVu(?:Url|Info2?)\?z_param=\d+)")
+
+
+def _zeitpunkt(jahr: str, monat: str, tag: str, stunde: str, minute: str, versatz: tuple[str, str] | None = None) -> datetime | None:
+    try:
+        if versatz and versatz[0]:
+            vorzeichen = -1 if versatz[0].startswith("-") else 1
+            zone = timezone(vorzeichen * timedelta(hours=int(versatz[0].lstrip("+-")), minutes=int(versatz[1])))
+            return datetime(int(jahr), int(monat), int(tag), int(stunde), int(minute), tzinfo=zone)
+        return datetime(int(jahr), int(monat), int(tag), int(stunde), int(minute), tzinfo=h.BERLIN)
+    except ValueError:
+        return None
+
+
+def fristen(text: str) -> tuple[datetime | None, datetime | None]:
+    """(Angebotsfrist, Teilnahmefrist) aus dem Bekanntmachungstext."""
+    angebot = teilnahme = None
+    if m := FRIST_NATIONAL.search(text):
+        angebot = _zeitpunkt(m.group(3), m.group(2), m.group(1), m.group(4), m.group(5))
+    for m in FRIST_EFORMS.finditer(text):
+        wert = _zeitpunkt(m.group(4), m.group(3), m.group(2), m.group(5), m.group(6), (m.group(7), m.group(8)))
+        if m.group(1) == "Angebote":
+            angebot = angebot or wert
+        else:
+            teilnahme = teilnahme or wert
+    return angebot, teilnahme
+
+
+def unterlagen_link(text: str) -> str | None:
+    m = UNTERLAGEN_LINK.search(text)
+    return f"https://www.staatsanzeiger-eservices.de/{m.group(1)}" if m else None
+
+
 def datum_der_bekanntmachung(text: str) -> datetime | None:
     m = UEBERMITTLUNG.search(text)
     if not m:
@@ -322,8 +361,9 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     verfahren = felder.get("verfahren") or wb._verfahren(text[:3000])
     ordnung = h.vergabeordnung(text[:3000])
     ort_text = re.sub(r"^D-\s*", "", ort).strip() or None
-    # „Ablauf“ ist nur ein Tag ohne Uhrzeit (teils mit Tippfehlern im Jahr): als Ende der Angebotsfrist nicht genau
-    # genug, die Uhrzeit steht nur uneinheitlich im PDF; bleibt im Volltext
+    # „Ablauf“ der Trefferzeile ist nur ein Tag ohne Uhrzeit (teils mit Tippfehlern im Jahr) und zählt nicht; die Frist
+    # kommt nur aus einer Angabe mit Uhrzeit im Text (08.12.2026)
+    angebotsfrist, teilnahmefrist = fristen(text) if art == "auftragsbekanntmachung" else (None, None)
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,
@@ -343,6 +383,9 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         auftragsart=RUBRIK_ART.get(rubrik) or h.auftragsart(rubrik, cpv),
         eu=True if re.search(r"\bEU\b|europaweit|Abschnitt 2", text[:2000]) else None,
         veroeffentlicht_am=datum_der_bekanntmachung(text) or veroeffentlicht_am,
+        angebotsfrist=angebotsfrist,
+        teilnahmefrist=teilnahmefrist,
+        vergabeunterlagen_url=unterlagen_link(text),
         volltext=text or None,
         volltext_quelle=("pdf" if ist_pdf else "seite") if text else None,
         volltext_html=anzeige,

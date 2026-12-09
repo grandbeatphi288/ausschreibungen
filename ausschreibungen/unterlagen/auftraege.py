@@ -71,6 +71,9 @@ def erkennen(url: str | None) -> tuple[str, str, str] | None:
         return "rib", f"p{m.group(1)}-t{m.group(2)}", f"https://meinauftrag.rib.de{m.group(0)}"
     if host == "staatsanzeiger-eservices.de" and _SA.match(teile.path) and (z := (werte.get("z_param") or [""])[0]).isdigit():
         return "sa", z, f"https://www.staatsanzeiger-eservices.de/aJs/EFormsBekVuUrl?z_param={z}"
+    # nationale Bekanntmachungen (08.12.2026): „nJs/NatBekVuFind?z_paramI=<n>“, eigener Nummernkreis → Schlüssel „n<n>“
+    if host == "staatsanzeiger-eservices.de" and teile.path.lower() == "/njs/natbekvufind" and (z := (werte.get("z_paramI") or [""])[0]).isdigit():
+        return "sa", f"n{z}", f"https://www.staatsanzeiger-eservices.de/nJs/NatBekVuFind?z_paramI={z}"
     if host in _BAYERN and ((m := _DE_DEEPLINK.search(teile.path)) or (m := _DE.search(teile.path))):
         return "de", m.group(1).lower(), f"https://portal.deutsche-evergabe.de/dashboards/dashboard_off/{m.group(1).lower()}"
     if host == "service.bund.de" and (m := _SB.match(teile.path)):
