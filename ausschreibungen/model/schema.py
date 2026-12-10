@@ -249,7 +249,7 @@ class Auftragnehmer(BaseModel):
 # („… GmbH Keine Angabe“, „… GmbH August“ aus der Monatsspalte), angehängte Sätze („… Die Information wird drei Monate …
 # vorgehalten“) und US-Anschriften („10X Genomics, Inc. 6230 Stoneridge Mall Road …“).
 _AN_PLATZHALTER = re.compile(
-    r"(?i)^(?:keine?\b.*|k\.\s?a\.?|n\.?\s?/?\s?a\.?|-+|siehe\b.*|nicht\b.*|entfällt|unbekannt|anonym\w*|einwilligung\b.*|ausschreibung aufgehoben\b.*|"
+    r"(?i)^(?:keine?\b.*|k\.\s?a\.?|n\.?\s?/?\s?a\.?|-+|siehe\b.*|nicht\b.*|entfällt|unbekannt|anonym\w*|einwilligung\b.*|(?:die\s+)?ausschreibung\s+(?:wurde\s+|ist\s+)?aufgehoben\b.*|"
     r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu|aufgrund\b.*)$")
 # Nicht-Namen (Stichprobe 10.12.2026, je Quelle gezählt): Feldbezeichnungen aus eForms-Formularen und Vordrucken („Größe des
 # Wirtschaftsteilnehmers Kleines Unternehmen“ bei cosinex, „Offizielle Bezeichnung“, „Auftragnehmer, Firma“), die Größenklasse allein
@@ -265,14 +265,16 @@ _STRASSE_WORT = r"(?i:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer
 _AN_NICHT_NAME = re.compile(
     r"(?i)^(?:\(?\s*(?:" + _AN_FELD + r")\b.*|" + _AN_ROLLE + r"(?:\s*[,/]\s*" + _AN_ROLLE + r")*|(?:" + _AN_GROESSE + r")"
     r"|\(\s*(?:name|firma|bezeichnung)\b[^)]*\)?|gebr|joh|fa|dipl"
-    r"|(?:de|at|ch)[\s\-]?\d[\s\d.\-]*|hr\s?[ab]\s*\d.*|[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d+\s*[a-z]?)$"
+    r"|(?:de|at|ch)[\s\-]?\d[\s\d.\-]*|hr\s?[ab]\s*\d.*|[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d+\s*[a-z]?"
+    # nur Anschrift mit Vorwort („Am Spargelacker 9-10“, 10.12.2026)
+    r"|(?:am|an\s+der|an\s+den|auf\s+dem|auf\s+der|im|in\s+der|in\s+den|zum|zur)\s+[\wäöüß\-]+\s+\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4})?)$"
     r"|anonymis|natürliche\s+person|privatperson|einwilligung\s+(?:einholen|einzuholen|des)"
     # Bedienhinweis statt Name (vergabe-tk: „Unter dem unten genannten Link bitte „Weitere“ auswählen …“)
     r"|\bbitte\b.{0,80}\b(?:auswählen|eingeben|beachten|klicken)")
 _RECHTSFORM = r"(?:GmbH|mbH|AG|KG|SE|e\.\s?K\.?|GbR|OHG|UG|eG|e\.\s?V\.|Inc\.|Ltd\.?)"
 # je Durchgang eine Vorsilbe: „6. Los 1 Firma Mercedes Benz AG“, „1. Gewerk Holzbauarbeiten Holzbau Hafner“, „4. Die Wüstenrot … GmbH“,
 # „1. Preis: …“ (Wettbewerbe), „Los 18.1 - Marlower Möbel GmbH“, „Angeben für Gewinner: Siemens …“ (Datenservice)
-_AN_DAVOR = re.compile(r"^(?:\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
+_AN_DAVOR = re.compile(r"^(?:(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
                        r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*)")
 _MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
 # Folgefeld dahinter: „… GmbH Keine Angabe“, „… GmbH August“, „… Zuschlagserteilung am“ (NOLIS), „BaBaTec GmbH Datum“, Telefon

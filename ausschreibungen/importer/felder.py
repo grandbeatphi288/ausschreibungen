@@ -213,6 +213,13 @@ _AN_ANSCHRIFT = re.compile(
     r"|\s*,?\s*(?=(?:D-)?\d{5}\s+[A-ZÄÖÜ])")
 _AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:D-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
                          r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/[A-ZÄÖÜ][\w\-]+)?)")
+# Beiwort einer Straße aus Beiwort und Straßenwort („Vogel-Bau GmbH Dinglinger Hauptstraße 5“, „Georg Völz GmbH Hastedter Heerstraße“,
+# „… Fußbodentechnik, Alte Landstraße 3“, „… Knierim Hinterer Mühlweg 2“): nur hinter Rechtsform oder Komma bzw. als typisches
+# Beiwort, damit „Metallbau Dräger Sterkenhofweg 24“ den Namen behält (Probelauf Bestand 10.12.2026, rund 80 Namen)
+_AN_STRASSE_BEIWORT = re.compile(
+    r"(?:(?<=\bGmbH)|(?<=\bmbH)|(?<=\bAG)|(?<=\bKG)|(?<=KG\))|(?<=\bSE)|(?<=\beG)|(?<=\bUG)|(?<=\bOHG)|(?<=\bGbR)|(?<=\bK\.)|(?<=\bCo\.)|\s*,)"
+    r"\s+[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)$"
+    r"|\s+(?:Obere|Oberer|Untere|Unterer|Mittlere|Mittlerer|Hintere|Hinterer|Vordere|Vorderer|Alte|Alter|Große|Großer|Kleine|Kleiner|Neue|Neuer|Hohe|Hoher)$")
 _AN_VORSPANN = re.compile(r"^(?:(?:Bezeichnung|Name|Firma(?:/Bezeichnung)?|Fa\.)\s*:?\s+)+", re.I)
 _AN_KEIN_NAME = re.compile(r"^(?:keine|kein|siehe|entfällt|n\.\s?a\.|nicht|wird|wurde|ist|sind|der|die|das|den|dem|des|ein|eine|vergabe|auftrag|los\s+\d|"
                            r"\(nur|datum|gemeinde|stadt|landkreis|kreis|amt|samtgemeinde|verbandsgemeinde|gewerk)\b|_{3,}|\.{4,}|…|:", re.I)
@@ -259,6 +266,8 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
             continue  # nur die Anschrift, der Name stand vor der Beschriftung („Leipp Tief- und Straßenbau / Beauftragtes Unternehmen Robert-Bosch-Straße 5“)
         a = _AN_ANSCHRIFT.search(abschnitt)
         name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
+        if re.match(r"\s*,?\s*(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d", rest):
+            name = _AN_STRASSE_BEIWORT.sub("", name.rstrip())
         name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
         name = auftragnehmer_name(name) or ""
         if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
