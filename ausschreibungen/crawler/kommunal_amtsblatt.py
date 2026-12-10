@@ -319,7 +319,10 @@ class Treffer:
     jahr: int | None  # jüngstes Jahr im Umfeld (Sammelseiten mit allen Jahrgängen)
 
 
-NUMMER = re.compile(r"(?i:Beschluss(?:-|\s)?(?:Nr\.?|Nummer)|BV-Nr\.?|Vorlage(?:-Nr\.?)?)\s*:?\s*(?P<n>[A-Z0-9][\w./\-]*\d[\w./\-]*)|"
+# 10.12.2026 (Stützengrün): „Beschluss Nr. GR 8/116/2026“, „Beschluss GR 8/112/2026“ – Kürzel, Leerzeichen, Nummer; ohne diese Form fielen zwei
+# Vergaben an dieselbe Firma ohne Betrag (August und November, S&P Sahlmann) im Fortschrittsschlüssel zusammen
+NUMMER = re.compile(r"\bBeschluss(?:\s*Nr\.?)?\s+(?P<k>[A-Z]{1,5}\s\d{1,3}/\d{1,4}/\d{4})\b|"
+                    r"(?i:Beschluss(?:-|\s)?(?:Nr\.?|Nummer)|BV-Nr\.?|Vorlage(?:-Nr\.?)?)\s*:?\s*(?P<n>[A-Z0-9][\w./\-]*\d[\w./\-]*)|"
                     r"\bBeschluss\s+(?P<m>[A-Z][\wÄÖÜ]*/[\wÄÖÜ./\-]*\d)")  # Peitz „Beschluss Hei/BA/055/2026:“, Riesa „Beschluss BV/139/2025“
 NUMMER_ZEILE = re.compile(r"(?:^|\s)(?P<n>\d{3}/\d{2})\s+(?:Zustimmung|Beschluss|Vergabe|Auftragsvergabe)")  # Kolkwitz „019/26 Zustimmung zur Vergabe …“
 
@@ -336,6 +339,8 @@ def _nummer(satz: str, vor: str, name: str) -> str | None:
         treffer = list(NUMMER.finditer(text)) or list(NUMMER_ZEILE.finditer(text))
         if treffer:
             m = treffer[-1]
+            if m.re is NUMMER and m.group("k"):
+                return m.group("k")
             return (m.group("m") if "m" in m.re.groupindex and m.group("m") else m.group("n")).rstrip(".,;:/-")
     return None
 
