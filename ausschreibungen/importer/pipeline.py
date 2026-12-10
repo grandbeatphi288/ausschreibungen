@@ -309,6 +309,8 @@ def verfahrensangaben_ergaenzen(modell: Bekanntmachung, rohdaten: bytes) -> Beka
                 felder |= {"volltext": text, "volltext_quelle": "seite"}
     except Exception:  # noqa: BLE001 - Zusatzquelle; die Bekanntmachung bleibt, wie die Rohdatei sie liefert
         return modell
+    if modell.bekanntmachungsart != "vergabebekanntmachung":
+        felder.pop("auftragnehmer", None)  # wie beim Textleser nur bei Vergaben (10.12.2026)
     daten = modell.model_dump()
     neu = {k: v for k, v in felder.items() if k in daten and daten[k] in (None, [], "")}
     if not neu:

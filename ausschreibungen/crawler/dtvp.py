@@ -41,7 +41,7 @@ from urllib.parse import urljoin
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Auftrag, Modus, Rohdatei
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import Auftragnehmer, Bekanntmachung, auftragnehmer_liste
 
 KENNUNG = "dtvp"
 BASIS_URL = "https://www.dtvp.de"
@@ -302,7 +302,8 @@ def verfahrensangaben_felder(rohdaten: bytes) -> dict[str, object]:
     """Felder der Seite „Verfahrensangaben“ (cosinex, Befund 12.11.2026 an dtvp, vergabe-niedersachsen,
     evergabe-nrw, vergabemarktplatz-brandenburg, vergabe-rlp, vmp-rheinland, ausschreibungen-giz), als Werte für
     ``Bekanntmachung``: Anschrift und Kontakt des Auftraggebers, Beschreibung, Erfüllungsort, CPV, NUTS, Laufzeit,
-    Verfahrensart und Fristen. Eine Vergabenummer zeigt die Seite nicht. Leere Werte fehlen im Ergebnis."""
+    Verfahrensart, Fristen und (10.12.2026) die bezuschlagten Wirtschaftsteilnehmer. Eine Vergabenummer zeigt die Seite nicht.
+    Leere Werte fehlen im Ergebnis."""
     auftraggeber: dict[str, str] = {}
     gegenstand: dict[str, str] = {}
     erfuellung: dict[str, str] = {}
@@ -373,8 +374,51 @@ def verfahrensangaben_felder(rohdaten: bytes) -> dict[str, object]:
         "verfahrensart": h.norm(werte.get("Verfahrensart")),
         "angebotsfrist": h.zeitpunkt_de(frist) if frist else None,
         "teilnahmefrist": h.zeitpunkt_de(teilnahme) if teilnahme else None,
+        "auftragnehmer": [a.model_dump() for a in verfahrensangaben_auftragnehmer(rohdaten)],
     }
     return {k: v for k, v in ergebnis.items() if v not in (None, [], "")}
+
+
+GEWINNER_GRUPPE = "Bezuschlagte Wirtschaftsteilnehmer"
+_BETRAG = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?")
+
+
+def verfahrensangaben_auftragnehmer(rohdaten: bytes) -> list[Auftragnehmer]:
+    """Bezuschlagte Wirtschaftsteilnehmer der Seite „Verfahrensangaben“ (eForms-Darstellung, Abschnitt „Vertrag“, je Vertrag eine
+    Gruppe „Bezuschlagte Wirtschaftsteilnehmer“ mit „Offizielle Bezeichnung“, „Postleitzahl“, „Ort“, „Land“), ohne Unterauftragnehmer.
+
+    Befund 10.12.2026: Der Volltext der Seite trägt den Namen oft nicht mehr – er steht dort bis zu viermal („Auftrags-Nr.“,
+    „Bezeichnung“, „Offizielle Bezeichnung“, „Nationale Identifikationsnummer“) und fällt als wiederkehrende Zeile weg
+    (``importer/text.py`` Regel 6); der Textleser las dann das Folgefeld („Größe des Wirtschaftsteilnehmers Kleines Unternehmen“).
+    Hier zählen die Felder selbst. Los nur bei mehreren Losen, Wert nur bei einem Auftragnehmer je Vertrag."""
+    vertraege: list[dict] = []
+    for abschnitt, gruppe, name, el in verfahrensangaben_eintraege(rohdaten):
+        if abschnitt != "Vertrag":
+            continue
+        text = h.norm(h.text(el)) or ""
+        if gruppe == "Allgemeine Angaben" and name == "Auftrags-Nr." or not vertraege:
+            vertraege.append({"los": None, "wert": None, "an": []})
+        v = vertraege[-1]
+        if gruppe == "Allgemeine Angaben" and name == "Los":
+            v["los"] = v["los"] or text
+        elif name.startswith("Wert des bezuschlagten Angebots") and v["wert"] is None and (b := _BETRAG.search(text)):
+            v["wert"] = float(b.group(0).replace(".", "").replace(",", "."))
+        elif gruppe == GEWINNER_GRUPPE:
+            if name == "Offizielle Bezeichnung":
+                v["an"].append({"name": text})
+            elif v["an"] and name in ("Postleitzahl", "Ort", "Land"):
+                v["an"][-1].setdefault(name, text)
+    lose = {v["los"] for v in vertraege if v["an"]}
+    aus: list[Auftragnehmer] = []
+    for v in vertraege:
+        for a in v["an"]:
+            if not a["name"]:
+                continue
+            plz = m.group(0) if (m := re.search(r"\d{4,5}", a.get("Postleitzahl") or "")) else None
+            aus.append(Auftragnehmer(
+                name=a["name"], plz=plz, ort=a.get("Ort") or None, land="DE" if a.get("Land") in LAND_DE else None,
+                los_nr=v["los"] if len(lose) > 1 else None, wert=v["wert"] if len(v["an"]) == 1 else None))
+    return auftragnehmer_liste(aus)
 
 
 VERFAHREN_TEXT_MIN = 200

@@ -250,18 +250,51 @@ class Auftragnehmer(BaseModel):
 # vorgehalten“) und US-Anschriften („10X Genomics, Inc. 6230 Stoneridge Mall Road …“).
 _AN_PLATZHALTER = re.compile(
     r"(?i)^(?:keine?\b.*|k\.\s?a\.?|n\.?\s?/?\s?a\.?|-+|siehe\b.*|nicht\b.*|entfällt|unbekannt|anonym\w*|einwilligung\b.*|ausschreibung aufgehoben\b.*|"
-    r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu)$")
+    r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu|aufgrund\b.*)$")
+# Nicht-Namen (Stichprobe 10.12.2026, je Quelle gezählt): Feldbezeichnungen aus eForms-Formularen und Vordrucken („Größe des
+# Wirtschaftsteilnehmers Kleines Unternehmen“ bei cosinex, „Offizielle Bezeichnung“, „Auftragnehmer, Firma“), die Größenklasse allein
+# („Kleines Unternehmen“ – „Kleines Unternehmen GmbH“ bleibt), Datenschutzhinweise der Vordrucke („(Name und“, „(Falls AN eine
+# natürliche Person ist … anonymisieren!)“), nur Straße und Hausnummer („Herdweg 10“), abgeschnittene Kürzel („Gebr“, „Joh“ aus
+# „Firma Gebr. Stumpp“), Register- und Steuernummern allein („DE144“, „HRB 1234“)
+_AN_FELD = (r"größe\s+des\s+wirtschaftsteilnehmers|nationale\s+identifikationsnummer|offizielle\s+bezeichnung|staatsangehörigkeit|"
+            r"unternehmen\s+ist\s+börsennotiert|bezuschlagte\s+wirtschaftsteilnehmer|name\s+und\s+anschrift|postanschrift|nuts-code|"
+            r"kennung\s+des\s+angebots|angaben\s+zu[mr]?\b|gewinnerauswahlstatus|identifikationsnummer|wirtschaftsidentifikationsnummer")
+_AN_ROLLE = r"(?:auftragnehmer(?:in)?|firma|bieter(?:in)?|unternehmen|name|bezeichnung|anschrift|ort|land|plz|straße|zuschlagsempfänger)"
+_AN_GROESSE = r"(?:kleinst|kleines|kleine|mittleres|mittlere|großes|große|groß)[\s-]*unternehmen|kleinstunternehmen|großunternehmen|kmu"
+_STRASSE_WORT = r"(?i:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad)"
+_AN_NICHT_NAME = re.compile(
+    r"(?i)^(?:\(?\s*(?:" + _AN_FELD + r")\b.*|" + _AN_ROLLE + r"(?:\s*[,/]\s*" + _AN_ROLLE + r")*|(?:" + _AN_GROESSE + r")"
+    r"|\(\s*(?:name|firma|bezeichnung)\b[^)]*\)?|gebr|joh|fa|dipl"
+    r"|(?:de|at|ch)[\s\-]?\d[\s\d.\-]*|hr\s?[ab]\s*\d.*|[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d+\s*[a-z]?)$"
+    r"|anonymis|natürliche\s+person|privatperson|einwilligung\s+(?:einholen|einzuholen|des)"
+    # Bedienhinweis statt Name (vergabe-tk: „Unter dem unten genannten Link bitte „Weitere“ auswählen …“)
+    r"|\bbitte\b.{0,80}\b(?:auswählen|eingeben|beachten|klicken)")
+_RECHTSFORM = r"(?:GmbH|mbH|AG|KG|SE|e\.\s?K\.?|GbR|OHG|UG|eG|e\.\s?V\.|Inc\.|Ltd\.?)"
 # je Durchgang eine Vorsilbe: „6. Los 1 Firma Mercedes Benz AG“, „1. Gewerk Holzbauarbeiten Holzbau Hafner“, „4. Die Wüstenrot … GmbH“,
-# „1. Preis: …“ (Wettbewerbe)
-_AN_DAVOR = re.compile(r"^(?:\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+\s*:?\s+|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
-                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ]))")
+# „1. Preis: …“ (Wettbewerbe), „Los 18.1 - Marlower Möbel GmbH“, „Angeben für Gewinner: Siemens …“ (Datenservice)
+_AN_DAVOR = re.compile(r"^(?:\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
+                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*)")
 _MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
+# Folgefeld dahinter: „… GmbH Keine Angabe“, „… GmbH August“, „… Zuschlagserteilung am“ (NOLIS), „BaBaTec GmbH Datum“, Telefon
+# „Ferrovac AG +41 44 273 16 38“
 _AN_DAHINTER = re.compile(
     r"\s+(?:(?i:keine(?:\s+Angaben?)?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor|k\.\s?A\.?)(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?|" + _MONATE
-    + r"|\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+)$")
+    + r"|\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+|Zuschlag(?:s)?erteilung(?:\s+am)?|Datum|\+\d[\d\s/\-]{6,})$")
+# Anschrift bzw. Kennnummer hinter der Rechtsform: „… GmbH,Siemensstr. 20“, „… Co.KG Melitta-Bentz-Str. 5“, „Elektro Schnurr GmbH
+# Steinhof 4“; cosinex (nationale Identifikationsnummer): „KLEUSBERG GmbH & Co. KG 3206 Montabaur“, „Lausitzer Grün GmbH Cottbus 7886“,
+# „Iveco Magirus AG DE144“
+# Zweiwortige Straße nur mit typischem Vorwort („Am Stöckleinsbrunnen 2“, „Tiefe Äcker 5“, „Oldenfelder Bogen 13“), damit ein Zusatz des
+# Namens bleibt („Swietelsky-Faber GmbH Kanalsanierung Westerholz 2“ → „… GmbH Kanalsanierung“)
+_STRASSE_VORWORT = (r"(?:Am|An|Im|In|Zum|Zur|Auf|Hinter|Unter|Vor|Bei|Lange|Langer|Tiefe|Alte|Alter|Obere|Untere|Große|Kleine|Neue|Wester|Oster|"
+                    r"Gewerbegebiet|Gewerbepark|Industriegebiet|Industriepark|[A-ZÄÖÜ][\wäöüß\-]*er)(?:\s+(?:der|den|dem))?")
+_AN_RF_REST = re.compile(
+    r"^(?P<n>.*\b" + _RECHTSFORM + r")(?:\s*,\s*|\s+)(?:(?:" + _STRASSE_VORWORT + r"\s+)?[A-ZÄÖÜ][\wäöüß.\-]*\s+\d{1,4}\s?[a-zA-Z]?(?:\s*[-–/]\s*\d{1,4})?"
+    r"|(?:[A-ZÄÖÜ][\wäöüß\-]+\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d{1,4}\s?[a-zA-Z]?|\d{3,6}\s+[A-ZÄÖÜ][\wäöüß\-]+|(?:DE|AT|CH)-?\d[\d.\-]{2,}|HR\s?[AB]\s*\d+.*)$")
 _AN_SATZ = re.compile(
     r"\s+(?:(?:Die|Diese|Das|Der)\s+[A-ZÄÖÜ]\w+\s+(?:wird|wurde|erfolgte)\b|(?:hat|wird|wurde)\s+(?:den\s+)?(?:Auftrag|Zuschlag)\b"
-    r"|,?\s*\d{2,6}\s?[A-Z][\w .]*?\b(?:Road|Street|Avenue|Ave\.|Drive|Blvd\.?|Boulevard)\b).*$")
+    r"|Es\s+handelt\s+sich\b|Formular\(e\)|eingetragen\s+im\s+Handelsregister|BLZ\b|IBAN\b|Kto\.|(?:Nationale\s+|Wirtschafts)?[Ii]dentifikationsnummer\b"
+    r"|,?\s*\d{2,6}\s?[A-Z][\w .]*?\b(?:Road|Street|Avenue|Ave\.|Drive|Blvd\.?|Boulevard)\b|[A-Z]\w*(?: [A-Z]\w*)* (?:Road|Street|Avenue|Drive|Boulevard)\s+\d).*$")
+_KAESTCHEN = re.compile(r"[☐☑☒□■✓✔✗✘]")
 _PLZ_PLATZHALTER = frozenset({"00000", "11111", "12345", "99999"})
 
 
@@ -269,8 +302,8 @@ def auftragnehmer_name(name: str | None) -> str | None:
     """Name eines beauftragten Unternehmens bereinigt; None, wenn kein Name übrig bleibt (Platzhalter, nur Rest)."""
     if not name:
         return None
-    name = re.sub(r"\s+", " ", html_modul.unescape(name)).strip(" ,;:-–/")
-    if _AN_PLATZHALTER.match(name):
+    name = re.sub(r"\s+", " ", _KAESTCHEN.sub(" ", html_modul.unescape(name))).strip(" ,;:-–/")
+    if _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name):
         return None
     name = _AN_SATZ.sub("", name)
     vorher = None
@@ -278,11 +311,12 @@ def auftragnehmer_name(name: str | None) -> str | None:
         vorher = name
         name = _AN_DAVOR.sub("", name, count=1).strip(" ,;:-–/")
         name = _AN_DAHINTER.sub("", name).strip(" ,;:-–/")
+        name = _AN_RF_REST.sub(r"\g<n>", name).strip(" ,;:-–/")
     if re.search(r"[&+]$", name):  # abgeschnitten („Zimmer Architekten &“): der Rest trägt noch, „B &“ nicht
         name = name[:-1].strip(" ,;:-–/")
         if len(name) < 6:
             return None
-    if len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name):
+    if len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name):
         return None
     return name
 

@@ -178,7 +178,8 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
 
 _AN_LABEL = re.compile(
     r"(?i:name\s+und\s+anschrift\s+des\s+(?:haupt)?auftragnehmers(?:\s+bezeichnung)?|name\s+des\s+(?:beauftragten\s+unternehmens|auftragnehmers|erfolgreichen\s+bieters)"
-    r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
+    # „Beauftragtes Unternehmen (Name und Firmensitz):“ (Amt Schenefeld, 10.12.2026: 31 Vergaben hießen „(Name und“)
+    r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s*\((?:name|firma|bezeichnung)[^)]{0,40}\))?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
     # evergabe-online: „Beauftragtes Unternehmen: 1. Firma: Gurobi GmbH; Zeitraum …“, „1. Firma (Los 1): BilSE Institut;“
     r"|(?<![\w-])(?:(?:\d\.\s*)?auftragnehmer(?:in)?|\d{1,2}\.\s*firma)(?:\s*\((?:für\s+)?Los(?:/Lose)?\s*(?P<los>[\w, .-]{1,20})\))?(?=\s*:))\s*:?\s*")
 # Buchstaben- und Nummernmarken nur in ihrer Schreibung („e) “, „e Name“, „3. Beauftragt“): ohne Groß-/Kleinschreibung schnitt
@@ -187,14 +188,25 @@ _AN_STOPP = re.compile(
     r"\s(?:(?-i:[a-h]\)|[a-h]\s+(?=[A-ZÄÖÜ][a-zäöü]{2,})|\d{1,2}\.\s+[A-ZÄÖÜ][a-zäöü])|\d\.\s*Auftragnehmer|\d{1,2}\.\s*Firma\b|Datum der Information|Tag der Veröffentlichung|"
     r"Weitere (?:Angaben|Informationen)|Vergabeart|Verfahrensart|Vergabeverfahren|Art (?:und Umfang|der Auftragsvergabe)|Zeitraum|Beschluss:|Sitzung:|Fundstelle:|"
     r"Publikationsdatum|Ort der Ausführung|Auftragswert|Wert des|Telefon|Tel\.|E-Mail|www\.|Auftragsgegenstand|Leistungsart|Firmensitz|zurück|nach oben|"
-    r"Klicken Sie|\d{1,2}\.\d{1,2}\.\d{2,4}|[A-ZÄÖÜ][\wäöüß\-]+,\s+den\b|Auftrag erteilt|Auftragserteilung|Vertragsbeginn)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
+    r"Klicken Sie|\d{1,2}\.\d{1,2}\.\d{2,4}|[A-ZÄÖÜ][\wäöüß\-]+,\s+den\b|Auftrag erteilt|Auftragserteilung|Vertragsbeginn|"
+    # 10.12.2026: NOLIS „MaBo GmbH, Neustrelitz Zuschlagserteilung am …“, RIB „… GmbH Formular(e) V_341F …“, service.bund „… Es handelt sich um …“
+    r"Zuschlag(?:s)?erteilung|Zuschlag für|Formular\(e\)|Es handelt sich)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
 _STRASSE = r"(?i:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|markt)"
+# Ende der Namenszeile (cosinex-Seite, siehe ``_COSINEX_NAME``); kein Leerraum, damit das Zusammenfassen der Leerzeichen es nicht schluckt
+_ZEILENENDE = "⁣"
+# cosinex „Verfahrensangaben“ als Volltext: Name und nationale Identifikationsnummer stehen je auf einer eigenen Zeile („KLEUSBERG GmbH &
+# Co. KG“ / „3206 Montabaur“, „Iveco Magirus AG“ / „DE144“); zusammengezogen wurde die Nummer Teil des Namens (Befund 10.12.2026)
+_COSINEX_NAME = re.compile(r"(Name und Anschrift des Hauptauftragnehmers[ \t]*\n\s*[^\n]+)\n")
+# Datenschutzhinweis der Vordrucke vor dem Namen: „(Falls AN eine natürliche Person ist, entweder Einwilligung einholen oder
+# anonymisieren!)“, „(bei Privatpersonen Angaben anonymisieren)“, „soweit es sich um eine natürliche Person handelt, … zu anonymisieren)“
+_AN_HINWEIS = re.compile(r"^\s*\(?[^()]{0,200}?(?:anonymisier\w*|Einwilligung\s+einzuholen)(?:[^()]{0,40}?\)!?|[^()]*$)\s*", re.I)
 _AN_ANSCHRIFT = re.compile(
-    r"\s*,?\s*(?:Postanschrift|Anschrift|Postfach|Straße(?=\s|:)|PLZ,?\s*Ort)\b"
+    r"\s*,?\s*(?:Postanschrift|Anschrift|Postfach|Straße(?=\s|:|$)|PLZ,?\s*Ort)\b|\s*⁣"  # _ZEILENENDE
     # cosinex: „Ergosign GmbH DE232766076 Größe des Wirtschaftsteilnehmers … 66113 Ort Saarbrücken“, „Phaesun GmbH HRB11402“
     r"|\s(?=(?:HR[AB]|FN\s?\d|UStID|USt-?Id|Größe des Wirtschaftsteilnehmers|(?i:keine\s+Angaben?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor)|https?://)|(?i:de|at)\s?\d{3}\s?\d{3}\s?\d{3}\b|\d{6,}\b)"
-    # „Bochumer Str. 4“, „Industriestraße 16“, „Hermann-Stoll-Straße 1“
-    r"|\s*,?\s(?=(?:[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s)?(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d)"
+    # „Bochumer Str. 4“, „Industriestraße 16“, „Hermann-Stoll-Straße 1“; das Beiwort nur vor einem eigenen Straßenwort („Metallbau Dräger
+    # Sterkenhofweg 24“ hieß sonst „Metallbau“, 10.12.2026)
+    r"|\s*,?\s(?=(?:[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s(?=" + _STRASSE + r"))?(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d)"
     # „Am Fort 42“, „Hinter der Anker 4“, „In den Langen Lehden 12“
     r"|\s*,?\s(?=(?:Am|An\s+der|An\s+den|Auf\s+dem|Auf\s+der|Im|In\s+der|In\s+den|Zum|Zur|Hinter\s+der|Unter\s+den|Alte|Alter|Obere|Untere|Große|Kleine)"
     r"\s[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?\s\d{1,4}[a-z]?\b)"
@@ -228,7 +240,8 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
     Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
     # evergabe-online: „Guggemos Elektrotechnik GmbH &amp; Co. KG“ steht unaufgelöst im Volltext, das Semikolon trennte dort
-    flach = re.sub(r"\s+", " ", html.unescape(text).replace(" ", " "))
+    text = _COSINEX_NAME.sub(r"\1" + _ZEILENENDE + "\n", html.unescape(text))
+    flach = re.sub(r"\s+", " ", text.replace(" ", " "))
     aus: list[Auftragnehmer] = []
     gesehen: set[str] = set()
     for m in _AN_LABEL.finditer(flach):
@@ -237,10 +250,13 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
             continue  # „beauftragtes Unternehmen: 1. Auftragnehmer: …“ – die nächste Beschriftung trägt den Eintrag
         if (weiter := _AN_LABEL.search(abschnitt, 1)) is not None:
             abschnitt = abschnitt[: weiter.start()]
+        abschnitt = _AN_HINWEIS.sub("", abschnitt, count=1)
         if (s := _AN_STOPP.search(abschnitt)) is not None:
             abschnitt = abschnitt[: s.start()]
         abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–"))
         abschnitt = re.split(r"\sName\s*:?\s+(?=[A-ZÄÖÜ0-9])", abschnitt)[-1]  # „Planungsleistungen nach § 34 HOAI Name Lemke-Uphaus GmbH“
+        if re.match(r"(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*\d", abschnitt):
+            continue  # nur die Anschrift, der Name stand vor der Beschriftung („Leipp Tief- und Straßenbau / Beauftragtes Unternehmen Robert-Bosch-Straße 5“)
         a = _AN_ANSCHRIFT.search(abschnitt)
         name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
         name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
@@ -389,8 +405,8 @@ def bestand_fuellen(url: str, probe: bool = False, melden=lambda _: None) -> dic
 
 
 def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
-    """Auftragnehmer im Bestand neu bestimmen (07.12.2026, nach der Bereinigung): doe behält die eForms-Gewinner, bereinigt
-    (ohne verbliebene → aus dem Text); die übrigen Quellen lesen ihren Text neu. Jede Änderung als ``AENDERUNG {json}`` mit
+    """Auftragnehmer im Bestand neu bestimmen (07.12.2026, nach der Bereinigung): doe behält die eForms-Gewinner, die cosinex-Quellen
+    (10.12.2026) die der Verfahrensangaben, jeweils bereinigt (ohne verbliebene → aus dem Text); die übrigen Quellen lesen ihren Text neu. Jede Änderung als ``AENDERUNG {json}`` mit
     altem und neuem Wert (Grundlage einer Rücknahme). ``probe`` schreibt nichts."""
     import json
     from collections import Counter
@@ -402,7 +418,11 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     from ausschreibungen.model import db
     from ausschreibungen.model.tabellen import BekanntmachungZeile as B
     from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
+    from ausschreibungen.importer.volltext import COSINEX
 
+    # Auftragnehmer aus Feldern der Quelle (eForms-Gewinner bzw. seit 10.12.2026 die cosinex-Verfahrensangaben, gesetzt beim
+    # Import/Reparse) bleiben, nur bereinigt; die übrigen Quellen haben sie aus dem Text und lesen ihn neu
+    eigene_felder = {"doe"} | COSINEX
     zaehler: Counter = Counter()
     engine = db.engine_fuer(url)
     try:
@@ -416,10 +436,10 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                         with sitzung.no_autoflush:
                             modell = modell_aus_zeile(zeile)
                             text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
-                            bisher = modell.auftragnehmer if zeile.quelle == "doe" else []
+                            bisher = modell.auftragnehmer if zeile.quelle in eigene_felder else []
                             liste = auftragnehmer_liste(bisher)
                             if text and (not liste or len(liste) < len(bisher)):
-                                # doe: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
+                                # doe/cosinex: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
                                 liste = auftragnehmer_aus_text(text) or liste
                             neu = [a.model_dump(mode="json") for a in liste] or None
                             if neu == alt:
