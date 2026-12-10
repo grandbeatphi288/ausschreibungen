@@ -381,7 +381,19 @@ def _sa_national(abrufer: Abrufer, auftrag: Auftrag) -> Fund:
     if SA_NICHTS in info.text:
         return Fund([], str(info.url), info, grund="keine Unterlagen beim Staatsanzeiger (laut Ausschreiber elektronisch abgewickelt)")
     links = [html.unescape(u) for u in re.findall(r'href="(https?://[^"]+\.zip)"', info.text)]
-    return Fund(list(dict.fromkeys(links)), str(info.url), info)
+    if links:
+        return Fund(list(dict.fromkeys(links)), str(info.url), info)
+    # 10.12.2026 (Lauf 09./10.12.: 0 von 50 geladen, alle „keine“): die Antwort verlinkt die Dokumentenliste relativ
+    # („NatAnonVu?z_param1=…&z_check=…“), dort jede Datei einzeln („GetFileDfAnon?param=<n>“, nur mit dem Sitzungs-Cookie; der
+    # „Sammeldownload“ führt anonym nur auf die Werbeseite für Bewerber). Live geprüft an 155583: 28 Dateien, PDF mit 41 Seiten.
+    liste_link = re.search(r'href="(NatAnonVu\?[^"]+)"', info.text)
+    if liste_link is None:
+        return Fund([], str(info.url), info)
+    liste = abrufer.get(urljoin(str(info.url), html.unescape(liste_link.group(1))), headers={"Referer": str(info.url)})
+    if liste.status_code != 200:
+        return Fund([], str(info.url), liste)
+    links = [urljoin(str(liste.url), html.unescape(u)) for u in re.findall(r'href="(GetFileDfAnon\?param=\d+)"', liste.text)]
+    return Fund(list(dict.fromkeys(links)), str(liste.url), liste)
 
 
 WEGE = {"eo": _eo, "cx": _cx, "ns": _ns, "rib": _rib, "sb": _sb, "de": _de, "sr": _sr, "sa": _sa}

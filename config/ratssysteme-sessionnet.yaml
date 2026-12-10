@@ -7,6 +7,8 @@
 # Welle 57 (06.12.2026): Stufe 2 mit 43 weiteren Systemen (95 insgesamt); robots.txt am 06.12. je Host abgerufen, zusätzlich
 # sperren sessionnet.owl-it.de (Hermeskeil, Herborn, Lohmar), sessionnet.stadtwolmirstedt.de und buergerinfo.kyritz.de (Testphase).
 # Welle 60 (09.12.2026): Stufe 3 mit 10 weiteren Systemen (105 insgesamt); robots.txt am 09.12. je Host abgerufen, keine Sperre.
+# Welle 61 (09.12.2026): Halle (Saale) (106 insgesamt), ältere SessionNet-Fassung; Vergaben aus den Sammel-Bekanntgaben nicht
+# öffentlich gefasster Beschlüsse, je Block „zu <Nummer>“ eine Bekanntmachung (Quell-ID <host>/vo/<kvonr>/<Nummer>).
 kennung: ratssysteme-sessionnet
 name: Ratsinformationssysteme (SessionNet), Vergabebeschlüsse
 basis_url: https://session.iffezheim.de/bi/si0040.asp

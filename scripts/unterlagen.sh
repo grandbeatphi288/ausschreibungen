@@ -38,5 +38,13 @@ flock -w 3600 9 || { echo "Sperre belegt, Übergabe beim nächsten Lauf"; exit 1
 # die Übergabe (höchstens 90 min) darf nicht in den Nachtlauf um 19:00 laufen
 if [ "$(date +%H%M)" -ge 1730 ] && [ "$(date +%H%M)" -lt 1900 ]; then echo "zu nah am Nachtlauf, Übergabe beim nächsten Lauf"; exit 1; fi
 timeout --kill-after=60 5400 uv run --frozen ausschreibungen unterlagen lauf --nur-uebergabe || rc=1
+# 09.12.2026 (Nutzer): danach auf dem Server abgelaufene Unterlagen aufs RAID (Frist + 7 Tage, Ventil 60 % SSD) und tägliche
+# Sicherung aufs RAID; die SSH-Sitzung hält den Server wach. Nicht mehr kurz vor dem Nachtlauf.
+if [ "$(date +%H%M)" -lt 1700 ]; then
+  echo "== Archiv und Sicherung $(date '+%F %T')"
+  timeout --kill-after=60 7200 ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=60 "${AUSSCHREIBUNGEN_SERVER:-andreas@192.168.2.100}" \
+    'bash /srv/ausschreibungen/app/scripts/unterlagen_archivieren.sh --ausfuehren; bash /srv/ausschreibungen/app/scripts/server_sicherung.sh' \
+    || { echo "Archiv/Sicherung mit Fehler"; rc=1; }
+fi
 echo "== Unterlagen beendet $(date '+%F %T') rc=$rc"
 exit $rc

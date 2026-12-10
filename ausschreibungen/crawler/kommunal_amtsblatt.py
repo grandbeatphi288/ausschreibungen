@@ -6,7 +6,8 @@ Auftragnehmer („Der Stadtrat beschließt … die Auftragsvergabe … an den wi
 06686 Lützen“). 89 Kommunen, alle Ausgaben 2026 gelesen: 439 Vergaben mit Firma, nur 10 davon (2,3 %) standen in der DB. Die festen
 Regeln (Fassung V3) trafen mit 97,7 % Genauigkeit 76,6 % der gelesenen Vergaben. Vergaben aus Amtsblättern zählen als vergebene
 Aufträge (Nutzer 26.11.2026). Angebunden sind die Kommunen, deren Archivseite die Ausgaben führt und in denen die Lesung Vergaben
-fand (Stufe 1).
+fand (Stufe 1), seit Welle 62 (09.12.2026) dazu Kommunen beider Probeläufe, in deren gesicherten Texten die Regeln Vergaben finden und
+deren Archivseite Ausgaben 2026 liefert (Stufe 2, 11 Kommunen).
 
 Ablauf je Stelle (Kommune):
 
@@ -30,7 +31,9 @@ sind gekennzeichnet. Auftraggeber ist die Kommune; bei Verwaltungsgemeinschaften
 („Der Gemeinderat der Gemeinde Birx …“), wenn der Satz sie nennt.
 
 Nicht angebunden (Probelauf): Kommunen ohne Archivseite mit Ausgaben (Brieselang, Friedewald, Wiesensteig, Schwepnitz, Weimar,
-Dornburg-Camburg), Palling (Vergaben nur in Sitzungsberichten außerhalb des Archivs), Schönwalde-Glien (Archiv ohne Links);
+Dornburg-Camburg; Friedewald und Wiesensteig am 09.12.2026 erneut ohne Ausgaben 2026), Schönwalde-Glien (Archiv ohne Links, 09.12.2026
+erneut 0 Ausgaben); nur Fehltreffer der Regeln (Heubach, Brotterode-Trusetal, Eisenhüttenstadt, Selters) oder keine (Bleicherode,
+Leiblfing); Lahnstein ohne Archivseite. Palling (Welle 62) über die Übersicht der Sitzungsberichte statt des Amtsblatts.
 Markkleeberg, Möttingen, Ruhstorf a. d. Rott antworten HTTP 503 mit Retry-After 43200 (``docs/sperren.md``). Später:
 Vergabelisten in Tabellenform („Mitteilung über Auftragsvergaben“).
 """
@@ -112,6 +115,22 @@ STELLEN: tuple[Stelle, ...] = (
     # 09.12.2026 (Nutzer: „soll wieder rein“): Gemeindeanzeiger mit Vergabebeschlüssen des Gemeinderats (GR 8/112/2026, 8/121/2026);
     # auf der Ausschreibungsseite (kommunal-typo3) bleiben die Ausgaben ausgeschlossen, dort wären es ganze Hefte als Ausschreibung
     Stelle("Gemeinde Stützengrün", "SN", ("https://www.stuetzengruen.de/deutsch/buergerservice/aktuelles/gemeindeanzeiger",)),
+    # Stufe 2 (Welle 62, 09.12.2026): weitere Kommunen der beiden Probeläufe (``amtsblatt-probelauf-*.tsv``, ``amtsblatt2/abruf.json``),
+    # deren Archivseite Ausgaben 2026 führt (Probe 09.12.2026, je Kommune eine Archivseite, Zahl der Ausgaben) und in deren gesicherten
+    # Texten die Regeln Vergaben finden. Kommentar: Vergaben laut Lesung bzw. Regeltreffer in den gelesenen Ausgaben (echt/falsch).
+    Stelle("Gemeinde Palling", "BY", ("https://www.palling.de/rathaus-service/aktuelles/aus-dem-gemeinderat",)),  # Lesung 13; Sitzungsberichte (HTML), nicht geprobt
+    Stelle("Gemeinde Mohlsdorf-Teichwolframsdorf", "TH", ("https://www.mohlsdorf-teichwolframsdorf.de/verwaltung/amtsblatt/",)),  # 17 Ausg.; Regeln 7 in 05/2026
+    Stelle("Gemeinde Bruckberg", "BY", ("https://www.bruckberg.org/mitteilungsblatt/",)),  # 3 Ausg.; Regeln 4 (3 echt, 1 abgelehnter Nachtrag)
+    Stelle("Gemeinde Unterwellenborn", "TH", ("https://unterwellenborn.de/gemeindeamt/downloads/amtsblatt.html",)),  # 11 Ausg.; Regeln 3 (2 echt)
+    Stelle("Stadt Greiz", "TH", ("https://www.greiz.de/verwaltung/buergermagazin-amtsblatt",)),  # 12 Ausg.; Regeln 2 in 11/2026 (1 echt)
+    Stelle("Stadt Wilthen", "SN", ("https://www.wilthen.de/stadtanzeiger.html",)),  # nur die neueste Ausgabe verlinkt; Regeln 2 (2 echt)
+    Stelle("Gemeinde Steinach", "BY", ("https://gemeinde-steinach.de/gemeinde/gemeindebote/gemeindebote-lesen.html",)),  # 3 Ausg. + Sitzungen 2026; Regeln 2 (1 echt)
+    Stelle("Stadt Oederan", "SN", ("https://www.oederan.de/stadt-buergerservice/amstblatt/aktuell",
+                                   "https://www.oederan.de/stadt-buergerservice/amstblatt/archiv")),  # Lesung 2 Nachträge; Regeln 1; Archiv nicht geprobt
+    Stelle("Gemeinde Jahnsdorf/Erzgeb.", "SN", ("https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter",
+                                                "https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter/jahr/2026")),  # 3 Ausg.; Regeln 1; Jahresseite nicht geprobt
+    Stelle("Stadt Welzow", "BB", ("https://www.welzow.de/index.php/index.php/amtsblatt.html",)),  # 8 Ausg.; Regeln 1 (DEGAT, HA023/26)
+    Stelle("Stadt Forst (Lausitz)", "BB", ("https://www.forst-lausitz.de/amtsblatt.126499.htm",)),  # 5 Ausg.; Regeln 1 (Abschlussprüfer)
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
@@ -251,10 +270,11 @@ KONTEXT = re.compile(r"(?i)beschlie(?:ß|ss)t|beschloss|beschlossen|beschluss|ge
 STRENG = re.compile(r"(?i)\bvergibt\b|\bvergeben\b|\bvergab\b|\bvergabe\s+(?:der|des|von|für)\b.{0,250}?\ban\b|zuschlag\b|"
                     r"\bbeauftragt\b|\bbeauftragen\b|\bbeauftragung\b|auftrag\b.{0,80}?\b(?:erteilt|zu\s+erteilen|vergeben)|"
                     r"auftragserteilung|erhält\s+den\s+auftrag|erhielt\s+den\s+auftrag")
-STRENG3 = re.compile(r"(?i)auftragsvergabe\b.{0,400}?\ban\b|\bvergabe\b.{0,400}?\ban\s+(?:die|den|das|bieter)\b|\bbieter\s*:|erhält\s+(?:die|der|das)\b")
+STRENG3 = re.compile(r"(?i)auftragsvergabe\b.{0,400}?\ban\b|\bvergabe\b.{0,400}?\ban\s+(?:die|den|das|bieter)\b|\bbieter\s*:|erhält\s+(?:die|der|das)\b|"
+                     r"\bvergabe\b.{0,400}?\bauf\s+das\s+angebot\s+(?:des|der)\b")  # Welle 62 (Stützengrün GR 8/116/2026)
 NEIN = re.compile(r"(?i)öffentliche\s+ausschreibung|angebote\s+sind|angebotsfrist|submission|ablauf\s+der\s+angebotsfrist|"
-                  r"vergabeunterlagen|teilnahmeantr|stellenausschreibung|wir\s+suchen|bewerbung|anzeige|tel\.?\s*[:\d]|telefon|"
-                  r"öffnungszeiten|www\.|@")
+                  r"vergabeunterlagen|teilnahmeantr|stellenausschreibung|wir\s+suchen|bewerbung|anzeige(?!r)|tel\.?\s*[:\d]|telefon|"
+                  r"öffnungszeiten|www\.|@")  # Welle 62: „Gemeinde Anzeiger“ im Seitenkopf ist der Name des Blatts, keine Anzeige
 # 09.12.2026 (Lößnitz, Nutzer: „nicht relevant“): auch die aktive Form „… und beauftragt den Bürgermeister, die Entlastung zu erklären“
 AUFTRAG_AN_VERWALTUNG = re.compile(r"(?i)(?:bürgermeister(?:in)?|verwaltung|geschäftsführung|amtsdirektor(?:in)?)\s+(?:wird|werden)\s+(?:\w+\s+){0,3}beauftragt|"
                                    r"\bbeauftragt\s+(?:den|die)\s+(?:(?:ober)?bürgermeister(?:in)?|verwaltung|geschäftsführ\w*|amtsdirektor(?:in)?)\b")
@@ -271,6 +291,11 @@ HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Ma
                       r"\s+[A-ZÄÖÜ][\w.\-]*(?:\s+[A-ZÄÖÜ&][\w.\-]*){0,3})" + _ENDE3)
 BIETER = re.compile(r"(?i:bieter\s*:)\s*(?P<n>[A-ZÄÖÜ][^,;:()]{2,80}?)" + _ENDE3)
 ERHAELT = re.compile(r"(?i:zuschlag\s+erhält\s+(?:die|der|das))\s+(?P<n>[A-ZÄÖÜ][^,;:()]{2,80}?)" + _ENDE3)
+# Welle 62 (Stützengrün, Nutzer 09.12.2026): „… auf das Angebot des Sachverständigenbüros Schückmüller, Schönheider Str. 2, 08209
+# Auerbach, in Höhe von 7.021,00 Euro“ – Büro im Genitiv ohne Rechtsform („Firma …“ fangen schon die Muster aus ``ratssysteme``)
+ANGEBOT_BUERO = re.compile(r"(?i:auf\s+das\s+angebot\s+(?:des|der))\s+(?P<n>(?:[A-ZÄÖÜ][\wäöüß\-]*büro|Büro)s?\s+[A-ZÄÖÜ][\w.\-]*"
+                           r"(?:\s+(?:&\s+|und\s+)?[A-ZÄÖÜ][\w.\-]*){0,3})" + _ENDE3)
+PLZ_ORT = re.compile(r"^\s*,\s*(?:[^,;]{1,60},\s*)?(?P<o>\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+)")  # „, Schönheider Str. 2, 08209 Auerbach“
 
 
 def satz_ok(satz: str) -> bool:
@@ -336,12 +361,19 @@ def treffer(seiten: Iterable[str]) -> list[Treffer]:
         for satz in rs._saetze(s):
             if not satz_ok(satz) or rs.KEINE_VERGABE.search(satz):
                 continue
-            for muster in (BIETER, ERHAELT, HANDWERK):
+            for muster in (BIETER, ERHAELT, HANDWERK, ANGEBOT_BUERO):
                 for m in muster.finditer(satz):
                     n = rs._name(m, satz)
                     if n is None or any(kern(n[0]) in kern(x.auftragnehmer) or kern(x.auftragnehmer) in kern(n[0]) for x in gefunden):
                         continue
-                    gefunden.append(rs.Ergebnis(n[0], n[1], None, satz))
+                    name, ort, betrag = n[0], n[1], None
+                    if muster is ANGEBOT_BUERO:
+                        name = re.sub(r"^(\w*[Bb]üro)s\b", r"\1", name)  # „des Sachverständigenbüros Schückmüller“
+                        if not ort and (p := PLZ_ORT.match(satz[m.end("n"):])):
+                            ort = p.group("o")
+                        if b := rs.BETRAG.search(satz, m.end("n")):
+                            betrag = float(b.group("b").replace(".", "").replace(",", "."))
+                    gefunden.append(rs.Ergebnis(name, ort, betrag, satz))
         for e in gefunden:
             # 09.12.2026 (Neukieritzsch): gleich beginnende Abstimmungsblöcke – erst den ganzen Satz suchen, nicht die erste Fundstelle
             # seiner ersten 60 Zeichen

@@ -3,6 +3,7 @@
 # Firma, davon 10 in der Datenbank; Regeln V3: Genauigkeit 97,7 %, Trefferquote 76,6 %). Angebunden: 33 Kommunen (TH, SN, BB, ST, BY,
 # BW) mit Vergaben in der Lesung und einer Archivseite mit den Ausgaben. Je Archivseite die Ausgaben des laufenden Jahres, je Ausgabe
 # (PDF, einmal gelesen) die Beschlüsse; Bekanntmachung nur mit Auftragnehmer im Beschluss.
+# 09.12.2026: + Stützengrün; Welle 62 (Stufe 2): + 11 Kommunen beider Probeläufe mit Regeltreffern und Archivseite (45 insgesamt).
 kennung: kommunal-amtsblatt
 name: Kommunale Amtsblätter, Vergabebeschlüsse
 basis_url: https://www.apolda.de/rathaus-service/buergerservice/amtsblaetter

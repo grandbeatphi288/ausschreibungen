@@ -11,8 +11,9 @@ nach einer Änderung der Schlüsselregeln: ``ausschreibungen gruppen neu``.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import bindparam, case, delete, func, insert, select, update
 from sqlalchemy.orm import Session
@@ -23,6 +24,9 @@ from ausschreibungen.importer.gruppen import (
     Angaben,
     _eindeutig,
     _kuerzen,
+    auftragnehmer_konflikt,
+    auftragnehmer_namen,
+    firmenwoerter,
     fristzeit,
     fristzeit_konflikt,
     gruppenschluessel,
@@ -35,6 +39,7 @@ from ausschreibungen.importer.gruppen import (
     normalisieren,
     titel_kennzeichnend,
     verfahrensschluessel,
+    vergabetag_schluessel,
 )
 from ausschreibungen.model.tabellen import (
     BekanntmachungsgruppeZeile,
@@ -88,7 +93,10 @@ def _zusammenlegen(sitzung: Session, art: _Art, ziel: int, andere: set[int]) -> 
 REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz", "adresse"})
 # Reihenfolge, in der die Schlüssel beim Neuaufbau verbinden: was eindeutiger ist, zuerst. Erheblich nur, wenn der
 # Schutz gegen vermischte Lose einen späteren Schlüssel sperrt.
-RANG = {a: i for i, a in enumerate(("adresse", "los_angabe", "los_angabe_tag", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag"))}
+RANG = {a: i for i, a in enumerate((
+    "adresse", "los_angabe", "los_angabe_tag", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag",
+    "titel_vtag",
+))}
 
 
 class _Merkmale:
@@ -234,9 +242,74 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
 
 # Gruppenschlüssel, die zwei Lose derselben Plattform nicht verbinden (``gruppen.los_konflikt``); ``titel_los`` enthält die
 # Losbezeichnung selbst
-LOS_ARTEN = frozenset({"adresse", "los_angabe", "los_angabe_tag", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag"})
+LOS_ARTEN = frozenset({
+    "adresse", "los_angabe", "los_angabe_tag", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag", "titel_vtag",
+})
 # Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
-FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag"})
+FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag"})
+# Gruppenschlüssel nach Veröffentlichungstag (Vergaben): verbinden keine Gruppen, in denen dieselbe Quelle verschiedene
+# Bekanntmachungen führt (Lose am selben Tag unter demselben Titel) oder deren beauftragte Unternehmen kein Wort teilen
+VTAG_ARTEN = frozenset({"titel_vtag"})
+
+
+class _Vergaben:
+    """Bekanntmachungen je Quelle und Wörter der beauftragten Unternehmen einer Gruppe (``VTAG_ARTEN``)."""
+
+    def __init__(self) -> None:
+        self.je_quelle: dict[str, set[str]] = {}
+        self.firmen: set[str] = set()
+
+    def aufnehmen(self, quelle: str, quell_id: str, auftragnehmer: Iterable[str]) -> None:
+        self.je_quelle.setdefault(quelle, set()).add(quell_id)
+        self.firmen |= firmenwoerter(auftragnehmer)
+
+    def vereinen(self, andere: "_Vergaben") -> None:
+        for quelle, ids in andere.je_quelle.items():
+            self.je_quelle.setdefault(quelle, set()).update(ids)
+        self.firmen |= andere.firmen
+
+    def konflikt(self, andere: "_Vergaben") -> bool:
+        if any(ids and not ids & andere.je_quelle[q] for q, ids in self.je_quelle.items() if q in andere.je_quelle):
+            return True
+        return auftragnehmer_konflikt(self.firmen, andere.firmen)
+
+
+def mehrdeutige_vergabetage(zeilen: list) -> set[str]:
+    """Neuaufbau: Schlüssel ``titel_vtag``, unter denen eine Quelle mehrere Bekanntmachungen führt (Lose am selben Tag unter
+    demselben Titel); sie verbinden nichts, auch nicht über andere Quellen."""
+    je: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for z in zeilen:
+        if wert := vergabetag_schluessel(z.angaben):
+            je[wert][z.quelle].add(z.quell_id)
+    return {w for w, je_quelle in je.items() if any(len(ids) > 1 for ids in je_quelle.values())}
+
+
+def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str) -> bool:
+    """Import: führt eine Quelle unter dem Schlüssel ``titel_vtag`` schon eine andere Bekanntmachung (wie
+    ``mehrdeutige_vergabetage``)? Gelesen werden die Vergaben um den Tag der Veröffentlichung."""
+    B = BekanntmachungZeile
+    tag = angaben.veroeffentlicht_am
+    je: dict[str, set[str]] = defaultdict(set)
+    je[angaben.quelle].add(angaben.quell_id)
+    for r in sitzung.execute(
+        select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am).where(
+            B.bekanntmachungsart == "vergabebekanntmachung", B.veroeffentlicht_am >= tag - timedelta(days=2), B.veroeffentlicht_am <= tag + timedelta(days=2),
+        )
+    ):
+        andere = Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart="vergabebekanntmachung", titel=r.titel,
+                         auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am)
+        if vergabetag_schluessel(andere) == wert:
+            je[r.quelle].add(r.quell_id)
+    return any(len(ids) > 1 for ids in je.values())
+
+
+def _vergaben_konflikt_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben) -> bool:
+    B = BekanntmachungZeile
+    hier, dort = _Vergaben(), _Vergaben()
+    hier.aufnehmen(angaben.quelle, angaben.quell_id, angaben.auftragnehmer)
+    for quelle, quell_id, an in sitzung.execute(select(B.quelle, B.quell_id, B.auftragnehmer).where(B.gruppe_id == gruppe_id)):
+        dort.aufnehmen(quelle, quell_id, auftragnehmer_namen(an))
+    return hier.konflikt(dort)
 
 
 def _fristzeit_konflikt_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben) -> bool:
@@ -286,6 +359,10 @@ def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: 
             mehrdeutig |= {w for a, w in schluessel if a in PRUEF_ARTEN and w in vorhanden and not _vertraeglich_mit_gruppe(sitzung, vorhanden[w], angaben, a)}
             mehrdeutig |= {w for a, w in schluessel if a in LOS_ARTEN and w in vorhanden and _los_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
             mehrdeutig |= {w for a, w in schluessel if a in FRISTTAG_ARTEN and w in vorhanden and _fristzeit_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
+            mehrdeutig |= {
+                w for a, w in schluessel
+                if a in VTAG_ARTEN and w in vorhanden and (_vergabetag_mehrdeutig(sitzung, angaben, w) or _vergaben_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben))
+            }
             schluessel = [(a, w) for a, w in schluessel if w not in mehrdeutig]
             vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
             schluessel = _ohne_vermischte_lose(sitzung, angaben, kandidaten, schluessel, vorhanden)
@@ -362,11 +439,13 @@ class Neuaufbau:
     groesste_gruppe: int = 0
     groesstes_verfahren: int = 0
     mehrdeutig: int = 0
+    mehrdeutig_vtag: int = 0
+    ohne_gruppe: int = 0
 
     def bericht(self) -> list[str]:
         z = [
-            f"{self.zeilen} Zeilen",
-            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten)",
+            f"{self.zeilen} Zeilen, {self.ohne_gruppe} ohne Gruppe (kein Schlüssel)",
+            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage)",
             f"Verfahren: {self.verfahren} ({self.verfahren_mehrstufig} über mehrere Stufen, größtes {self.groesstes_verfahren} Zeilen)",
         ]
         if self.stufen:
@@ -413,14 +492,16 @@ def _aufbauen(
     erste_der_gruppe: dict[int, int] = {}
     schluessel_von: dict[int, list[tuple[str, str]]] = {}
     mit_gruppe: set[int] = set()
-    geprueft = (PRUEF_ARTEN | LOS_ARTEN | FRISTTAG_ARTEN) if art is GRUPPE else frozenset()
+    geprueft = (PRUEF_ARTEN | LOS_ARTEN | FRISTTAG_ARTEN | VTAG_ARTEN) if art is GRUPPE else frozenset()
     inhalt: dict[int, _Merkmale] = {}  # Wurzel → Merkmale der Gruppe (Schutz gegen vermischte Lose)
+    vergaben: dict[int, _Vergaben] = {}  # Wurzel → Quellen und Auftragnehmer der Gruppe (``VTAG_ARTEN``)
     schritte: list[tuple[int, object, str, str]] = []
     for z in zeilen:
         schluessel_von[z.id] = []
         uf.vereinen(je_bekanntmachung.setdefault((z.quelle, z.quell_id), z.id), z.id)  # Versionen bleiben zusammen
         if art is GRUPPE:
             inhalt.setdefault(uf.finden(z.id), _Merkmale()).aufnehmen(z.angaben)
+            vergaben.setdefault(uf.finden(z.id), _Vergaben()).aufnehmen(z.quelle, z.quell_id, z.angaben.auftragnehmer)
         if gruppe_von is not None and z.id in gruppe_von:
             uf.vereinen(erste_der_gruppe.setdefault(gruppe_von[z.id], z.id), z.id)
             mit_gruppe.add(z.id)
@@ -437,6 +518,11 @@ def _aufbauen(
         uf.vereinen(rx, ry)
         if art is GRUPPE:
             inhalt[min(rx, ry)].vereinen(inhalt.pop(max(rx, ry)))
+            vergaben[min(rx, ry)].vereinen(vergaben.pop(max(rx, ry)))
+
+    def vergaben_vertragen(x: int, y: int) -> bool:
+        rx, ry = uf.finden(x), uf.finden(y)
+        return rx == ry or not vergaben[rx].konflikt(vergaben[ry])
 
     schritte.sort(key=lambda s: s[0])  # stabil: je Schlüsselart in der Reihenfolge der Zeilen
     for _, z, a, wert in schritte:
@@ -452,7 +538,10 @@ def _aufbauen(
         woerter = set(kennwoerter(z.angaben.auftraggeber_name)) if a in PRUEF_ARTEN else set()
         kennzeichnend = a not in PRUEF_ARTEN or _titel_genuegt(a, z.angaben)
         zeit = fristzeit(z.angaben.angebotsfrist) if a in FRISTTAG_ARTEN else ""
-        treffer = next((i for i, h in enumerate(liste) if h.passt(los, woerter, kennzeichnend, a in PRUEF_ARTEN, zeit) and vertragen(h.erste, z.id)), None)
+        treffer = next((
+            i for i, h in enumerate(liste)
+            if h.passt(los, woerter, kennzeichnend, a in PRUEF_ARTEN, zeit) and vertragen(h.erste, z.id) and (a not in VTAG_ARTEN or vergaben_vertragen(h.erste, z.id))
+        ), None)
         if treffer is None:
             liste.append(_Haufen(z.id))
             treffer = len(liste) - 1
@@ -496,11 +585,12 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             vorgaenger=tuple(r.vorgaenger_bekanntmachungen or ()), losbezeichnung=losbezeichnung(r.titel, r.kurzbeschreibung),
             vergabeunterlagen_url=r.vergabeunterlagen_url,
             losangaben=losangaben(r.quelle, r.quell_id, r.bekanntmachungsart, r.titel, r.cpv_codes, r.leistungstext, r.volltext),
+            veroeffentlicht_am=r.veroeffentlicht_am, auftragnehmer=auftragnehmer_namen(r.auftragnehmer),
         ))
         for r in sitzung.execute(select(
             B.id, B.quelle, B.quell_id, B.bekanntmachungsart, B.titel, B.auftraggeber_name, B.referenznummer,
             B.angebotsfrist, B.auftraggeber_plz, B.verfahrenskennung, B.vorgaenger_bekanntmachungen, B.kurzbeschreibung,
-            B.vergabeunterlagen_url, *_losspalten(),
+            B.vergabeunterlagen_url, B.veroeffentlicht_am, B.auftragnehmer, *_losspalten(),
         ).order_by(B.id).execution_options(yield_per=2000))
     ]
     ergebnis = Neuaufbau(zeilen=len(zeilen))
@@ -514,6 +604,9 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
         ohne = mehrdeutige_referenzen(zeilen) if art is GRUPPE else frozenset()
         if art is GRUPPE:
             ergebnis.mehrdeutig = len(ohne)
+            vtag = mehrdeutige_vergabetage(zeilen)
+            ergebnis.mehrdeutig_vtag = len(vtag)
+            ohne = ohne | vtag
         wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne, None if art is GRUPPE else gruppe_von)
         if art is GRUPPE:
             gruppe_von = dict(wurzel_von)
@@ -543,6 +636,7 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
         for i, w in wurzel_von.items():
             mitglieder[w].append(i)
         if art is GRUPPE:
+            ergebnis.ohne_gruppe = len(zeilen) - len(wurzel_von)
             ergebnis.gruppen = len(mitglieder)
             ergebnis.gruppen_mehrfach = sum(1 for m in mitglieder.values() if len(m) > 1)
             ergebnis.gruppen_quellen = sum(1 for m in mitglieder.values() if len({quelle_von[i] for i in m}) > 1)

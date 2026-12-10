@@ -20,6 +20,13 @@ Quell-ID ``<host>/vo/<kvonr>`` (dieselbe Vorlage in Ausschuss und Rat ist eine B
 ohne Vorlage. Rohdatei: ZIP mit ``eintrag.json`` (Stelle, Sitzung, Punkt, Adressen) und ``vorlage.pdf``. Kein Veröffentlichungsdatum:
 der Sitzungstag ist der Tag des Beschlusses, keine Veröffentlichung; er steht im Volltext. Je Server höchstens alle
 ``rate_limit_sekunden`` eine Anfrage, auch über Hosts derselben ``gruppe`` (gemeinsamer Server, Komm.ONE-Erfahrung).
+
+Welle 61 (09.12.2026), Sammel-Bekanntgaben (``Stelle.sammel``, bisher nur Halle (Saale)): Vergabebeschlüsse fallen dort im nicht
+öffentlichen Teil ohne Dokument; öffentlich stehen sie gesammelt in der Vorlage „Bekanntgabe der in nicht öffentlicher Sitzung
+gefassten Beschlüsse vom <Tag>“ einer späteren Sitzung. Deren PDF wird in Blöcke „zu <Nummer>“ geteilt; je Block mit Auftragnehmer
+eine Bekanntmachung (Quell-ID ``<host>/vo/<kvonr>/<Nummer>``, Rohdatei wie oben mit ``block`` in ``eintrag.json``). Ältere
+SessionNet-Fassung (``Stelle.alt``, Layout 4): Tagesordnung ``to0040`` mit Nummernzellen ``smc_tophn`` und Abschnitten „Öffentlicher
+Teil“/„Nicht öffentlicher Teil“, Beratungen ``vo0051``.
 """
 
 from __future__ import annotations
@@ -57,6 +64,16 @@ class Stelle:
     basis: str  # https://…/bi/ (mit Schrägstrich am Ende)
     ext: str = "asp"  # asp oder php
     gruppe: str | None = None  # gemeinsamer Server: Abstand über alle Hosts der Gruppe
+    alt: bool = False  # Welle 61: ältere Fassung (Tagesordnung ``to0040``, Beratungen ``vo0051``)
+    sammel: bool = False  # Welle 61: Sammel-Bekanntgaben nicht öffentlich gefasster Beschlüsse in Vergaben teilen
+
+    @property
+    def tagesordnung(self) -> str:
+        return "to0040" if self.alt else "si0057"
+
+    @property
+    def beratungen(self) -> str:
+        return "vo0051" if self.alt else "vo0053"
 
 
 # Stufe 1 (Übergabe der Recherche-Sitzung 05.12.2026, ``welle56-ratssysteme-systeme.tsv``): SessionNet außerhalb von Komm.ONE, im
@@ -196,6 +213,14 @@ STELLEN = STELLEN + (
     Stelle("ratsinfo.olfen.de", "Stadt Olfen", "NW", "https://ratsinfo.olfen.de/bi/"),  # ~2/Jahr
     Stelle("session.wilkau-hasslau.de", "Stadt Wilkau-Haßlau", "SN", "https://session.wilkau-hasslau.de/bi/", ext="php"),  # ~2/Jahr
 )
+# Stufe 4 (Welle 61, 09.12.2026): Halle (Saale), SessionNet 5.3 (Layout 4), eigener Server. Kalender, Tagesordnung (to0040), Vorlage
+# (vo0050, vo0051) und Bekanntgabe-PDFs am 09.12.2026 abgerufen (eigener User-Agent). Rund 14 Sitzungen im Monat; Probe Oktober/
+# November 2026: Vergabeausschuss 4 und 7 Vergaben, Stadtrat 1 und 2 (eine davon Rahmenvereinbarung mit 7 Partnern), Hauptausschuss
+# nur Personalsachen. Die Vergabenummern („FB 24-B-2026-046“) stehen auch bei ``ausschreibung-halle``. Kommentar: erwartete
+# Vergaben mit Auftragnehmer im Jahr (Probe hochgerechnet).
+STELLEN = STELLEN + (
+    Stelle("buergerinfo.halle.de", "Stadt Halle (Saale)", "ST", "https://buergerinfo.halle.de/", alt=True, sammel=True),  # ~80/Jahr
+)
 NACH_HOST = {s.host: s for s in STELLEN}
 QUELL_ID = re.compile(r"^(?P<host>.+?)/(?P<art>vo|si)/(?P<nr>.+)$")
 
@@ -234,6 +259,11 @@ class Punkt:
 
 def monats_url(stelle: Stelle, jahr: int, monat: int) -> str:
     return f"{stelle.basis}si0040.{stelle.ext}?__cjahr={jahr}&__cmonat={monat}&__canz=1&__cselect=0"
+
+
+def sitzungs_url(stelle: Stelle, ksinr: str) -> str:
+    """Tagesordnung einer Sitzung (``si0057``; ältere Fassung ``to0040``, dorthin leitet ``si0057`` in Halle ohnehin um)."""
+    return f"{stelle.basis}{stelle.tagesordnung}.{stelle.ext}?__ksinr={ksinr}"
 
 
 def _text(roh: str) -> str:
@@ -277,11 +307,12 @@ def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
     return list(aus.values())
 
 
-BERATUNG = re.compile(r'href="[^"]*si0057\.\w+\?__ksinr=(\d+)[^"]*"[^>]*?\btitle="Details anzeigen:\s*([^"]*?)\s+(\d{1,2})\.(\d{1,2})\.(\d{4})"')
+BERATUNG = re.compile(r'href="[^"]*(?:si0057|to0040)\.\w+\?__ksinr=(\d+)[^"]*"[^>]*?\btitle="Details anzeigen:\s*([^"]*?)\s+(\d{1,2})\.(\d{1,2})\.(\d{4})"')
 
 
 def beratungen(roh: bytes) -> list[Sitzung]:
-    """Beratungen einer Vorlage (``vo0053``): Link „Zur Sitzung …“ mit dem Titel „Details anzeigen: <Gremium> <TT.MM.JJJJ>“."""
+    """Beratungen einer Vorlage (``vo0053``): Link „Zur Sitzung …“ mit dem Titel „Details anzeigen: <Gremium> <TT.MM.JJJJ>“; ältere
+    Fassung (``vo0051``, Welle 61): Link ``to0040…__ksinr=`` mit demselben Titel."""
     seite = roh.decode("utf-8", "replace")
     aus: dict[str, Sitzung] = {}
     for m in BERATUNG.finditer(seite):
@@ -321,6 +352,44 @@ def punkte(roh: bytes, url: str) -> list[Punkt]:
             elif re.search(r"/getfile\.\w+\?", u) and _text(t) and u not in [d[0] for d in dateien]:
                 dateien.append((u, _text(t)))
         aus.append(Punkt(nummer, titel, nummer.upper().startswith("Ö"), vo_url, vo_nr, kvonr, to_url, tuple(dateien)))
+    if not aus and "smc_tophn" in seite:
+        return _punkte_alt(seite, url)
+    return aus
+
+
+# Ältere Fassung (Welle 61, Halle): Abschnittszeile „Öffentlicher Teil“/„Nicht öffentlicher Teil“ und Nummernzelle ``smc_tophn``;
+# die Dokumente stehen in einer eingeschachtelten Tabelle der Zeile (daher Abschnitte bis zur nächsten Marke statt ``<tr>``)
+_MARKE_ALT = re.compile(r'<td\b[^>]*class="[^"]*\b(smc-table-group|smc_tophn)\b[^"]*"[^>]*>(.*?)</td\s*>', re.S | re.I)
+_BETREFF_ALT = re.compile(r'<td\b[^>]*class="[^"]*\bsmc_topht\b[^"]*"[^>]*>(.*?)</td\s*>', re.S | re.I)
+
+
+def _punkte_alt(seite: str, url: str) -> list[Punkt]:
+    marken = list(_MARKE_ALT.finditer(seite))
+    aus: list[Punkt] = []
+    oeffentlich = True  # ohne Abschnittszeile: öffentlich (nicht öffentliche Punkte haben ohnehin keine Dokumente)
+    for i, m in enumerate(marken):
+        if m.group(1).lower() == "smc-table-group":
+            teil = _text(m.group(2)).lower()
+            if "öffentlich" in teil:
+                oeffentlich = not re.search(r"nicht\s*-?\s*öffentlich", teil)
+            continue
+        nr = re.match(r"\s*([0-9A-Za-zÄÖÜ]+(?:\.[0-9A-Za-z]+)*)", _text(m.group(2)))  # „9.1 Nachtrag: 24.11.2026 *“ → „9.1“
+        if not nr:
+            continue
+        abschnitt = seite[m.end(): marken[i + 1].start() if i + 1 < len(marken) else len(seite)]
+        b = _BETREFF_ALT.search(abschnitt)
+        titel = _text(re.sub(r"<!--.*?-->", " ", b.group(1), flags=re.S)) if b else ""
+        vo_url = vo_nr = kvonr = to_url = None
+        dateien: list[tuple[str, str]] = []
+        for u, t in LINK.findall(abschnitt):
+            u = urljoin(url, html_modul.unescape(u))
+            if re.search(r"/vo0050\.\w+\?__kvonr=\d+", u) and vo_url is None:
+                vo_url, vo_nr, kvonr = u, _text(t), re.search(r"__kvonr=(\d+)", u).group(1)
+            elif re.search(r"/to0050\.\w+\?__ktonr=\d+", u) and to_url is None:
+                to_url = u
+            elif re.search(r"/getfile\.\w+\?", u) and _text(t) and u not in [d[0] for d in dateien]:
+                dateien.append((u, re.sub(r"\s+\d+(?:[.,]\d+)?\s*[KM]B$", "", _text(t))))
+        aus.append(Punkt(nr.group(1), titel, oeffentlich, vo_url, vo_nr, kvonr, to_url, tuple(dateien)))
     return aus
 
 
@@ -422,7 +491,7 @@ def fliesstext(text: str) -> str:
 BESCHLUSS = re.compile(r"(?:Beschluss(?:vorschlag|antrag|empfehlung|fassung|text)?|Empfehlung|Antrag(?:\s+der\s+Verwaltung)?)\s*:\s*(.{20,1800}?)"
                        r"(?=\s(?:Sachverhalt|Begründung|Erläuterung(?:en)?|Sachdarstellung|Problembeschreibung|Finanzielle Auswirkungen|"
                        r"Haushaltsrechtliche|Anlage\(?n?\)?|Beratungsergebnis)\s*:|$)", re.I)
-_ENDE_NAME = (r"(?=\s*(?:,|;|\(|\baus\b|\bmit Sitz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
+_ENDE_NAME = (r"(?=\s*(?:,|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
               r"\bgemäß\b|\bauf\s+(?:der|Grundlage|Basis)\b|\büber\b|\bvergeben\b|\bbeauftragt\b|\bübertragen\b|\bzu\s+vergeben\b|\bzu\s+beauftragen\b|"
               r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|(?<!\bCo)(?<!\bNr)(?<!\bDr)(?<!\bEd)(?<!\bSt)(?<!\bIng)(?<!\b[A-ZÄÖÜ])\.(?:\s|$)|$))")
 FIRMA = re.compile(r"\b(?:Firma|Fa\.)\s+(?P<n>[^,;:()]{2,100}?)" + _ENDE_NAME)
@@ -450,7 +519,7 @@ ENTSCHEIDUNG = re.compile(r"Zuschlag\b.{0,120}?\berteilt|\bwurde[n]?\b.{0,160}?\
                           r"\bhat\b.{0,160}?\bden\s+(?:Auftrag|Zuschlag)\b|erhielt\s+den\s+(?:Auftrag|Zuschlag)", re.I)
 # 09.12.2026 (Lößnitz): Entlastung von Geschäftsführung/Aufsichtsrat ist keine Vergabe
 KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|Förder(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter|\bentlast(?:en|ung)\b", re.I)
-ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+Sitz\s+in\s+|\s+in\s+)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
+ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
                  r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
 _STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
 BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+Höhe\s+von)|Auftragssumme\s+von|Gesamtpreis\s+von|zu(?:m|\s+einem)\s+"
@@ -461,7 +530,7 @@ _NICHT_NAME = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|günstigst
 # Welle 57 (Allensbach, Bietertabelle): „Firma soll …“ – nur klein geschrieben („IST Internationale Spezialtiefbau GmbH“ bleibt)
 _VERB_STATT_NAME = re.compile(r"^(?:soll|sollen|kann|können|muss|müssen|hat|haben|ist|sind|wurde|wurden|erhält|erhielt|bietet|liefert)\b")
 _RECHTSFORM_ENDE = re.compile(r"^(.*?\b" + _RF + r")(?![\wäöü]).*$")
-_ABK = re.compile(r"(?:\b(?:Fa|Co|Nr|ca|bzw|Dr|Ed|St|Str|Ing|Dipl|techn|Techn|inkl|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|\b[A-Z]|\b\d{1,2})\.$")  # „des 3. Bauabschnitts“
+_ABK = re.compile(r"(?:\b(?:Fa|Co|Nr|ca|bzw|Dr|Ed|St|Str|Ing|Dipl|techn|Techn|inkl|einschl|Inh|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|\b[A-Z]|\b\d{1,2})\.$")  # „des 3. Bauabschnitts“
 _ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)|\d{5})\b.*$")
 
 
@@ -492,7 +561,7 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     name = re.sub(r"^\d{1,2}\.\d{1,2}\.\d{2,4}\s+", "", name)  # „12.11.2026 der GovConnect GmbH“
     name = re.sub(r"^(?:(?:an|der|die|den|das|dem)\s+)*(?:(?:günstigste[nr]?|wirtschaftlichste[nr]?)\s+)?(?:Bieter(?:in)?|Bietergemeinschaft|Firma|Fa\.)?\s*",
                   "", name, flags=re.I)
-    name = re.sub(r"^(?:Anbieter(?:in)?|Auftragnehmer(?:in)?)\s+", "", name)
+    name = re.sub(r"^(?:Anbieter(?:in)?|Auftragnehmer(?:in)?|Unternehmen)\s+", "", name)  # Welle 61: „an das Unternehmen AWO SPI GmbH“
     if re.match(r"(?:Planungs)?[Bb]üros?\s+", name) and re.search(r"Ingenieur|Architekt|GmbH|mbH|\bAG\b|\bKG\b|Partner", name):
         name = re.sub(r"^(?:Planungs)?[Bb]üros?\s+", "", name)  # „Büro Sack & Partner GmbH“ → „Sack & Partner GmbH“
     rest = satz[m.end("n"):]
@@ -566,6 +635,114 @@ def auftragnehmer(text: str, titel: str = "") -> Ergebnis | None:
     return e[0] if e else None
 
 
+# --- Sammel-Bekanntgaben (Welle 61) ------------------------------------------------------------------------------------
+
+# „Bekanntgabe der in nicht öffentlicher Sitzung gefassten Beschlüsse (vom 22.10.2026)“
+SAMMEL = re.compile(r"bekanntgabe\b.{0,60}?\bnicht\s*-?\s*öffentliche[nr]?\s+sitzung(?:en)?\b.{0,40}?\bgefasste[nr]?\s+beschl", re.I | re.S)
+SAMMEL_SEITEN = 60  # Bekanntgaben des Stadtrats können lang sein; die Blöcke stehen über das ganze PDF verteilt
+# Block-Anfang: Zeile „zu 12.2“ (auch „zu TOP 12.2:“, „zu Ö 12.2“); auf derselben Zeile höchstens der Anfang des Gegenstands.
+# Kein Betrag („zu 2.317.137,99 €“) und kein Satzrest („zu 5 Jahren“)
+_BLOCK = re.compile(r"^[ \t]*zu[ \t]+(?:TOP[ \t]+)?(?:[ÖN][ \t]*)?(?P<nr>\d{1,3}(?:\.\d{1,3}){0,3})(?![\d,.])[ \t]*:?[ \t]*"
+                    r"(?P<rest>(?:(?:Vergabe|Beschluss|Auftrag|Zuschlag)[^\n]*)?)[ \t]*$", re.M | re.I)
+# Somacos-Kasten am Rand der ersten Seite („TOP: 5.1 Vorlagen-Nummer: … Datum: … Verfasser: … Plandatum:“): landet im Text mitten
+# im ersten Block
+_INFOKASTEN = re.compile(r"(?m)^[ \t]*TOP:[ \t]*\n(?:[^\n]*\n){0,24}?[ \t]*Plandatum:[^\n]*(?:\n|$)")
+# Unterschrift am Ende („____ Dr. … Ausschussvorsitzender“); nicht der Strich vor „Beschluss:“ im Block
+_UNTERSCHRIFT = re.compile(r"\n[ \t]*_{8,}[ \t]*\n(?![ \t]*Beschluss)(?:[^\n]{0,80}\n?){0,4}\s*$")
+# Vergabe-Wort im Beschluss eines Blocks: enger als ``VERB`` („der durch die HWS GmbH zu beauftragende Anteil“ ist kein Auftrag)
+_SAMMEL_VERB = re.compile(r"Zuschl[aä]ge?\b|\bvergeb|\bvergibt|\bvergab|\bbeauftragt\b|\bzu\s+beauftragen\b|\bAuftrag\b.{0,80}?\berteil", re.I)
+# Vergabenummer am Anfang des Gegenstands („FB 66-B-2026-005 - Stadt Halle (Saale) - …“, „FB 24.1-L-03/2026: …“)
+_REFERENZ = re.compile(r"^(?:[A-ZÄÖÜ]{1,6}\s+)?\d[\w./]*(?:-[\w./]+)+")
+
+
+@dataclass(frozen=True)
+class Block:
+    nummer: str  # TOP der nicht öffentlichen Sitzung („12.2“)
+    kopf: str  # Gegenstand („Vergabebeschluss: FB 66-B-2026-005 - Stadt Halle (Saale) - …“)
+    vorlage: str | None  # Vorlage der nicht öffentlichen Sitzung („VIII/2026/02991“)
+    beschluss: str  # Beschlusstext
+    text: str  # der ganze Block (Volltext)
+    beschluss_zeilen: tuple[str, ...] = ()  # Beschluss zeilenweise (Anschriftenliste bei Rahmenvereinbarungen mit mehreren Partnern)
+
+
+def ist_sammel(p: Punkt) -> bool:
+    """Öffentliche Sammel-Bekanntgabe mit Vorlage bzw. Dokument (der Oberpunkt ohne Vorlage zählt nicht)."""
+    return p.oeffentlich and bool(SAMMEL.search(p.titel)) and bool(p.vo_url or p.dateien)
+
+
+def sammel_bloecke(text: str) -> list[Block]:
+    """Blöcke „zu <Nummer>“ einer Sammel-Bekanntgabe (Text des PDF); Einleitung davor fällt weg. Doppelte Nummern (Bekanntgabe
+    zweier Sitzungen) bekommen „_2“ usw."""
+    t = _INFOKASTEN.sub("\n", text.replace("\xa0", " "))
+    marken = list(_BLOCK.finditer(t))
+    aus: list[Block] = []
+    gezaehlt: dict[str, int] = {}
+    for i, m in enumerate(marken):
+        roh = t[m.start(): marken[i + 1].start() if i + 1 < len(marken) else len(t)]
+        if i + 1 == len(marken):
+            roh = _UNTERSCHRIFT.sub("\n", roh)
+        inhalt = m.group("rest") + "\n" + roh[m.end() - m.start():]
+        teile = re.split(r"(?m)^[ \t]*Beschluss(?:text)?[ \t]*:[ \t]*", inhalt, maxsplit=1)
+        kopf_roh, beschluss = (teile[0], teile[1]) if len(teile) == 2 else (inhalt, inhalt)
+        v = re.search(r"\bVorlage\s*:\s*(\S+)", kopf_roh)
+        kopf = fliesstext(re.sub(r"_{5,}", " ", kopf_roh[:v.start()] if v else kopf_roh))
+        nr = m.group("nr")
+        gezaehlt[nr] = gezaehlt.get(nr, 0) + 1
+        if gezaehlt[nr] > 1:
+            nr = f"{nr}_{gezaehlt[nr]}"
+        zeilen = [z.strip() for z in roh.split("\n")]
+        aus.append(Block(nr, kopf, v.group(1) if v else None, fliesstext(beschluss),
+                         "\n".join(z for z in zeilen if z and not re.fullmatch(r"_{5,}", z)),
+                         tuple(z.strip() for z in beschluss.split("\n") if z.strip())))
+    return aus
+
+
+_STRASSE_ZEILE = re.compile(r"^[A-ZÄÖÜ][\wäöüß.\- ]*?(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|markt)\s*\d+\s*[a-z]?$", re.I)
+_PLZ_ZEILE = re.compile(r"^(?:D-)?\d{5}\s+[A-ZÄÖÜ]")
+
+
+def _anschriftenliste(zeilen: Iterable[str], satz: str) -> list[Ergebnis]:
+    """„… an die Unternehmen: Pro Altura Inh. Hannes Proft / Industriestraße 28 / 04229 Leipzig / Fa. Hoenow-Baumservice GbR / …“
+    (Stadtrat Halle 25.11.2026): je Name eine Zeile vor Straße und PLZ/Ort."""
+    z = list(zeilen)
+    aus: list[Ergebnis] = []
+    for i in range(len(z) - 2):
+        if _STRASSE_ZEILE.match(z[i + 1]) and _PLZ_ZEILE.match(z[i + 2]) and not _PLZ_ZEILE.match(z[i]) and not _STRASSE_ZEILE.match(z[i]):
+            name = re.sub(r"^(?:Firma|Fa\.)\s+", "", z[i]).strip(" ,;")
+            if len(name) >= 3 and re.search(r"[A-ZÄÖÜa-zäöü]{2}", name) and not name.endswith(":") and name not in [e.auftragnehmer for e in aus]:
+                aus.append(Ergebnis(name, z[i + 2].strip(" ,;"), None, satz))
+    return aus
+
+
+def block_titel(b: Block) -> str:
+    """Gegenstand des Blocks ohne vorangestelltes „Vergabebeschluss:“."""
+    return re.sub(r"^(?:Vergabe)?beschluss\s*:\s*", "", b.kopf, flags=re.I).strip() or b.kopf
+
+
+def block_referenz(b: Block) -> str | None:
+    """Vergabenummer am Anfang des Gegenstands (mindestens zwei Zahlengruppen), sonst die Vorlage der nicht öffentlichen Sitzung."""
+    m = _REFERENZ.match(block_titel(b))
+    if m and len(re.findall(r"\d+", m.group(0))) >= 2:
+        return m.group(0).rstrip(".,:;-/")
+    return b.vorlage
+
+
+def sammel_auftragnehmer(b: Block) -> list[Ergebnis]:
+    """Auftragnehmer eines Blocks: Gegenstand nach Vergabe (ausdrücklich „Vergabe…“ oder ``KANDIDAT`` ohne ``KEIN_KANDIDAT``) bzw.
+    „Zuschlag“ im Beschluss, kein Ausschluss-Titel (``AUS_TITEL``); im Beschluss die Sätze mit Zuschlag/Vergabe/Beauftragung."""
+    titel = block_titel(b)
+    vergabe = re.match(r"\s*(?:Vergabe|Auftragsvergabe|Zuschlag)", b.kopf, re.I) or (KANDIDAT.search(b.kopf) and not KEIN_KANDIDAT.search(b.kopf))
+    if not (vergabe or re.search(r"Zuschl[aä]g", b.beschluss)) or AUS_TITEL.search(titel):
+        return []
+    # Mehrere Partner als Anschriftenliste (Name / Straße / PLZ Ort): vollständiger als die Sätze; der Satz mit dem Vergabe-Wort gilt
+    # als Beschluss
+    satz = next((s for s in _saetze(b.beschluss) if _SAMMEL_VERB.search(s)), None)
+    liste = _anschriftenliste(b.beschluss_zeilen, satz[:600]) if satz else []
+    if len(liste) >= 2:
+        return liste
+    return _in_saetzen(b.beschluss[:8000], _SAMMEL_VERB.search) or liste
+
+
 # --- Parser ------------------------------------------------------------------------------------------------------------
 
 
@@ -574,6 +751,8 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     stelle = NACH_HOST.get(meta["host"])
     if stelle is None:
         raise ValueError(f"{KENNUNG}: {meta['host']} ist keine angebundene Stelle")
+    if meta.get("block"):
+        return _bekanntmachung_block(rohdaten, meta, pdf, stelle, abgerufen_am)
     titel = meta["titel"]
     text = text_des_eintrags(pdf, top)
     alle = alle_auftragnehmer(text, titel)
@@ -603,6 +782,48 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         veroeffentlicht_am=None,  # Sitzungstag = Beschluss, keine Veröffentlichung (steht im Volltext)
         volltext=volltext,
         volltext_quelle="pdf" if pdf else "seite",
+        bundesland=stelle.land,
+        land="DE",
+    )
+
+
+def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle: Stelle, abgerufen_am: datetime) -> Bekanntmachung:
+    """Ein Block einer Sammel-Bekanntgabe (Welle 61): Titel = Gegenstand, Volltext = der Block. Kein Veröffentlichungsdatum (der Tag
+    der Bekanntgabe-Sitzung und der Beschlusstag stehen im Volltext, Nutzerentscheidung 05.12.2026)."""
+    if pdf is None:
+        raise ValueError(f"{KENNUNG}: {meta['quell_id']} ohne Bekanntgabe-PDF")
+    b = next((x for x in sammel_bloecke(pdf_text(pdf, SAMMEL_SEITEN)) if x.nummer == meta["block"]), None)
+    if b is None:
+        raise ValueError(f"{KENNUNG}: {meta['quell_id']}: Block „zu {meta['block']}“ nicht im PDF")
+    alle = sammel_auftragnehmer(b)
+    if not alle:
+        raise ValueError(f"{KENNUNG}: {meta['quell_id']} ohne Auftragnehmer im Beschluss")
+    e, titel = alle[0], block_titel(b)
+    vom = re.search(r"\bvom\s+(\d{1,2}\.\d{1,2}\.\d{4})", meta.get("bekanntgabe_titel") or "")
+    kopf = [f"Beauftragtes Unternehmen: {x.auftragnehmer}" + (f", {x.ort}" if x.ort else "") for x in alle]
+    kopf += [f"Beschluss: {s}" for s in dict.fromkeys(x.satz for x in alle)]
+    kopf += [f"Beschluss in nicht öffentlicher Sitzung" + (f" vom {vom.group(1)}" if vom else "")
+             + f", Tagesordnungspunkt {b.nummer.split('_')[0]}" + (f", Vorlage {b.vorlage}" if b.vorlage else ""),
+             f"Bekanntgabe: {meta['gremium']} am {date.fromisoformat(meta['sitzung']).strftime('%d.%m.%Y')}, Tagesordnungspunkt "
+             f"{meta['nummer']}" + (f", Vorlage {meta['vo_nr']}" if meta.get("vo_nr") else "")]
+    volltext = "\n".join(kopf) + "\n\n" + b.text
+    ordnung = h.vergabeordnung(b.beschluss[:3000])
+    return h.bekanntmachung(
+        rohdaten,
+        quelle=KENNUNG,
+        quell_id=meta["quell_id"],
+        quell_url=meta.get("vo_url") or meta["sitzung_url"],
+        abgerufen_am=abgerufen_am,
+        bekanntmachungsart=_V,
+        titel=titel,
+        auftraggeber_name=stelle.name,
+        referenznummer=block_referenz(b),
+        vergabeordnung=ordnung,
+        auftragsart=wb._auftragsart(ordnung, titel, e.satz),
+        auftragswert=e.betrag if len(alle) == 1 else None,  # mehrere Lose/Auftragnehmer: kein gemeinsamer Wert
+        veroeffentlicht_am=None,
+        volltext=volltext,
+        volltext_quelle="pdf",
         bundesland=stelle.land,
         land="DE",
     )
@@ -683,7 +904,7 @@ class RatssystemeAdapter(h.ListenAdapter):
             self._fertig.add(schluessel)
         yield [h.Eintrag(schluessel=f"{stelle.host}/si/{s.ksinr}",
                          daten={"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium,
-                                "url": f"{stelle.basis}si0057.{stelle.ext}?__ksinr={s.ksinr}", "quell_id_aus_detail": True})
+                                "url": sitzungs_url(stelle, s.ksinr), "quell_id_aus_detail": True})
                for s in vergangen]
 
     def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
@@ -697,7 +918,11 @@ class RatssystemeAdapter(h.ListenAdapter):
         antwort = self._get(d["url"])
         h.antwort_pruefen(antwort, f"Sitzung {auftrag.schluessel}")
         aus = []
+        stelle = NACH_HOST[d["host"]]
         for p in punkte(antwort.content, d["url"]):
+            if stelle.sammel and ist_sammel(p):
+                aus += self._sammel_rohdateien(d, p, self._gesehen)
+                continue
             if not ist_kandidat(p):
                 continue
             qid = self._qid(d, p)
@@ -738,6 +963,36 @@ class RatssystemeAdapter(h.ListenAdapter):
         return Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf, top), dateiname=self.dateiname(qid),
                         quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"]))
 
+    def _sammel_rohdateien(self, d: dict, p: Punkt, gesehen: set[str] | None) -> list[Rohdatei]:
+        """Sammel-Bekanntgabe (Welle 61): Vorlage-PDF in Blöcke teilen, je Block mit Auftragnehmer eine Rohdatei (Quell-ID der Vorlage
+        bzw. des Punkts plus Block-Nummer). ``gesehen``: Quell-IDs, die übergangen und ergänzt werden (None: alle, Golden-Prüfung)."""
+        stelle, basis = NACH_HOST[d["host"]], self._qid(d, p)
+        dateien = list(p.dateien)
+        if not dateien and p.vo_url:
+            a = self._get(p.vo_url)
+            h.antwort_pruefen(a, f"Vorlage {basis}")
+            dateien = dateien_der_seite(a.content, p.vo_url)
+        datei = vorlage_datei(dateien)
+        if not datei:
+            return []
+        a = self._get(datei)
+        h.antwort_pruefen(a, f"Dokument {basis}")
+        if a.content[:5] != b"%PDF-":
+            return []
+        pdf, aus = a.content, []
+        for b in sammel_bloecke(pdf_text(pdf, SAMMEL_SEITEN)):
+            qid = f"{basis}/{b.nummer}"
+            if (gesehen is not None and qid in gesehen) or not sammel_auftragnehmer(b):
+                continue
+            if gesehen is not None:
+                gesehen.add(qid)
+            meta = {"quell_id": qid, "host": stelle.host, "titel": block_titel(b), "block": b.nummer, "bekanntgabe_titel": p.titel,
+                    "nummer": p.nummer, "vo_nr": p.vo_nr, "vo_url": p.vo_url, "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"],
+                    "gremium": d["gremium"], "sitzung_url": d["url"]}
+            aus.append(Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf), dateiname=self.dateiname(qid),
+                                quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"])))
+        return aus
+
     def einzel_laden(self, qid: str, version: int | None = None) -> tuple[bytes, str]:
         """Golden-Prüfung (Nachtlauf 06.12.2026: ohne sie lud die Prüfung die Vorlagenseite statt des Bündels, 0 von 24): Beratungen der
         Vorlage (``vo0053``) → Sitzungen ab der ältesten (wie im Lauf, der die erste Beratung nimmt) → Punkt mit der Vorlage →
@@ -746,17 +1001,24 @@ class RatssystemeAdapter(h.ListenAdapter):
         if m is None or m["art"] != "vo":
             raise ValueError(f"{KENNUNG}: Golden-Prüfung nur für Quell-IDs mit Vorlage, nicht {qid!r}")
         stelle = NACH_HOST[m["host"]]
-        url = f"{stelle.basis}vo0053.{stelle.ext}?__kvonr={m['nr']}"
+        kvonr, _, block = m["nr"].partition("/")  # Welle 61: Block einer Sammel-Bekanntgabe „<kvonr>/<Nummer>“
+        url = f"{stelle.basis}{stelle.beratungen}.{stelle.ext}?__kvonr={kvonr}"
         antwort = self._get(url)
         h.antwort_pruefen(antwort, f"Beratungen {qid}")
         heute = h.heute_berlin()
         for s in sorted((s for s in beratungen(antwort.content) if s.tag < heute), key=lambda s: s.tag):
-            d = {"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium,
-                 "url": f"{stelle.basis}si0057.{stelle.ext}?__ksinr={s.ksinr}"}
+            d = {"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium, "url": sitzungs_url(stelle, s.ksinr)}
             a = self._get(d["url"])
             h.antwort_pruefen(a, f"Sitzung {stelle.host}/si/{s.ksinr}")
             for p in punkte(a.content, d["url"]):
-                if p.kvonr == m["nr"] and ist_kandidat(p) and (roh := self._rohdatei(d, p)) is not None:
+                if p.kvonr != kvonr:
+                    continue
+                if block:
+                    if stelle.sammel and ist_sammel(p):
+                        for roh in self._sammel_rohdateien(d, p, None):
+                            if roh.quell_id == qid:
+                                return roh.inhalt, roh.quell_url
+                elif ist_kandidat(p) and (roh := self._rohdatei(d, p)) is not None:
                     return roh.inhalt, roh.quell_url
         raise RuntimeError(f"{qid}: in keiner Beratung als Vergabe mit Auftragnehmer gefunden")
 
@@ -769,7 +1031,8 @@ class RatssystemeAdapter(h.ListenAdapter):
             raise ValueError(f"{KENNUNG}: Quell-ID {qid!r} unbekannter Form")
         art, nr = m["art"], m["nr"]
         stelle = NACH_HOST[m["host"]]
-        return f"{stelle.basis}vo0050.{stelle.ext}?__kvonr={nr}" if art == "vo" else f"{stelle.basis}si0057.{stelle.ext}?__ksinr={nr.split('/')[0]}"
+        nr = nr.split("/")[0]  # Welle 61: Block einer Sammel-Bekanntgabe („<kvonr>/<Nummer>“) bzw. Punkt der Sitzung
+        return f"{stelle.basis}vo0050.{stelle.ext}?__kvonr={nr}" if art == "vo" else sitzungs_url(stelle, nr)
 
     def gesamtzahl(self) -> tuple[int, str, int]:
         return 0, f"Ratssysteme (SessionNet), {len(STELLEN)} Systeme: keine Gesamtzahl (Vergaben nur über die Tagesordnungen)", 0

@@ -44,6 +44,15 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   bleiben getrennt (Lose). Nur für Gruppen; Verfahren folgen den Gruppen.
 * ``adresse``: Kennung der Bekanntmachung auf ihrer Plattform (``kennungen``): bei Plattformen die Quell-ID, beim DÖE
   aus der Adresse der Vergabeunterlagen. Braucht weder Vergabenummer noch Frist (Messung 28.11.2026, Abschnitt 9).
+* ``titel_vtag``: nur Vergabebekanntmachungen: Titel + Kalendertag der Veröffentlichung laut Quelle (``veroeffentlicht_am``,
+  nie der Eingang bei uns) + Auftraggeber, nur bei kennzeichnendem Titel (``titel_kennzeichnend``). Vergaben haben meist
+  keine Frist und oft keine gemeinsame Nummer: DÖE und DTVP führten „Ex-Post: Vergabe von Dienstleistungen zur
+  Betriebsführung des Abwassernetzes der Samtgemeinde Ilmenau“ (26.11.2026) getrennt (10.12.2026). Eine Plattform
+  veröffentlicht die Lose eines Verfahrens oft am selben Tag unter demselben Titel (Nürnberg „Baumlieferung Herbst 2026 /
+  Frühjahr 2027“: service.bund und DÖE je Dutzende Lose): Führt eine Quelle unter dem Schlüssel mehrere Bekanntmachungen,
+  verbindet er gar nichts (``verbund.mehrdeutige_vergabetage``). Er verbindet auch keine Gruppen, in denen dieselbe Quelle
+  verschiedene Bekanntmachungen führt oder deren beauftragte Unternehmen kein Wort teilen (``auftragnehmer_konflikt``,
+  ``verbund.VTAG_ARTEN``).
 
 Schutz gegen vermischte Lose (``verbund._Merkmale``): Zwei Zeilen kommen über keinen Schlüssel in dieselbe Gruppe, wenn
 eine Plattform sie unter verschiedenen Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel führt, auch
@@ -129,6 +138,8 @@ class Angaben:
     losbezeichnung: str = ""
     vergabeunterlagen_url: str | None = None
     losangaben: tuple[tuple[str, str], ...] = ()  # (Art, Wert) aus CPV und Texten (``losangaben``)
+    veroeffentlicht_am: datetime | None = None  # Veröffentlichung laut Quelle (``titel_vtag``), nie der Eingang
+    auftragnehmer: tuple[str, ...] = ()  # Namen der beauftragten Unternehmen (Spalte ``auftragnehmer``)
 
     @classmethod
     def aus(cls, obj, *, plz: str | None = None) -> "Angaben":
@@ -153,6 +164,8 @@ class Angaben:
             losangaben=losangaben(
                 obj.quelle, obj.quell_id, obj.bekanntmachungsart, obj.titel, getattr(obj, "cpv_codes", None), getattr(obj, "leistungstext", None), getattr(obj, "volltext", None)
             ),
+            veroeffentlicht_am=getattr(obj, "veroeffentlicht_am", None),
+            auftragnehmer=auftragnehmer_namen(getattr(obj, "auftragnehmer", None)),
         )
 
 
@@ -377,6 +390,29 @@ def _auftragnehmer(volltext: str) -> list[str]:
     return [w[:8] for w in woerter if len(w) >= 3 and w not in _AUFTRAGNEHMER_ALLGEMEIN and not w.isdigit()]
 
 
+def auftragnehmer_namen(liste) -> tuple[str, ...]:
+    """Namen aus der Spalte ``auftragnehmer`` (Liste von dicts) bzw. dem Modell (``Auftragnehmer``)."""
+    namen = []
+    for eintrag in liste or ():
+        name = eintrag.get("name") if isinstance(eintrag, dict) else getattr(eintrag, "name", None)
+        if name and name.strip():
+            namen.append(name.strip())
+    return tuple(namen)
+
+
+def firmenwoerter(namen: Iterable[str]) -> frozenset[str]:
+    """Kennzeichnende Wörter der beauftragten Unternehmen (ohne GmbH, Firma, Bietergemeinschaft …), auf 8 Zeichen gekürzt
+    wie bei ``_auftragnehmer``."""
+    return frozenset(
+        w[:8] for n in namen for w in normalisieren(n).split() if len(w) >= 3 and w not in _AUFTRAGNEHMER_ALLGEMEIN and not w.isdigit()
+    )
+
+
+def auftragnehmer_konflikt(a: frozenset[str] | set[str], b: frozenset[str] | set[str]) -> bool:
+    """Beide Seiten nennen beauftragte Unternehmen (``firmenwoerter``), aber kein gemeinsames Wort: verschiedene Aufträge."""
+    return bool(a and b and not a & b)
+
+
 def losangaben(
     quelle: str, quell_id: str, art: str, titel: str | None, cpv: Iterable[str] | None, leistungstext: str | None, volltext: str | None
 ) -> tuple[tuple[str, str], ...]:
@@ -482,7 +518,22 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         # verbindet dasselbe Los, wenn die Titel-Schlüssel wegen anderer Lose der Plattform nicht verbinden (verbund.LOS_ARTEN)
         frist = a.angebotsfrist.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M") if a.angebotsfrist else ""
         schluessel.append(("titel_los", _kuerzen(f"tlos:{praefix}{titel}|{frist}|{ref}|{a.losbezeichnung}")))
+    if praefix and (vtag := vergabetag_schluessel(a)):
+        # Vergaben ohne gemeinsame Nummer und ohne Frist; nur mit Prüfung von Quelle und Auftragnehmer (verbund.VTAG_ARTEN)
+        schluessel.append(("titel_vtag", vtag))
     return schluessel
+
+
+def vergabetag_schluessel(a: Angaben) -> str | None:
+    """Schlüssel ``titel_vtag`` einer Vergabebekanntmachung: Titel + Tag der Veröffentlichung laut Quelle (deutsche Zeit) +
+    Auftraggeber; None ohne Veröffentlichungsdatum, ohne Auftraggeber oder bei nicht kennzeichnendem Titel („Bauleistungen“)."""
+    if a.bekanntmachungsart != "vergabebekanntmachung" or a.veroeffentlicht_am is None:
+        return None
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
+    auftraggeber = normalisieren(a.auftraggeber_name)
+    if not auftraggeber or not titel_kennzeichnend(titel):
+        return None
+    return _kuerzen(f"tv:{STUFE[a.bekanntmachungsart]}:{titel}|{fristtag(a.veroeffentlicht_am)}|{auftraggeber}")
 
 
 # Wörter, die einen Auftraggeber nicht kennzeichnen (normalisiert); Vergleich über die ersten 6 Zeichen
