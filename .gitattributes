@@ -158,3 +158,5 @@ tests/fixtures/bi-medien/** -text
 tests/fixtures/tu-dresden-vergaben/** -text
 # Quellfehler des Nachtlaufs 03.12.2026 (echte Rohdateien)
 tests/fixtures/quellfehler-0412/** -text
+# Zuschläge der Healy-Hudson-Bieteranwendung über bayvebe (11.12.2026)
+tests/fixtures/zuschlag-deeplink/** -text

@@ -144,6 +144,10 @@ echo "== alle Ketten fertig ($(date '+%T'))"
 # Sperrgedächtnis (03.12.2026): welche Hosts uns sperren und bis zur nächsten Probe ausgelassen werden
 echo "== sperren"
 cli sperren || echo "sperren mit Fehler beendet"
+# Gewinner der Zuschlagsmeldungen …/awardnotice (11.12.2026, Nutzer: „Ja, probieren“): Zuschlagsliste der Deutschen eVergabe über die
+# anonyme Sitzung der Bieteranwendung; rund 10 Abrufe. Ein Fehler hier lässt den Nachtlauf weiterlaufen (Gewinner kommen dann morgen).
+echo "== zuschlag-nachladen ($(date '+%T'))"
+cli zuschlag-nachladen | grep -E '^(Zuschlag-Nachladen|  Abbruch)' || echo "zuschlag-nachladen mit Fehler beendet"
 
 echo "== sync ($(date '+%T'))"
 cli sync --modus zeitplan

@@ -20,6 +20,7 @@ des Projektraums nicht zeigt. Der Server-Import ergänzt damit die leeren Felder
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 
 BEGLEIT_ART = "bekanntmachung"
@@ -77,9 +78,37 @@ def ist_verfahren_status_id(quell_id: str) -> bool:
     return quell_id.endswith(f"#{VERFAHREN_ART}")
 
 
+# Zuschlag der Bieteranwendung der Deutschen eVergabe (11.12.2026, ``zuschlag_nachladen.py``): der Listeneintrag mit den
+# bezuschlagten Unternehmen als ``<GUID>.zuschlag.json`` unter ``raw/bieterzugang-zuschlag/`` (Status-ID ``<GUID>#zuschlag``).
+# Keine eigene Bekanntmachung: der Import ordnet ihn über die GUID im Deeplink der Zuschlagsmeldungen zu (``importer/zuschlag.py``).
+ZUSCHLAG_ART = "zuschlag"
+ZUSCHLAG_QUELLE = "bieterzugang-zuschlag"
+ZUSCHLAG_MUSTER = re.compile(rf"^(?P<id>.+)\.{ZUSCHLAG_ART}(?:\.(?P<zaehler>\d+))?\.json$")
+
+
+def zuschlag_dateiname(guid: str) -> str:
+    return f"{sicher(guid)}.{ZUSCHLAG_ART}.json"
+
+
+def zuschlag_status_id(guid: str) -> str:
+    return f"{guid}#{ZUSCHLAG_ART}"
+
+
+def ist_zuschlag_status_id(quell_id: str) -> bool:
+    return quell_id.endswith(f"#{ZUSCHLAG_ART}")
+
+
+def zuschlag_zerlegen(name: str) -> tuple[str, int] | None:
+    """(GUID im Dateinamen, Zählsuffix) einer Zuschlagsdatei oder None."""
+    treffer = ZUSCHLAG_MUSTER.match(name)
+    if not treffer:
+        return None
+    return treffer.group("id"), int(treffer.group("zaehler") or 1)
+
+
 def ist_begleit_id(quell_id: str) -> bool:
-    """Status-ID einer Begleitdatei jeder Art (PDF oder Verfahrensangaben), keine Bekanntmachung."""
-    return ist_status_id(quell_id) or ist_verfahren_status_id(quell_id)
+    """Status-ID einer Begleitdatei jeder Art (PDF, Verfahrensangaben, Zuschlag), keine Bekanntmachung."""
+    return ist_status_id(quell_id) or ist_verfahren_status_id(quell_id) or ist_zuschlag_status_id(quell_id)
 
 
 def verfahren_zerlegen(name: str) -> tuple[str, int] | None:
@@ -91,11 +120,17 @@ def verfahren_zerlegen(name: str) -> tuple[str, int] | None:
 
 
 def ist_begleitdatei(name: str) -> bool:
-    return zerlegen(name) is not None or verfahren_zerlegen(name) is not None
+    return zerlegen(name) is not None or verfahren_zerlegen(name) is not None or zuschlag_zerlegen(name) is not None
 
 
 def inhalt_pruefen(dateiname: str, inhalt: bytes) -> str | None:
     """Fehlertext, wenn der Inhalt nicht zur Art der Begleitdatei passt, sonst None."""
+    if zuschlag_zerlegen(dateiname) is not None:
+        try:
+            daten = json.loads(inhalt)
+        except ValueError:
+            return "Zuschlag ist kein JSON"
+        return None if isinstance(daten, dict) and isinstance(daten.get("awardedSuppliers"), list) else "Zuschlag ohne awardedSuppliers"
     if verfahren_zerlegen(dateiname) is not None:
         return None if b"<html" in inhalt[:4096].lower() else "Verfahrensangaben sind keine HTML-Seite"
     return None if ist_pdf(inhalt) else "Begleitdatei ist kein PDF"

@@ -565,7 +565,9 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
 #   Ausschreibung, nicht die Vergabe (Probe 09.12.2026: Text der Ausschreibung mit Angebotsfrist, kein Auftragnehmer); die
 #   Zuschläge haben im Portal eigene GUIDs und Nummern (6.389 Rohdateien: keine Nummer in V und Z zugleich), und nur 4 von 214
 #   Vergaben fanden einen gleichnamigen Zuschlag in der Liste Z. Der Deeplink selbst führt in die Bieter-Anwendung (am
-#   09.12.2026 HTTP 503 „Wartungsarbeiten“ mit ``Retry-After: 3600``).
+#   09.12.2026 HTTP 503 „Wartungsarbeiten“ mit ``Retry-After: 3600``; 11.12.2026: HTTP 302 auf die Trefferliste
+#   ``dashboard_off/<GUID>``). Den Gewinner übernimmt ``importer/zuschlag.py`` aus dem bayvebe-Zuschlag derselben GUID bzw. aus
+#   der Zuschlagsliste der Bieteranwendung (``crawler/zuschlag_nachladen.py``).
 #
 # Nicht abgerufen: gesperrte Hosts (``GESPERRT``, ``docs/sperren.md``), Hosts im Sperrgedächtnis, Bieter-Anwendungen mit
 # Anmeldung bzw. JavaScript (Healy Hudson ``evergabe.bieter``: Hamburg, DB, evergabe.bayern, KfW …) und AI-NetServer-Seiten

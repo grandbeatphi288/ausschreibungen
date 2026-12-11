@@ -77,7 +77,7 @@ from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
 from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import ausgeschlossen, felder, quellen, verbund, volltext
+from ausschreibungen.importer import ausgeschlossen, felder, quellen, verbund, volltext, zuschlag
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
@@ -155,6 +155,7 @@ class Ergebnis:
     quellenfehlerbeispiele: list[dict] = field(default_factory=list)
     begleitdateien: int = 0  # Bekanntmachungs-PDFs und Verfahrensangaben (kein eigener Datensatz)
     volltext_uebernommen: dict[str, int] = field(default_factory=dict)  # vom Datenservice, je Plattform
+    auftragnehmer_uebernommen: dict[str, int] = field(default_factory=dict)  # Zuschlag über den Deeplink (zuschlag.py), je Ziel
     dauer_s: float = 0.0
     je_quelle: dict[str, dict[str, int]] = field(default_factory=dict)
     fehlerbeispiele: list[dict] = field(default_factory=list)
@@ -185,6 +186,7 @@ class Ergebnis:
             "aktualisiert": self.aktualisiert,
             "begleitdateien": self.begleitdateien,
             "volltext_uebernommen": self.volltext_uebernommen,
+            "auftragnehmer_uebernommen": self.auftragnehmer_uebernommen,
             "nicht_bewegt": self.nicht_bewegt,
             "dauer_s": round(self.dauer_s, 1),
             "last": self.last,
@@ -547,6 +549,14 @@ def _lauf(
                     relativ = pfad.relative_to(wurzel)
                     quelle = relativ.parts[0]
                     ergebnis.verarbeitet += 1
+                    if begleit.zuschlag_zerlegen(pfad.name) is not None:
+                        # Zuschlag der Bieteranwendung (11.12.2026): kein eigener Datensatz; am Ende des Laufs ergänzt er die
+                        # Zuschlagsmeldungen derselben GUID (``zuschlag.uebernehmen`` über den Begleitindex)
+                        ergebnis.begleitdateien += 1
+                        ergebnis.zaehlen(quelle, "zuschlag")
+                        if archiv is not None:
+                            archivieren(pfad, archiv / relativ)
+                        continue
                     verfahren = begleit.verfahren_zerlegen(pfad.name)
                     if verfahren is not None:
                         # Verfahrensangaben (cosinex): kein eigener Datensatz. Kamen sie nach der Bekanntmachung (Nachladen
@@ -634,6 +644,11 @@ def _lauf(
                         melden(f"  … {ergebnis.verarbeitet} Dateien, {ergebnis.neu} neu, {ergebnis.fehler} Fehler")
                 ergebnis.volltext_uebernommen = volltext.vom_datenservice(sitzung, kennung)
                 sitzung.commit()
+                if kennung in zuschlag.KENNUNGEN:
+                    # Zuschlagsmeldungen mit Deeplink in die Bieteranwendung: Gewinner aus dem Zuschlag derselben GUID (11.12.2026)
+                    an = zuschlag.uebernehmen(sitzung, zuschlagsliste=lambda guid: index.zuschlag(guid, umgezogen))
+                    ergebnis.auftragnehmer_uebernommen = {k: n for k, n in an.items() if k.startswith("gefuellt")}
+                    sitzung.commit()
             finally:
                 ergebnis.dauer_s = time.monotonic() - start
                 messer.__exit__(None, None, None)
@@ -707,11 +722,16 @@ def zusammenfassung(ergebnis: Ergebnis) -> str:
     )
     if ergebnis.begleitdateien:
         verfahren = sum(z.get("verfahrensangaben", 0) for z in ergebnis.je_quelle.values())
-        text += f"; {ergebnis.begleitdateien - verfahren} Bekanntmachungs-PDFs"
+        zuschlaege = sum(z.get("zuschlag", 0) for z in ergebnis.je_quelle.values())
+        text += f"; {ergebnis.begleitdateien - verfahren - zuschlaege} Bekanntmachungs-PDFs"
         if verfahren:
             text += f", {verfahren} Verfahrensangaben"
+        if zuschlaege:
+            text += f", {zuschlaege} Zuschläge der Bieteranwendung"
     if ergebnis.volltext_uebernommen:
         text += "; Volltext vom Datenservice: " + ", ".join(f"{k} {n}" for k, n in sorted(ergebnis.volltext_uebernommen.items()))
+    if ergebnis.auftragnehmer_uebernommen:
+        text += "; Auftragnehmer über den Deeplink: " + ", ".join(f"{k.removeprefix('gefuellt ')} {n}" for k, n in sorted(ergebnis.auftragnehmer_uebernommen.items()))
     if ergebnis.nicht_bewegt:
         text += f"; {ergebnis.nicht_bewegt} ohne Parser im Eingang belassen"
     return text

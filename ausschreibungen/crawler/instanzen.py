@@ -150,7 +150,8 @@ EVA: dict[str, Eva] = {
     "bieterportal-hamburg": Eva("https://fbhh-evergabe.web.hamburg.de/evergabe.bieter", "fhh"),
     # Welle 10 (16.11.2026): Große Kreisstadt Fürstenfeldbruck, Fundort Datenservice-Links. Nicht als eigene Instanz:
     # evergabe.bayern.de und bieterzugang.deutsche-evergabe.de, deren Deeplinks auf die Deutsche eVergabe umleiten
-    # (Stichproben alle schon bei deutsche-evergabe).
+    # (Stichproben alle schon bei deutsche-evergabe). 11.12.2026: Gewinner bayerischer Verfahren über bayvebe, die übrigen von
+    # bieterzugang über dessen Zuschlagsliste (crawler/zuschlag_nachladen.py, anonyme Sitzung, Nutzerentscheidung 11.12.2026).
     "bieterportal-ffb": Eva("https://ffb.healyhudson.biz/evergabe.bieter", "ffb"),
     # Welle 23 (24.11.2026): KfW Bankengruppe, Fundort Nachlese der Unternehmen (Klasse D)
     "bieterportal-kfw": Eva("https://ausschreibungen.kfw.de/evergabe.bieter", "kfw"),

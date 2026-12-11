@@ -53,11 +53,22 @@ class Begleitindex:
         self._pfade: dict[tuple[str, str], dict[int, tuple[int, Path]]] = {}
         self._texte: dict[tuple[str, str], tuple[str | None, str | None]] = {}
         self._verfahren: dict[tuple[str, str], tuple[int, Path]] = {}  # Verfahrensangaben (cosinex), je ID die jüngste Fassung
+        # Zuschläge der Bieteranwendung (11.12.2026, ``begleit.ZUSCHLAG_QUELLE``), je GUID die jüngste Fassung; unabhängig von
+        # ``kennung``, weil sie Meldungen anderer Quellen (doe, service-bund) ergänzen
+        self._zuschlag: dict[str, tuple[int, Path]] = {}
         self.fehler: dict[str, str] = {}
         for wurzel in wurzeln:
             if not wurzel.is_dir():
                 continue
             for quelle in wurzel.iterdir():
+                if quelle.is_dir() and quelle.name == begleit.ZUSCHLAG_QUELLE:
+                    for pfad in quelle.rglob(f"*.{begleit.ZUSCHLAG_ART}*.json"):
+                        teile = begleit.zuschlag_zerlegen(pfad.name)
+                        if teile is not None and pfad.is_file():
+                            guid = teile[0].lower()
+                            if guid not in self._zuschlag or teile[1] >= self._zuschlag[guid][0]:
+                                self._zuschlag[guid] = (teile[1], pfad)
+                    continue
                 if not quelle.is_dir() or (kennung and quelle.name != kennung):
                     continue
                 for pfad in quelle.rglob(f"*.{begleit.VERFAHREN_ART}*.html"):
@@ -117,6 +128,16 @@ class Begleitindex:
     def verfahrensangaben(self, quelle: str, quell_id: str, umgezogen: Callable[[Path], Path] | None = None) -> bytes | None:
         """Inhalt der jüngsten Verfahrensangaben-Datei zu (quelle, quell_id) oder None."""
         eintrag = self._verfahren.get((quelle, begleit.sicher(quell_id)))
+        if eintrag is None:
+            return None
+        pfad = eintrag[1]
+        if not pfad.exists() and umgezogen is not None:
+            pfad = umgezogen(pfad)
+        return pfad.read_bytes() if pfad.exists() else None
+
+    def zuschlag(self, guid: str, umgezogen: Callable[[Path], Path] | None = None) -> bytes | None:
+        """Inhalt der jüngsten Zuschlagsdatei zur GUID oder None."""
+        eintrag = self._zuschlag.get(guid.lower())
         if eintrag is None:
             return None
         pfad = eintrag[1]

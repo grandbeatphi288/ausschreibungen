@@ -198,6 +198,21 @@ def _cmd_verfahren_nachladen(args: argparse.Namespace) -> int:
     return 0 if e.status == "ok" else 1
 
 
+def _cmd_zuschlag_nachladen(args: argparse.Namespace) -> int:
+    from ausschreibungen.crawler.ablage import Ablage
+    from ausschreibungen.crawler.http import Abrufer
+    from ausschreibungen.crawler.status import Status
+    from ausschreibungen.crawler.zuschlag_nachladen import KONFIGURATION, nachladen
+
+    ablage = Ablage(args.daten)
+    status = Status(ablage.state / "crawler.sqlite")
+    with Abrufer(KONFIGURATION, gedaechtnis=_sperrgedaechtnis(ablage), melden=print) as abrufer:
+        e = nachladen(abrufer, status, ablage, melden=print)
+    print(f"Zuschlag-Nachladen (Lauf {e.lauf_id}): {e.gelistet} Zuschläge in der Liste, {e.neu} neu, {e.geaendert} geändert, "
+          f"Anfragen {abrufer.anfragen}, Status {e.status}" + (f" ({e.abgebrochen})" if e.abgebrochen else ""))
+    return 0 if e.status == "ok" else 1
+
+
 def _cmd_volltext_nachladen(args: argparse.Namespace) -> int:
     from ausschreibungen.config import lade_plattform
     from ausschreibungen.crawler.ablage import Ablage
@@ -584,6 +599,12 @@ def _cmd_geo(args: argparse.Namespace) -> int:
         z = bestand_auftragnehmer_neu(url, probe=args.probe, melden=print)
         print("Auftragnehmer neu" + (" (Probe, nichts geschrieben)" if args.probe else "") + ": " + ", ".join(f"{k} {n}" for k, n in z.items()))
         return 0
+    if args.zuschlag_deeplink:
+        from ausschreibungen.importer import zuschlag
+
+        z = zuschlag.bestand(url, probe=args.probe, melden=print)
+        print("Auftragnehmer über den Deeplink" + (" (Probe, nichts geschrieben)" if args.probe else "") + ": " + ", ".join(f"{k} {n}" for k, n in sorted(z.items())))
+        return 0
     if args.auftragswert_neu:
         from ausschreibungen.importer.felder import bestand_auftragswert_neu
 
@@ -757,6 +778,11 @@ def _parser() -> argparse.ArgumentParser:
     p_verf.add_argument("--verzeichnis", type=Path, default=KONFIG_VERZEICHNIS, help="Ordner mit <kennung>.yaml")
     p_verf.set_defaults(func=_cmd_verfahren_nachladen)
 
+    p_zus = sub.add_parser("zuschlag-nachladen", help="Zuschlagsliste der Bieteranwendung der Deutschen eVergabe laden: Gewinner der "
+                           "Zuschlagsmeldungen mit Deeplink …/awardnotice (Live-Zugriff, anonyme Sitzung; nie in pytest)")
+    p_zus.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
+    p_zus.set_defaults(func=_cmd_zuschlag_nachladen)
+
     p_sperren = sub.add_parser("sperren", help="Sperrgedächtnis: Hosts, die uns sperren und bis zur nächsten Probe nicht abgerufen werden")
     p_sperren.add_argument("--freigeben", nargs="+", metavar="HOST", help="Sperre von Hand aufheben (z. B. nach Zusage des Betreibers)")
     p_sperren.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
@@ -854,7 +880,9 @@ def _parser() -> argparse.ArgumentParser:
     p_geo.add_argument("--felder", action="store_true", help="statt der Lage: leere Referenznummer, CPV und Auftraggeber-Adresse aus dem Volltext füllen (28.11.2026); danach gruppen neu")
     p_geo.add_argument("--auftragnehmer-neu", action="store_true", help="statt der Lage: Auftragnehmer der Vergaben bereinigen bzw. aus dem Text neu lesen (07.12.2026)")
     p_geo.add_argument("--auftragswert-neu", action="store_true", help="statt der Lage: Auftragswert der Vergaben prüfen (Platzhalter, Schwellen) bzw. aus Text und Auftragnehmern füllen (10.12.2026)")
-    p_geo.add_argument("--probe", action="store_true", help="mit --felder, --auftragnehmer-neu bzw. --auftragswert-neu: nur melden, nichts schreiben")
+    p_geo.add_argument("--zuschlag-deeplink", action="store_true", help="statt der Lage: Zuschlagsmeldungen (doe, service-bund) mit Deeplink "
+                       "„…/awardnotice“ ohne Gewinner aus dem Zuschlag derselben GUID füllen (11.12.2026); vorher --auftragnehmer-neu")
+    p_geo.add_argument("--probe", action="store_true", help="mit --felder, --auftragnehmer-neu, --auftragswert-neu bzw. --zuschlag-deeplink: nur melden, nichts schreiben")
     p_geo.set_defaults(func=_cmd_geo)
 
     p_validate = sub.add_parser("validate", help="Crawler-Validierung: Golden-Sets live, Gesamtzahl, Vollständigkeit und Füllgrad der letzten 30 Tage (Server)")

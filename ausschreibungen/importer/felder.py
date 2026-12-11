@@ -252,9 +252,76 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
     return name, None
 
 
+# Zuschlagsbekanntmachung der Healy-Hudson-Bieteranwendung (``evergabe.bieter``; PDF z. B. über bayvebe, Befund 11.12.2026: 367
+# bayvebe-Vergaben mit diesem Block, keine davon mit Auftragnehmer, weil „Beauftragte(s)“ die Klammer trägt). Je Zeile:
+#   Beauftragte(s) Unternehmen
+#   • Sturm Feuerschutz GmbH              ← Kurzliste nur mit Namen (bei mehreren Losen)
+#   1 - Schläuche                         ← Los: Nummer wie im Deeplink „…/awardnotice?lot=1“, dann der Losname (auch umbrochen)
+#   • Stirner GmbH                        ← Unternehmen, darunter Straße und „PLZ  Ort“
+#   Hauptstraße 23
+#   84567  Perach
+#   … am Ende noch einmal Los und Name ohne Anschrift; danach „Vergabeart“.
+# Lose ohne Unternehmen (nicht vergeben) haben keinen Punkt. Die Texterkennung des PDFs verliert vereinzelt den Punkt vor dem Namen
+# („22 - … / Berliner Allee 125“): dann trägt die Wiederholung am Ende den Namen, die Anschrift kommt von demselben Namen.
+_HH_MARKE = re.compile(r"^\s*Beauftragte\(s\) Unternehmen\s*$", re.M)
+_HH_ENDE = re.compile(r"^(?:Vergabeart|Auftragsgegenstand|Ort der Ausführung|Zeitraum der Ausführung|Weitere Angaben|Datum)$")
+_HH_LOS = re.compile(r"^(\d{1,3}) - \S")
+_HH_PUNKT = re.compile(r"^[•●▪]\s*(?P<name>\S.*)$")
+_HH_PLZ_ORT = re.compile(r"^(?P<plz>\d{4,5})\s+(?P<ort>[A-ZÄÖÜ].*)$")
+
+
+def auftragnehmer_healy_hudson(text: str) -> list[Auftragnehmer]:
+    """Unternehmen aus dem Block „Beauftragte(s) Unternehmen“ (Healy Hudson, siehe oben); je Los mit ``los_nr``, wenn das PDF
+    mehrere Lose nennt. Leer, wenn der Block fehlt."""
+    m = _HH_MARKE.search(text)
+    if m is None:
+        return []
+    eintraege: list[list[str | None]] = []  # [Los, Name, PLZ, Ort]
+    los: str | None = None
+    offen: int | None = None  # Eintrag, dessen Anschrift noch folgen kann
+    seit_name = 0
+    for roh in text[m.end():].splitlines():
+        zeile = re.sub(r"\s+", " ", roh.replace(" ", " ")).strip()
+        if not zeile:
+            continue
+        if _HH_ENDE.match(zeile):
+            break
+        if (lm := _HH_LOS.match(zeile)) is not None:
+            los, offen = lm.group(1), None
+            continue
+        if (pm := _HH_PUNKT.match(zeile)) is not None:
+            eintraege.append([los, pm.group("name"), None, None])
+            offen, seit_name = len(eintraege) - 1, 0
+            continue
+        if offen is None:
+            continue  # umbrochener Losname bzw. Anschrift ohne Namen
+        seit_name += 1
+        if (om := _HH_PLZ_ORT.match(zeile)) is not None:
+            eintraege[offen][2:] = [om.group("plz"), om.group("ort").strip()]
+            offen = None
+        elif seit_name >= 3:
+            offen = None
+    lose = {e[0] for e in eintraege if e[0] is not None}
+    anschrift: dict[str, tuple[str, str]] = {}
+    for _, name, plz, ort in eintraege:
+        if plz and name:
+            anschrift.setdefault(name.casefold(), (plz, ort))
+    aus = []
+    for e_los, name, plz, ort in eintraege:
+        if lose and e_los is None:
+            continue  # Kurzliste vor den Losen: dieselben Namen stehen bei ihren Losen
+        if not plz:
+            plz, ort = anschrift.get((name or "").casefold(), (None, None))
+        aus.append(Auftragnehmer(name=name, plz=plz, ort=ort, land="DE" if plz and len(plz) == 5 else None,
+                                 los_nr=e_los if len(lose) > 1 else None))
+    return auftragnehmer_liste(aus)
+
+
 def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
     Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
+    if hh := auftragnehmer_healy_hudson(text):
+        return hh
     # evergabe-online: „Guggemos Elektrotechnik GmbH &amp; Co. KG“ steht unaufgelöst im Volltext, das Semikolon trennte dort
     text = _COSINEX_NAME.sub(r"\1" + _ZEILENENDE + "\n", html.unescape(text))
     flach = re.sub(r"\s+", " ", text.replace(" ", " "))
@@ -544,6 +611,7 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     from ausschreibungen.model import db
     from ausschreibungen.model.tabellen import BekanntmachungZeile as B
     from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
+    from ausschreibungen.importer import zuschlag
     from ausschreibungen.importer.volltext import COSINEX
 
     # Auftragnehmer aus Feldern der Quelle (eForms-Gewinner bzw. seit 10.12.2026 die cosinex-Verfahrensangaben, gesetzt beim
@@ -562,7 +630,10 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                         with sitzung.no_autoflush:
                             modell = modell_aus_zeile(zeile)
                             text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
-                            bisher = modell.auftragnehmer if zeile.quelle in eigene_felder else []
+                            # 11.12.2026: Zuschlagsmeldungen mit Deeplink tragen die Unternehmen aus dem Zuschlag derselben GUID
+                            # (``zuschlag.py``), nicht aus ihrem Text: bleiben wie doe/cosinex
+                            eigen = zeile.quelle in eigene_felder or zuschlag.ist_ziel(zeile.quelle, zeile.bekanntmachungsart, zeile.vergabeunterlagen_url)
+                            bisher = modell.auftragnehmer if eigen else []
                             liste = auftragnehmer_liste(bisher)
                             if text and (not liste or len(liste) < len(bisher)):
                                 # doe/cosinex: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
