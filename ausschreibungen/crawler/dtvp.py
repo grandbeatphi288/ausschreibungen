@@ -302,7 +302,7 @@ def verfahrensangaben_felder(rohdaten: bytes) -> dict[str, object]:
     """Felder der Seite „Verfahrensangaben“ (cosinex, Befund 12.11.2026 an dtvp, vergabe-niedersachsen,
     evergabe-nrw, vergabemarktplatz-brandenburg, vergabe-rlp, vmp-rheinland, ausschreibungen-giz), als Werte für
     ``Bekanntmachung``: Anschrift und Kontakt des Auftraggebers, Beschreibung, Erfüllungsort, CPV, NUTS, Laufzeit,
-    Verfahrensart, Fristen und (10.12.2026) die bezuschlagten Wirtschaftsteilnehmer. Eine Vergabenummer zeigt die Seite nicht.
+    Verfahrensart, Fristen und (10.12.2026) die bezuschlagten Wirtschaftsteilnehmer samt vergebenem Wert. Eine Vergabenummer zeigt die Seite nicht.
     Leere Werte fehlen im Ergebnis."""
     auftraggeber: dict[str, str] = {}
     gegenstand: dict[str, str] = {}
@@ -375,22 +375,23 @@ def verfahrensangaben_felder(rohdaten: bytes) -> dict[str, object]:
         "angebotsfrist": h.zeitpunkt_de(frist) if frist else None,
         "teilnahmefrist": h.zeitpunkt_de(teilnahme) if teilnahme else None,
         "auftragnehmer": [a.model_dump() for a in verfahrensangaben_auftragnehmer(rohdaten)],
+        "auftragswert": verfahrensangaben_auftragswert(rohdaten, next((v for k, v in gegenstand.items() if k.startswith(GESAMTWERT_FELD)), "")),
     }
     return {k: v for k, v in ergebnis.items() if v not in (None, [], "")}
 
 
 GEWINNER_GRUPPE = "Bezuschlagte Wirtschaftsteilnehmer"
 _BETRAG = re.compile(r"\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?")
+GESAMTWERT_FELD = "Wert aller im Rahmen dieses Verfahrens vergebenen Aufträge"
+WERT_MINDEST = 100.0  # Platzhalter der Formulare: 0,01 EUR („Wert aller … vergebenen Aufträge ohne MwSt. 0,01“, Stichprobe 10.12.2026)
 
 
-def verfahrensangaben_auftragnehmer(rohdaten: bytes) -> list[Auftragnehmer]:
-    """Bezuschlagte Wirtschaftsteilnehmer der Seite „Verfahrensangaben“ (eForms-Darstellung, Abschnitt „Vertrag“, je Vertrag eine
-    Gruppe „Bezuschlagte Wirtschaftsteilnehmer“ mit „Offizielle Bezeichnung“, „Postleitzahl“, „Ort“, „Land“), ohne Unterauftragnehmer.
+def _betrag(text: str) -> float | None:
+    return float(b.group(0).replace(".", "").replace(",", ".")) if (b := _BETRAG.search(text or "")) else None
 
-    Befund 10.12.2026: Der Volltext der Seite trägt den Namen oft nicht mehr – er steht dort bis zu viermal („Auftrags-Nr.“,
-    „Bezeichnung“, „Offizielle Bezeichnung“, „Nationale Identifikationsnummer“) und fällt als wiederkehrende Zeile weg
-    (``importer/text.py`` Regel 6); der Textleser las dann das Folgefeld („Größe des Wirtschaftsteilnehmers Kleines Unternehmen“).
-    Hier zählen die Felder selbst. Los nur bei mehreren Losen, Wert nur bei einem Auftragnehmer je Vertrag."""
+
+def _vertraege(rohdaten: bytes) -> list[dict]:
+    """Abschnitt „Vertrag“ der Verfahrensangaben: je Vertrag Los, Wert des bezuschlagten Angebots und die Gewinner."""
     vertraege: list[dict] = []
     for abschnitt, gruppe, name, el in verfahrensangaben_eintraege(rohdaten):
         if abschnitt != "Vertrag":
@@ -401,13 +402,39 @@ def verfahrensangaben_auftragnehmer(rohdaten: bytes) -> list[Auftragnehmer]:
         v = vertraege[-1]
         if gruppe == "Allgemeine Angaben" and name == "Los":
             v["los"] = v["los"] or text
-        elif name.startswith("Wert des bezuschlagten Angebots") and v["wert"] is None and (b := _BETRAG.search(text)):
-            v["wert"] = float(b.group(0).replace(".", "").replace(",", "."))
+        elif name.startswith("Wert des bezuschlagten Angebots") and v["wert"] is None:
+            v["wert"] = _betrag(text)
         elif gruppe == GEWINNER_GRUPPE:
             if name == "Offizielle Bezeichnung":
                 v["an"].append({"name": text})
             elif v["an"] and name in ("Postleitzahl", "Ort", "Land"):
                 v["an"][-1].setdefault(name, text)
+    return vertraege
+
+
+def verfahrensangaben_auftragswert(rohdaten: bytes, gesamt_text: str | None = None) -> float | None:
+    """Vergebener Wert (10.12.2026): „Wert aller im Rahmen dieses Verfahrens vergebenen Aufträge ohne MwSt.“ (eForms BT-161), sonst die
+    Summe der Verträge („Wert des bezuschlagten Angebots ohne MwSt.“, BT-720), wenn jeder Vertrag einen Wert nennt. Befund: 4.133
+    cosinex-Vergaben trugen den Wert je Auftragnehmer, keine den Auftragswert (dtvp 0 von 3.499). Platzhalter unter 100 EUR zählen nicht."""
+    if gesamt_text is None:
+        gesamt_text = next((h.text(el) for a, g, n, el in verfahrensangaben_eintraege(rohdaten) if a == "Auftragsgegenstand" and n.startswith(GESAMTWERT_FELD)), None)
+    if (gesamt := _betrag(gesamt_text or "")) is not None and gesamt >= WERT_MINDEST:
+        return gesamt
+    werte = [v["wert"] for v in _vertraege(rohdaten) if v["an"] or v["wert"] is not None]
+    if werte and all(w is not None and w >= WERT_MINDEST for w in werte):
+        return round(sum(werte), 2)
+    return None
+
+
+def verfahrensangaben_auftragnehmer(rohdaten: bytes) -> list[Auftragnehmer]:
+    """Bezuschlagte Wirtschaftsteilnehmer der Seite „Verfahrensangaben“ (eForms-Darstellung, Abschnitt „Vertrag“, je Vertrag eine
+    Gruppe „Bezuschlagte Wirtschaftsteilnehmer“ mit „Offizielle Bezeichnung“, „Postleitzahl“, „Ort“, „Land“), ohne Unterauftragnehmer.
+
+    Befund 10.12.2026: Der Volltext der Seite trägt den Namen oft nicht mehr – er steht dort bis zu viermal („Auftrags-Nr.“,
+    „Bezeichnung“, „Offizielle Bezeichnung“, „Nationale Identifikationsnummer“) und fällt als wiederkehrende Zeile weg
+    (``importer/text.py`` Regel 6); der Textleser las dann das Folgefeld („Größe des Wirtschaftsteilnehmers Kleines Unternehmen“).
+    Hier zählen die Felder selbst. Los nur bei mehreren Losen, Wert nur bei einem Auftragnehmer je Vertrag."""
+    vertraege = _vertraege(rohdaten)
     lose = {v["los"] for v in vertraege if v["an"]}
     aus: list[Auftragnehmer] = []
     for v in vertraege:
@@ -581,10 +608,15 @@ def bekanntmachung_aus_html(
 
 def _art_aus_text(art_text: str) -> str:
     """Bekanntmachungsart aus Vergabeart und Status (klein geschrieben). „Ex ante Veröffentlichung“
-    bleibt Auftragsbekanntmachung wie seit Phase 8 (Einordnung als Vorinformation offen)."""
+    bleibt Auftragsbekanntmachung wie seit Phase 8 (Einordnung als Vorinformation offen).
+
+    „Bekanntmachung einer Auftragsänderung“ (eForms ``can-modif``, Befund 10.12.2026: 196 cosinex-Einträge, alle mit genanntem
+    Hauptauftragnehmer im Abschnitt „Vertrag“, 176 ohne weitere Bekanntmachung in Gruppe oder Verfahren) betrifft einen vergebenen
+    Auftrag: Vergabebekanntmachung wie beim Datenservice (``eforms.bekanntmachungsart_aus_code``) und laut ``schema.ARTEN``. Es ist
+    eine eigene Bekanntmachung mit eigener Ausschreibungs-ID; die Ausschreibung des Verfahrens bleibt, was sie ist."""
     if "vorinformation" in art_text or "beabsichtigte" in art_text:
         return "vorinformation"
-    if any(w in art_text for w in ("vergeben", "zuschlag", "ex-post", "ex post", "vergabebekanntmachung", "ergebnis des wettbewerbs")):
+    if any(w in art_text for w in ("vergeben", "zuschlag", "ex-post", "ex post", "vergabebekanntmachung", "ergebnis des wettbewerbs", "auftragsänderung")):
         return "vergabebekanntmachung"
     return "auftragsbekanntmachung"
 

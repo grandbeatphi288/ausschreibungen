@@ -1058,7 +1058,12 @@ class InhaltsbereichWarnung(UserWarning):
 
 
 _BEDIENTEILE = (".//script | .//style | .//noscript | .//nav | .//*[contains(@class,'SP-Path')]"
-                " | .//article[contains(@class,'newsticker-position')]")
+                " | .//article[contains(@class,'newsticker-position')]"
+                # Volltext-Stichprobe 10.12.2026: Brotkrumen als Liste im Inhaltsbereich (Neunkirchen-Seelscheid „Rathaus & Service |
+                # Bekanntmachungen | Vergaben | Detail“)
+                " | .//ol[contains(@class,'breadcrumb')] | .//ul[contains(@class,'breadcrumb')]"
+                # „Weitere Meldungen“ der Verwaltungsportal-Seiten (Claußnitz): Anrisse anderer Vergaben mit fremden Auftragnehmern
+                " | .//*[contains(@id,'-more-entries')]")
 # Volltext-Stichprobe 08.12.2026: fiel eine Detailseite auf ``//body`` zurück, standen Menü, Kopf, Fuß und Cookie-Hinweis im
 # Volltext (Max-Planck-Gesellschaft 134 von 134 Einträgen, im Mittel 40 % Seitenreste). Auf der ganzen Seite fallen diese Teile weg.
 _SEITENRAHMEN = (" | .//header[not(ancestor::article or ancestor::main)] | .//footer[not(ancestor::article or ancestor::main)]"
@@ -1066,8 +1071,28 @@ _SEITENRAHMEN = (" | .//header[not(ancestor::article or ancestor::main)] | .//fo
                  " | .//*[contains(translate(@class,'COKIE','cokie'),'cookie') or contains(translate(@id,'COKIE','cokie'),'cookie')"
                  " or contains(@class,'tracking-box')]"  # iKISS-Cookiehinweis (Drolshagen)
                  " | .//*[contains(translate(@class,'SKIP','skip'),'skip') or contains(translate(@class,'BREADCRUMB','breadcrumb'),'breadcrumb')"
-                 " or contains(translate(@id,'BREADCRUMB','breadcrumb'),'breadcrumb')]")
+                 " or contains(translate(@id,'BREADCRUMB','breadcrumb'),'breadcrumb')]"
+                 # Volltext-Stichprobe 10.12.2026: Bildschirmleser-Texte („Toggle navigation“, Rostock), Sprungmarken und Untermenü
+                 # (iKISS Drolshagen „Untermenu“), Seitenleiste mit Kontaktkasten (WFB Bremen, rückwärts geschriebene E-Mail),
+                 # Fußzeile mit „Seite zurück / nach oben / Seite drucken“
+                 " | .//*[contains(@class,'sr-only') or contains(@class,'visually-hidden') or contains(@class,'screen-reader')"
+                 " or contains(@class,'sprungziel') or contains(@class,'submenu') or contains(@class,'seitennavigation')"
+                 " or contains(@class,'fusszeile') or contains(@class,'sidebar')]")
 GANZE_SEITE = ("//body", "/html", "/")
+# Volltext-Stichprobe 10.12.2026: trifft keine Angabe der Familie, stehen diese üblichen Inhaltsbereiche vor dem Rückfall auf die
+# ganze Seite (WFB Bremen ``div role=main``, BGHM ``div.news-single``, iKISS Drolshagen ``div.mitteilungen_detail``). Ein Bereich
+# zählt nur, wenn er den Titel der Meldung enthält; er wird wie die ganze Seite bereinigt (Brotkrumen, Seitenleiste, Fußzeile).
+ALLGEMEINE_INHALTE = (
+    "//*[@role='main']",
+    "//*[@id='content' or @id='inhalt' or @id='main' or @id='maincontent' or @id='main-content' or @id='content-main' or @id='hauptinhalt']",
+    "//div[contains(@class,'news-single') or contains(@class,'news-detail') or contains(@class,'mitteilungen_detail')"
+    " or contains(@class,'tiny-mce') or contains(@class,'article-detail')]",
+    "//article",
+    "//*[contains(concat(' ',normalize-space(@class),' '),' content-main ') or contains(concat(' ',normalize-space(@class),' '),' main-content ')"
+    " or contains(@class,'inhalt_ganzseitig') or contains(concat(' ',normalize-space(@class),' '),' inhalt ')"
+    " or contains(concat(' ',normalize-space(@class),' '),' content ')]",
+)
+_WORT = re.compile(r"[0-9A-Za-zÄÖÜäöüß]{4,}")
 
 
 def bereinigt(bereich, ganze_seite: bool = False):
@@ -1079,11 +1104,28 @@ def bereinigt(bereich, ganze_seite: bool = False):
     return kopie
 
 
-def _inhalt(familie: Familie, doc, adresse: str | None = None, warnen: bool = True):
+def _mit_titel(bereich, titel: str | None) -> bool:
+    """Enthält der Bereich (ohne Bedienteile) mindestens die Hälfte der Wörter des Titels? Ohne verwertbaren Titel: ja."""
+    woerter = {w.lower() for w in _WORT.findall(titel or "")}
+    if len(woerter) < 2:
+        return True
+    text = " ".join(bereich.itertext()).lower()
+    return sum(w in text for w in woerter) * 2 >= len(woerter)
+
+
+def _inhalt(familie: Familie, doc, adresse: str | None = None, warnen: bool = True, titel: str | None = None, allgemein: bool = True):
+    """Inhaltsbereich der Detailseite: die Angaben der Familie; vor dem Rückfall auf die ganze Seite (``allgemein``, nur mit
+    bekanntem Titel) die üblichen Bereiche aus ``ALLGEMEINE_INHALTE``, sofern sie den Titel enthalten."""
     for xpath in familie.inhalt:
+        ganze_seite = xpath in GANZE_SEITE
+        if ganze_seite and allgemein and titel:
+            for kandidat in ALLGEMEINE_INHALTE:
+                for bereich in doc.xpath(kandidat):
+                    sauber = bereinigt(bereich, True)
+                    if _mit_titel(sauber, titel) and h.zeilen(sauber):
+                        return sauber
         bereich = h.erstes(doc, xpath)
         if bereich is not None:
-            ganze_seite = xpath in GANZE_SEITE
             if ganze_seite and warnen:
                 warnings.warn(f"{familie.kennung}: Inhaltsbereich nicht gefunden, Text aus der ganzen Seite ohne Kopf, Fuß und Menü"
                               f"{f' ({adresse})' if adresse else ''}", InhaltsbereichWarnung, stacklevel=2)
@@ -1103,7 +1145,8 @@ def pdf_links(familie: Familie, rohdaten: bytes) -> list[str]:
         return [eintraege[0].url]
     if seite is None or not eintraege or not ist_html(seite):
         return []
-    bereich = _inhalt(familie, h.dokument(seite), warnen=False)  # die Warnung kommt beim Lesen der Bekanntmachung
+    # die Warnung kommt beim Lesen der Bekanntmachung; Dateilinks wie bisher aus der ganzen Seite, wenn kein Bereich der Familie trifft
+    bereich = _inhalt(familie, h.dokument(seite), warnen=False, allgemein=False)
     links = []
     for a in bereich.xpath(".//a/@href"):
         wert = parse_qs(urlsplit(a).query).get(familie.datei_parameter, [""])[0] if familie.datei_parameter else ""
@@ -1234,8 +1277,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     if seite is not None:
         doc = h.dokument(seite)
         bereich = (h.erstes(doc, liste.inhalt) if liste.inhalt else None)
-        bereich = _inhalt(familie, doc, seiten_url) if bereich is None else bereinigt(bereich)
-        zeilen = [z for z in (h.norm(z) for z in h.zeilen(bereich)) if z]
+        bereich = _inhalt(familie, doc, seiten_url, titel=titel) if bereich is None else bereinigt(bereich)
+        zeilen = h.ohne_bedienraender([z for z in (h.norm(z) for z in h.zeilen(bereich)) if z])
         # Welle 18, Rest: eine Liste mit eigener Titelquelle (XPath) nimmt den Titel auch in Familien mit Titel aus der Liste
         # von der Detailseite (Nenndorf, Salem: Listeneinträge ohne Linktext)
         if liste.titel_quelle != "liste" and (not familie.titel_aus_liste or liste.titel_quelle):
@@ -2392,6 +2435,9 @@ def _so18(pfad: str, links: str, **k) -> Liste:
     return Liste(pfad, links, **_w18(k))
 
 
+_CLAUSSNITZ = "//main//div[contains(concat(' ',normalize-space(@class),' '),' news ')]"  # Volltext-Stichprobe 10.12.2026
+
+
 # Welle 18, drittes Paket: Vergabeseiten ohne angebundene CMS-Familie (Dateilisten, Detailseiten, Tabellen) in einer
 # Sammel-Kennung; Titel aus der Liste, Inhalt der Detailseite aus dem Hauptbereich
 KOMMUNAL_SONSTIGE = Familie(
@@ -2666,10 +2712,14 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", nur_vergaben=True, ausschluss=r"Informationen zur Vergabe /"),)),
     Stelle("neuhaus-am-rennweg.de", "Stadt Neuhaus am Rennweg", "TH", (_so18(
         "/bekanntmachungen/index.php", r"^/bekanntmachung/\d+/[^/]+$", nur_vergaben=True),)),
+    # Volltext-Stichprobe 10.12.2026: ``main`` trug darunter die Ortsteil-Kacheln („Röllingshain … Weitere Informationen“); die Meldung
+    # ist ``div.news``
     Stelle("claussnitz.de", "Gemeinde Claußnitz", "SN", (_so18(
-        "/news/1290", r"^/news/1290/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True),
+        "/news/1290", r"^/news/1290/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True,
+        inhalt=_CLAUSSNITZ),
         # Welle 39 (29.11.2026): zweite News-Rubrik „Ausschreibungen“ mit den Vergaben und Absichten bis 2025
-        _so18("/news/1449", r"^/news/1449/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True))),
+        _so18("/news/1449", r"^/news/1449/\d+/kategorie/[^/]+\.html$", titel_nachspann=r"\s+\d{2}\.\d{2}\.\d{4}:.*$", nur_vergaben=True,
+              inhalt=_CLAUSSNITZ))),
     # Beitrags- und Detailseiten-Listen
     Stelle("ahorntal.de", "Gemeinde Ahorntal", "BY", (_so18("/kategorie/ausschreibung/", r"^/ausschreibung-[^/]+/$", bereich=(r"<main\b", r"</main>")),), www=False),
     Stelle("gemeinde-petting.de", "Gemeinde Petting", "BY", (_so18("/gemeinde/ausschreibungen/", r"^/[a-z0-9-]+/$", bereich=(r"<main\b", r"<footer"), nur_vergaben=True),)),
@@ -3170,7 +3220,10 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     Stelle("schneverdingen.de", "Stadt Schneverdingen", "NI", (Liste(
         "/desktopdefault.aspx/tabid-8527/", r"^/desktopdefault\.aspx/tabid-8527/\d+_read-\d+/?$", _V, wurzel_relativ=True,
         datum_text=r"^(\d{1,2}\.\d{1,2}\.\d{4})\s*:", titel_vorspann=r"\d{1,2}\.\d{1,2}\.\d{4}\s*:\s*", ausschluss=r"^weiterlesen",
-        titel_nachspann=r"\s+Auftragsvergabe\s+(?:der|des|für|von)\b.*$"),)),  # Vorschautext (div.preview) im Listenpunkt
+        titel_nachspann=r"\s+Auftragsvergabe\s+(?:der|des|für|von)\b.*$",  # Vorschautext (div.preview) im Listenpunkt
+        # Volltext-Stichprobe 10.12.2026: ``main`` trug das Untermenü (40 Zeilen) und den Kontaktkasten; die Meldung steht in
+        # ``#ctl01_contentpane``
+        inhalt="//*[@id='ctl01_contentpane']"),)),
     # --- Welle 36 (28.11.2026) ---
     # Graben-Neudorf „Ausschreibungen“ (TYPO3): unter „Auftragsvergaben“ PDF-Links „<Verfahren> / <Gegenstand> / Bekanntmachung
     # vergebener Aufträge gemäß § 20 Abs. 3 VOB/A (PDF-Dokument, Größe, TT.MM.JJJJ)“, Dateien ``…/Ausschreibungen/<Jahr>/Vergabe_…pdf``
@@ -3258,7 +3311,10 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         datum_text=r"^Veröffentlicht am (\d{1,2}\.\d{1,2}\.\d{4})",
         titel_vorspann=r"(?:Veröffentlicht am [\d.]+)?\s*(?:Angebotsfrist bis [\d.]+(?: [\d:]+ Uhr)?)?\s*(?:Bekanntmach\w+\s+Öffentliche Ausschreibung\s*)?",
         folgeseite_muster=r'<a class="next sichtbar" href="([^"]+)"', titel_quelle="liste",
-        titel_text=r"(?:Auftragsgegenstand|Art und Umfang der Leistung)[^\n:]*:\s*\n(.+?)\n(?:d\)|e\)|Ort der)"),)),
+        titel_text=r"(?:Auftragsgegenstand|Art und Umfang der Leistung)[^\n:]*:\s*\n(.+?)\n(?:d\)|e\)|Ort der)",
+        # Volltext-Stichprobe 10.12.2026: ``main`` trug darunter die Themenkacheln der Stadt (Smart City, Klima, Statistik …);
+        # Meldung und Infokasten (Veröffentlicht am, Ablauf der Angebotsfrist) stehen in ``div.bm-detail__grid``
+        inhalt="//div[contains(concat(' ',normalize-space(@class),' '),' bm-detail__grid ')]"),)),
     # Rostock: reine Rubrik „Veröffentlichung vergebener Aufträge“, Detailseiten ohne Datum
     Stelle("rathaus.rostock.de", "Hanse- und Universitätsstadt Rostock", "MV", (Liste(
         "/de/rathaus/stadtverwaltung/ausschreibungen/vergabe_bekanntgabe/255839", r"^/de/[^/]+/\d+$", _V,
@@ -3288,7 +3344,9 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
         r"^/rathaus-service/bekanntmachungen/stellenausschreibungen/detail-2/[^/]+$|^/fileadmin/.*/vergaben/Information_nach.+\.pdf$",
         art_muster=((r"ex-post|/Information_nach", _V), (r"oeffentliche-ausschreibung", _A)), ausschluss=r"stellenausschreibung(?!en/detail-2)",
         titel_nachspann=r"\s*\[PDF\].*$",
-        titel_quelle="liste", titel_text=r"\nAuftragsgegenstand\n(.+?)\nOrt der Ausführung"),)),
+        titel_quelle="liste", titel_text=r"\nAuftragsgegenstand\n(.+?)\nOrt der Ausführung",
+        # Volltext-Stichprobe 10.12.2026: ``main`` trug Brotkrumen und die Sitemap des Fußes, die Meldung ist ``div.news-single``
+        inhalt="//div[contains(concat(' ',normalize-space(@class),' '),' news-single ')]"),)),
 ))
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
     # Papenteich: nur die Rubrik „Vergabeentscheidungen“; die PDFs antworten unserem User-Agent mit 404 (docs/sperren.md)
@@ -4027,6 +4085,21 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         "/sitemap.site_1.xml", r"^/mitteilung/(?:[^/]*-)?Vergaben-[^/]*-article\d+$", _V, sitemap=True, titel_aus_datei=r"\s*article\d+$",
         titel_quelle=("//h1[contains(@class,'card-title')]", "//div[contains(@class,'card-text')]/p[not(time)]"),
         datum_detail=r"\nVergabe\s*\n\s*(\d{1,2}\.\d{1,2}\.\d{4})\n"),)),
+))
+
+# === Welle 63 (10.12.2026): Stadt Laupheim „Bauausschreibungen“ (Hirsch & Wölfl hw_record wie Dossenheim) ===
+# Im Kommunal-Scan (18.11.2026) 18 Einträge; Welle 60 hatte Laupheim wegen einer unvollständigen TLS-Kette ausgelassen. Befund
+# 10.12.2026: www.laupheim.de liefert die Kette jetzt vollständig (SwissSign RSA TLS DV ICA 2022 - 1, Prüfung mit certifi ohne
+# Zusatz bestanden); unvollständig ist sie nur noch bei ris.laupheim.de (``http.ZWISCHENZERTIFIKATE``). Die Liste führt derzeit
+# 5 Einträge, alle mit der Überschrift „Vergabeinformation“ (Information über den erteilten Auftrag, je Eintrag ein PDF
+# „…_Vergabeinformation_<Maßnahme>_<Firma>.pdf“); der Gegenstand steht nur im Anrisstext („Elektroinstallation - Sanierung der
+# Außenkabinen der Herrenmahdhalle“), daher Titel aus dem ersten Absatz ohne Datum auf der Detailseite
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    Stelle("laupheim.de", "Stadt Laupheim", "BW", (_so18(
+        "/rathaus-service/aktuelles-bekanntmachungen/bauausschreibungen/seite-1/suche-none",
+        _hwd("/rathaus-service/aktuelles-bekanntmachungen/bauausschreibungen"), art=_V, kontext="ueberschrift", titel_nachspann=_W18R_MEHR,
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        titel_quelle="//div[contains(@class,'hwnews__show_wrapper')]//p[contains(@class,'hw_fe_parsed_text') and not(span)]"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

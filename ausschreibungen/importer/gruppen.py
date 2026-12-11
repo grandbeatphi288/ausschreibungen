@@ -53,6 +53,10 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   verbindet er gar nichts (``verbund.mehrdeutige_vergabetage``). Er verbindet auch keine Gruppen, in denen dieselbe Quelle
   verschiedene Bekanntmachungen führt oder deren beauftragte Unternehmen kein Wort teilen (``auftragnehmer_konflikt``,
   ``verbund.VTAG_ARTEN``).
+* ``titel_vortag``: wie ``titel_vtag``, aber mit dem Bezugstag (``bezugstag``): beim DÖE der Tag vor seiner Veröffentlichung. Das
+  DÖE veröffentlicht Vergaben meist einen Tag nach der Plattform (Messung 10.12.2026, ``VORTAG_QUELLEN``). Verbindet nichts, wenn
+  eine Quelle den Titel bis einen Tag um den Bezugstag mehrfach führt (``vortag_mehrdeutig``: Serienvergaben, Lose an Folgetagen),
+  und nicht bei Titeln, die nur aus Floskeln und einem kurzen Gegenstand bestehen („Vergebener Auftrag gemäß § 30 (1) UVgO“).
 
 Schutz gegen vermischte Lose (``verbund._Merkmale``): Zwei Zeilen kommen über keinen Schlüssel in dieselbe Gruppe, wenn
 eine Plattform sie unter verschiedenen Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel führt, auch
@@ -82,7 +86,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 UMLAUTE = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
@@ -521,6 +525,9 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     if praefix and (vtag := vergabetag_schluessel(a)):
         # Vergaben ohne gemeinsame Nummer und ohne Frist; nur mit Prüfung von Quelle und Auftragnehmer (verbund.VTAG_ARTEN)
         schluessel.append(("titel_vtag", vtag))
+    if praefix and (vortag := vortag_schluessel(a)):
+        # dieselbe Vergabe, die das DÖE einen Tag nach der Plattform veröffentlicht (``VORTAG_QUELLEN``, verbund.VTAG_ARTEN)
+        schluessel.append(("titel_vortag", vortag))
     return schluessel
 
 
@@ -534,6 +541,62 @@ def vergabetag_schluessel(a: Angaben) -> str | None:
     if not auftraggeber or not titel_kennzeichnend(titel):
         return None
     return _kuerzen(f"tv:{STUFE[a.bekanntmachungsart]}:{titel}|{fristtag(a.veroeffentlicht_am)}|{auftraggeber}")
+
+
+# Das DÖE veröffentlicht eine Vergabe meist einen Tag nach der Plattform, von der sie stammt. Messung 10.12.2026 über 62.951 Vergaben
+# mit Veröffentlichungsdatum (gleicher Titel und Auftraggeber, DÖE gegen andere Quelle): 19.030 Zeilenpaare mit DÖE einen Tag später,
+# 5.441 am selben Tag, 185 einen Tag früher; Paare ohne DÖE nur 24 mit einem Tag Abstand. Stichprobe 60 Paare (meist service.bund,
+# daneben NetServer-Plattformen, bayvebe, HAD): alle dieselbe Vergabe, wo beide Seiten einen Auftragnehmer nennen, derselbe.
+VORTAG_QUELLEN = frozenset({"doe"})
+# Wörter, die Vergabe-Titel ohne Gegenstand bilden („Vergebener Auftrag gemäß § 30 (1) UVgO“, Hessen): zählen für ``titel_vortag``
+# nicht zum kennzeichnenden Titel
+_VERGABE_FLOSKEL = frozenset("vergebener vergebene vergebenen auftrag auftraege gemaess nach uvgo vob vgv vol abs ziff satz ex post vergabe "
+                             "vergaben bekanntmachung bekanntgabe zuschlag ergebnis information ueber".split())
+
+
+def bezugstag(a: Angaben) -> date | None:
+    """Tag der Veröffentlichung laut Quelle (deutsche Zeit), beim DÖE der Vortag (``VORTAG_QUELLEN``)."""
+    if a.veroeffentlicht_am is None:
+        return None
+    tag = a.veroeffentlicht_am.astimezone(BERLIN).date()
+    return tag - timedelta(days=1) if a.quelle in VORTAG_QUELLEN else tag
+
+
+def vortag_teile(a: Angaben) -> tuple[str, str, date] | None:
+    """(Titel, Auftraggeber, Bezugstag) für ``titel_vortag``; None wie bei ``vergabetag_schluessel`` und bei Titeln, die ohne
+    Floskeln („Vergebener Auftrag gemäß …“) nicht kennzeichnend sind."""
+    if a.bekanntmachungsart != "vergabebekanntmachung" or a.veroeffentlicht_am is None:
+        return None
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
+    auftraggeber = normalisieren(a.auftraggeber_name)
+    gegenstand = " ".join(w for w in titel.split() if w not in _VERGABE_FLOSKEL and not w.isdigit())
+    if not auftraggeber or not titel_kennzeichnend(titel) or not titel_kennzeichnend(gegenstand):
+        return None
+    return titel, auftraggeber, bezugstag(a)
+
+
+def vortag_schluessel(a: Angaben) -> str | None:
+    """Schlüssel ``titel_vortag``: Titel + Bezugstag (``bezugstag``) + Auftraggeber. Die DÖE-Vergabe vom 25.11. trägt denselben wie die
+    Vergabe der Plattform vom 24.11.; am selben Tag verbindet schon ``titel_vtag``."""
+    teile = vortag_teile(a)
+    if teile is None:
+        return None
+    titel, auftraggeber, tag = teile
+    return _kuerzen(f"tv1:{STUFE[a.bekanntmachungsart]}:{titel}|{tag.isoformat()}|{auftraggeber}")
+
+
+VORTAG_FENSTER = 1  # Tage um den Bezugstag, in denen eine Quelle den Titel nur einmal führen darf
+
+
+def vortag_mehrdeutig(tag: date, eintraege: Iterable[tuple[date, str, str]]) -> bool:
+    """Führt eine Quelle den Titel (desselben Auftraggebers) mit Bezugstag bis ``VORTAG_FENSTER`` Tage um ``tag`` mehrfach?
+    ``eintraege``: (Bezugstag, Quelle, Quell-ID). Dann ist nicht sicher, welche Vergabe zu welcher gehört (Serienvergaben,
+    Lose an Folgetagen: Markt Meitingen „Energetische Sanierung … Rathaus“ im DÖE an sieben Tagen); der Schlüssel verbindet nichts."""
+    je: dict[str, set[str]] = {}
+    for t, quelle, quell_id in eintraege:
+        if abs((t - tag).days) <= VORTAG_FENSTER:
+            je.setdefault(quelle, set()).add(quell_id)
+    return any(len(ids) > 1 for ids in je.values())
 
 
 # Wörter, die einen Auftraggeber nicht kennzeichnen (normalisiert); Vergleich über die ersten 6 Zeichen

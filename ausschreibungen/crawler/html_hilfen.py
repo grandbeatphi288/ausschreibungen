@@ -91,6 +91,43 @@ def volltext(bereich: Any, entfernen: Iterable[str] = (), ohne_zeilen: Iterable[
     return ergebnis or None
 
 
+# Volltext-Stichprobe 10.12.2026: Bedienreste am Anfang und Ende des Seitentexts der Kommunalseiten (Linkliste Hürup „Start …
+# zurück“, NOLIS „Inhaltsbereich | Sie sind hier: …“, Hagen a.T.W. „… leer“, Glinde „Website vorlesen … Alle Ausschreibungen und
+# Vergaben“, Flensburg/Springe „zurück“, Textblöcke mit angeschnittenem HTML „<div class=…“). Nur ganze Zeilen, nur an den Rändern.
+BEDIEN_KOPF = re.compile(
+    r"(?:inhaltsbereich|hauptbereich|hauptinhalt|start|startseite|website vorlesen|seite vorlesen|vorlesen|navigation|toggle navigation"
+    r"|navigation toggle navigation|sie sind hier:?|sie sind hier:\s.{0,160}|direkt zum inhalt|zum inhalt springen|inhalt)", re.I)
+BEDIEN_FUSS = re.compile(
+    r"(?:zurück|zurück zur (?:übersicht|liste|startseite|vorherigen seite)|zur übersicht|seite zurück|nach oben|zum seitenanfang|seite drucken"
+    r"|drucken|teilen(?: teilen)*(?: mail)?|seite teilen|leer|weitere informationen|alle ausschreibungen(?: (?:&|und) vergaben)?"
+    r"|seite zurück\s*nach oben\s*seite drucken|-->)", re.I)
+# angeschnittenes HTML als ganze Zeile (Blockgrenzen der Textblöcke: „role="listitem" data-id="…">“, „<div class="…"“, „<!--“)
+HTML_REST = re.compile(r"<!--.*|-->|<[A-Za-z/][^<>]*|[^<>]*?(?:[\w:-]+=(?:\"[^\"]*\"|'[^']*')\s*)+/?>")
+# Rücklink, nach dem nur noch Seitenrahmen folgt (Unstrut-Hainich-Kreis „Zurück | Landkreis | Bürgerservice | Leben …“,
+# Amt Hürup „zurück | Kontakt Amt Hürup | Schulstr. 1 …“, Hessisch Oldendorf „zurück | Rathaus & Politik | …“)
+RUECKLINK = re.compile(r"(?:zurück|zurück zur (?:übersicht|liste|startseite)|seite zurück|zur übersicht)", re.I)
+INHALT_NACH_RUECKLINK = re.compile(r"\d{1,2}\.\d{1,2}\.\d{2,4}|auftragnehmer|beauftragt|frist|zuschlag|€|\bEUR\b|\blos\s*\d", re.I)
+
+
+def ohne_bedienraender(zeilen: list[str]) -> list[str]:
+    """Zeilen ohne reine Bedienzeilen am Anfang (``BEDIEN_KOPF``) und Ende (``BEDIEN_FUSS``, ``HTML_REST``); steht in den letzten
+    40 Zeilen ein Rücklink und folgen ihm nur kurze Zeilen ohne Datum, Frist, Auftragnehmer oder Betrag, endet der Text davor.
+    Rostock „Navigation Toggle navigation“ (Meldung aus dem Altsystem ohne Text) wird leer."""
+    zeilen = [z for z in zeilen if not HTML_REST.fullmatch(z.strip())]
+    anfang, ende = 0, len(zeilen)
+    while anfang < ende and BEDIEN_KOPF.fullmatch(zeilen[anfang].strip()):
+        anfang += 1
+    for i in range(ende - 1, max(anfang, ende - 40) - 1, -1):
+        if RUECKLINK.fullmatch(zeilen[i].strip()):
+            rest = zeilen[i + 1:ende]
+            if all(len(z) <= 80 and not INHALT_NACH_RUECKLINK.search(z) for z in rest):
+                ende = i
+            break
+    while ende > anfang and BEDIEN_FUSS.fullmatch(zeilen[ende - 1].strip()):
+        ende -= 1
+    return zeilen[anfang:ende]
+
+
 def cf_email(hexwert: str) -> str | None:
     """Cloudflare-E-Mail-Schutz (``data-cfemail``): erstes Byte ist der Schlüssel, die übrigen XOR damit."""
     try:
@@ -326,6 +363,12 @@ def kontakt(name: str | None = None, telefon: str | None = None, email: str | No
 def bekanntmachung(rohdaten: bytes, **felder: Any) -> Bekanntmachung:
     """Modell aus Feldern; ``None`` und leere Listen fallen weg, Hash kommt aus der Rohdatei."""
     werte = {k: v for k, v in felder.items() if v is not None and v != [] and v != ""}
+    if isinstance(werte.get("volltext"), str):  # Volltext-Stichprobe 10.12.2026: ohne weiche Trennstriche (``text.ohne_unsichtbare``)
+        from ausschreibungen.importer.text import ohne_unsichtbare
+
+        werte["volltext"] = ohne_unsichtbare(werte["volltext"])
+        if not werte["volltext"].strip():
+            del werte["volltext"]
     werte["inhalts_hash"] = inhalts_hash(rohdaten)
     werte.setdefault("version", 1)
     werte.setdefault("sprache", "de")

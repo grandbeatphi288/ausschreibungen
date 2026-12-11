@@ -29,6 +29,7 @@ Hash reproduzierbar (wie ``deutsche_evergabe.buendel``).
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import re
@@ -40,7 +41,7 @@ from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.crawler.http import AbrufFehler
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import Auftragnehmer, Bekanntmachung, auftragnehmer_liste
 
 ARTEN = {"public": "auftragsbekanntmachung", "award": "vergabebekanntmachung", "prior": "vorinformation"}
 SEITENGROESSE = 100
@@ -330,6 +331,17 @@ def bekanntmachung_aus_buendel(rohdaten: bytes, abgerufen_am: datetime, quell_ur
     ort = _ort(info.get("placeOfDeliveryZipCode") or liste.get("placeOfDeliveryZipCode"), info.get("placeOfDelivery") or liste.get("placeOfDelivery"))
     beschreibung = (info.get("info") or liste.get("info") or "").replace("\r\n", "\n").strip() or None
     url = quell_url or (klasse.detail_url(art, guid) if klasse is not None else None)
+    # Bezuschlagte Bieter (10.12.2026): die Zuschlags-Detailantwort nennt sie in ``awardedSuppliers`` (Name, Straße, PLZ, Ort), die
+    # Liste als Namen (HTML-kodiert: „K&amp;K“). Befund: 582 Vergaben von Hamburg, DB und Fürstenfeldbruck ohne Auftragnehmer, und
+    # die 1.634 Zuschlagsmeldungen dieser Portale beim Datenservice und service.bund („…/awardnotice?lot=“) nennen keinen; einen
+    # Wert liefert keine der beiden Antworten.
+    gewinner = [a for a in (detail.get("awardedSuppliers") or []) if isinstance(a, dict)] if zuschlag else []
+    if zuschlag and not gewinner:
+        gewinner = [{"name": n} for n in liste.get("awardedSuppliers") or [] if isinstance(n, str)]
+    auftragnehmer = auftragnehmer_liste([
+        Auftragnehmer(name=html.unescape(g["name"]), plz=h.norm(g.get("zipCode")), ort=h.norm(g.get("city")), land="DE" if g.get("zipCode") or g.get("city") else None)
+        for g in gewinner if h.norm(g.get("name"))
+    ])
     return h.bekanntmachung(
         rohdaten,
         quelle=kennung,
@@ -356,6 +368,7 @@ def bekanntmachung_aus_buendel(rohdaten: bytes, abgerufen_am: datetime, quell_ur
         ausfuehrungsende=_datum(info.get("validityPeriodEnd")),
         veroeffentlicht_am=_zeit(info.get("publicationDate") or liste.get("publicationDate")) or veroeffentlicht_am,
         auftragsart=AUFTRAGSART.get(aktivitaet or "") or h.auftragsart(None, cpv),
+        auftragnehmer=auftragnehmer,
     )
 
 

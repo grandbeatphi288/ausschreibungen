@@ -254,6 +254,13 @@ def _vhb_auftraggeber(roh_text: str) -> str | None:
     return None
 
 
+# Volltext-Stichprobe 10.12.2026: die eForms-Ansicht vor der Veröffentlichung im ABl. S trägt unaufgelöste Codes und
+# Platzhalter (356 Einträge): „Rechtsform des Erwerbers: {code|name|buyer-legal-type.kommun-beh}“,
+# „Veröffentlichungsnummer der Bekanntmachung: 00000000-1900“, „ABl. S ? Nummer der Ausgabe: 999/1900“. Diese Zeilen fallen weg.
+PLATZHALTER = re.compile(r"[^:]{2,80}:\s*\{code\|[^}]*\}|Veröffentlichungsnummer der Bekanntmachung:\s*0{8}-1900"
+                         r"|ABl\. S\W{0,3}Nummer der Ausgabe:\s*999/1900")
+
+
 def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
     """Text und Felder der eForms-Ansicht (``BekTextShowFromBlob``): „Offizielle Bezeichnung: …“, „Titel: …“ usw."""
     import html as html_modul
@@ -265,7 +272,7 @@ def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
     roh_text = html_modul.unescape(re.sub(r"<[^>]+>", "", (pre.group(1) if pre else roh).decode("utf-8", "replace")))
     zeilen: list[str] = []
     for z in (h.norm(z) or "" for z in roh_text.splitlines()):
-        if not z:
+        if not z or PLATZHALTER.fullmatch(z):
             continue
         neu = re.match(r"^(?:\[\d+\]|\d+(?:\.\d+)*\s|[^:]{2,70}:)", z)
         if zeilen and not neu:

@@ -311,6 +311,7 @@ def verfahrensangaben_ergaenzen(modell: Bekanntmachung, rohdaten: bytes) -> Beka
         return modell
     if modell.bekanntmachungsart != "vergabebekanntmachung":
         felder.pop("auftragnehmer", None)  # wie beim Textleser nur bei Vergaben (10.12.2026)
+        felder.pop("auftragswert", None)  # vergebener Wert ebenso (eine Ausschreibung trägt höchstens die Schätzung)
     daten = modell.model_dump()
     neu = {k: v for k, v in felder.items() if k in daten and daten[k] in (None, [], "")}
     if not neu:

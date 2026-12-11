@@ -70,6 +70,16 @@ DOPPELLABEL = re.compile(r"^(.{2,80}?)\s*:\s*\1\s*:?\s+", re.IGNORECASE)  # „L
 LEERRAUM = re.compile(r"[ \t\r\f\v   ]+")
 WIEDERHOLUNG_MINDESTLAENGE = 10
 WIEDERHOLUNG_AB = 3
+# Volltext-Stichprobe 10.12.2026: weiche Trennstriche (U+00AD) und Zeichen ohne Breite trennen Wörter für die Suche
+# („Ma­ler­ar­bei­ten“, service.bund 9.177 Einträge, Bekanntmachungs-PDFs u. a. meinauftrag-rib 174); sie fallen weg, ein
+# weicher Trennstrich am Zeilenende eines PDFs verbindet die Silben
+UNSICHTBAR = re.compile("[­​‌‍⁠﻿]")
+WEICH_UMBRUCH = re.compile("­[ \t]*\n[ \t]*(?=[a-zäöüß])")
+
+
+def ohne_unsichtbare(text: str) -> str:
+    """Text ohne weiche Trennstriche und Zeichen ohne Breite (Silben über einen weichen Zeilenumbruch verbunden)."""
+    return UNSICHTBAR.sub("", WEICH_UMBRUCH.sub("", text)) if text else text
 
 
 def aufbereiten(rohdaten: bytes, zugangsart: str) -> str:
@@ -230,7 +240,7 @@ def _zeilen_bereinigen(zeilen: list[str]) -> str:
     """Artefakte entfernen, Doppelungen zusammenfassen, Wiederholungen tilgen, Absätze normalisieren."""
     roh: list[str] = []
     for zeile in zeilen:
-        z = LEERRAUM.sub(" ", zeile).strip()
+        z = LEERRAUM.sub(" ", UNSICHTBAR.sub("", zeile)).strip()
         if not z:
             roh.append("")
             continue
@@ -324,6 +334,7 @@ def pdf_inhalt(rohdaten: bytes) -> tuple[str, str | None]:
     nur auf eine andere Seite verweist (bayvebe: „Bitte folgen Sie folgendem Link: https://plattform.aumass.de/…“),
     ist kein Volltext: dann ("", None)."""
     text, html = _pdf_inhalt(rohdaten)
+    text = ohne_unsichtbare(text)
     if NUR_VERWEIS.fullmatch(text.strip()):
         return "", None
     return text, html

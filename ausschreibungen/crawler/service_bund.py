@@ -318,7 +318,12 @@ def _alt_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
         ".//div[@class='page-functions']", ".//div[@class='hint']", ".//section[contains(@class,'newsletter')]",
         ".//section[contains(@class,'additionalOffer')]", ".//section[contains(@class,'c-share')]",
         ".//div[contains(@class,'gsb-map-container')]", ".//a[contains(@class,'map')]", ".//a[img]",
-        ".//h1[normalize-space()='Kartenansicht']"))
+        ".//h1[normalize-space()='Kartenansicht']",
+        # Volltext-Stichprobe 10.12.2026: Linkliste „Weitere Informationen – Bekanntmachung (HTML-Seite) – Mehr Informationen“
+        # am Ende (7.998 Einträge) und der Mailto-Link „Kontakt: Mailkontakt“ der Kurzinfo (225)
+        ".//section[h1[normalize-space()='Weitere Informationen']]",
+        ".//dt[normalize-space()='Kontakt'][following-sibling::dd[1][normalize-space()='Mailkontakt']]",
+        ".//dd[normalize-space()='Mailkontakt']"))
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,

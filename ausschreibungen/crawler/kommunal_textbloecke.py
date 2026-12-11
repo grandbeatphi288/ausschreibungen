@@ -2272,7 +2272,10 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     titel = _titel(liste, z, rubrik_html, block)
     if liste.rubrik_im_text and rubrik_html is not None:
         z = [*zeilen(rubrik_html), *z]
-    text = "\n".join(z)
+    # Volltext-Stichprobe 10.12.2026: angeschnittenes HTML an den Blockgrenzen (ITV Stormarn „role="listitem" data-id=…>“ …
+    # „<div class="elementor-element …“, Werlte/Steinfeld „<!--“) und Seitenrahmen nach „zurück“ (Hessisch Oldendorf) gehören
+    # nicht zum Volltext; Titel, Schlüssel und Felder lesen weiter die Zeilen des Blocks
+    text = "\n".join(h.ohne_bedienraender(z) or z)
     rubrik = " ".join(zeilen(rubrik_html)) if rubrik_html is not None else ""
     if kopf is not None:  # Welle 18, Rest: bei Tabellen zählen die Spaltenköpfe zur Rubrik (Belm „Ausführungszeitpunkt“ = ex ante)
         rubrik = f"{rubrik} {' '.join(zellen(kopf))}".strip()

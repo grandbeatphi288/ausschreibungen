@@ -14,7 +14,16 @@ import re
 
 from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
-from ausschreibungen.model.schema import CPV_ABTEILUNGEN, Adresse, Auftragnehmer, Bekanntmachung, auftragnehmer_liste, auftragnehmer_name
+from ausschreibungen.model.schema import (
+    AUFTRAGSWERT_MINDEST,
+    CPV_ABTEILUNGEN,
+    Adresse,
+    Auftragnehmer,
+    Bekanntmachung,
+    auftragnehmer_liste,
+    auftragnehmer_name,
+    auftragswert_aus_auftragnehmern,
+)
 
 # --- Referenznummer ---------------------------------------------------------------------------
 
@@ -286,23 +295,121 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     return auftragnehmer_liste(aus)
 
 
-_WERT_LABEL = re.compile(
-    r"(?i:(?<!geschätzte[rn] )(?<!geschätzter )(?:gesamt)?auftragswert|wert\s+des\s+(?:auftrags|zuschlags|vertrags)|auftragssumme|vergabesumme|"
-    r"zuschlagssumme|angebotssumme\s+des\s+auftragnehmers)(?:\s*\((?:brutto|netto)\))?\s*(?:in\s+(?:EUR|Euro)\s*)?:?\s*(?:EUR\s*|€\s*)?"
-    r"(?P<b>\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)?")
+# Auftragswert (07.12.2026; 10.12.2026 neu gefasst nach der Stichprobe von 1.253 Vergaben ohne und 292 mit Wert, je Quelle bis 25).
+# Befund 10.12.2026: Vergaben mit Wert je Quelle fast nur doe (37,8 %), Ratssysteme und einzelne Kommunalseiten; die cosinex-Quellen
+# 0,0 % (dtvp 0 von 3.499), obwohl ihre Verfahrensangaben „Wert aller im Rahmen dieses Verfahrens vergebenen Aufträge ohne MwSt.“
+# nennen. Der alte Leser kannte die eForms-Beschriftungen nicht (cosinex, Datenservice-PDF der Deutschen eVergabe, HAD, bi-medien:
+# „Wert aller in dieser Bekanntmachung vergebenen Verträge“, „Wert der Ausschreibung“), keine Zahlen mit Leerzeichen als
+# Tausendertrenner („1 008 780,55 Euro“, „472 416.75 EUR“) und keine Fügungen wie „Auftragssumme beträgt“, „zum Angebotspreis von
+# brutto …“. Fehltreffer des alten Lesers in der Stichprobe: Schwellen („… der Auftragswert 25.000 € ohne Umsatzsteuer übersteigt“,
+# kommunal-hirsch-woelfl, -nolis, -wordpress), Wertklassen („Auftragswert: 20.000€ - 30.0000 € netto“, service-bund) und
+# Schätzungen („Geschätzter Gesamtauftragswert: 55.100 €“, „ab Gesamtauftragssumme 250.000,00 Euro“).
+# Drei Stufen: (1) Gesamtwert der Bekanntmachung, (2) Werte je Vertrag bzw. Los (Summe, je Los höchstens ein Wert), (3) freie
+# Beschriftungen der Kommunal- und Ratsseiten (nur ein eindeutiger Wert). Nur vergebene Werte, keine Schätzung, keine Schwelle.
+WERT_MINDEST = AUFTRAGSWERT_MINDEST  # „Auftragswert: 1“ (Losnummer, Zählung), Platzhalter 0,01 bzw. 1,00 EUR der Formulare sind kein Betrag
+
+# Tausender mit Punkt oder Leerzeichen, englisch mit Komma („124,450 Euro“, „460,000 Euro“: Datenservice-PDF), sonst ohne Trenner
+_ZAHL = r"(?P<b>\d{1,3}(?:[.  ]\d{3})+(?:[,.]\d{1,2}(?!\d))?|\d{1,3}(?:,\d{3})+(?![\d,])|\d+(?:[,.]\d{1,2}(?!\d))?)(?!\d)(?![.,]\d)"
+_EINHEIT = r"(?:\s*(?P<mio>Mio\.?|Millionen))?"
+# Zusätze zwischen Beschriftung und Betrag: „(brutto)“, „ohne MwSt.“, „(in Euro)“, „in €“, „:“, „beträgt“, „i.H.v.“, „von brutto“
+_ZWISCHEN = (r"(?:\s*\((?:brutto|netto|inkl\.?[^)]{0,25}|ohne\s+mwst\.?|in\s+(?:euro|eur|€))\))*(?:\s+(?:ohne|inkl\.?|zzgl\.?)\s+(?:mwst|ust|umsatzsteuer)\.?)?"
+             r"(?:\s*\((?:in\s+)?(?:euro|eur|€)\))?(?:\s+in\s+(?:euro|eur|€))?"
+             r"(?:\s*:|\s+(?:i\.\s?H\.\s?v\.|in\s+höhe\s+von|von|beträgt|betragen|betrug|beläuft\s+sich\s+auf|lautet|liegt\s+bei))?"
+             r"(?:\s+(?:brutto|netto)\b)?\s*:?\s*(?:(?:EUR|€|Euro)\s*)?")
+_WERT_STUFEN = (
+    ("gesamt", r"wert\s+aller\s+(?:im\s+rahmen\s+dieses\s+verfahrens|in\s+dieser\s+bekanntmachung)\s+vergebenen\s+(?:aufträge|verträge)"
+               r"|gesamtwert\s+der\s+beschaffung(?:\s*\(ohne\s+mwst\.?\))?(?:\s+gesamtbeschaffungswert)?(?:\s+wert)?(?:\s+ohne\s+mwst\.?)?"),
+    ("vertrag", r"wert\s+des\s+bezuschlagten\s+angebots|wert\s+der\s+ausschreibung|wert\s+des\s+angebots|wert\s+des\s+ergebnisses"
+                r"|gesamtwert\s+des\s+auftrags\s*/\s*(?:des\s+)?loses(?:\s+wert)?"),
+    ("frei", r"(?:gesamt|netto|brutto)?(?:auftragswert|auftrags-?\s?summe|auftragsvolumen|vergabesumme|zuschlagssumme|angebotssumme|angebotspreis"
+             r"|bruttoendsumme|endsumme)|wert\s+des\s+(?:auftrags|zuschlags|vertrags)|zum\s+(?:gesamt)?preis"),
+)
+_WERT_MUSTER = re.compile(
+    r"(?i)(?<![a-zäöüß])(?P<label>" + "|".join(f"(?P<{art}>{m})" for art, m in _WERT_STUFEN) + r")" + _ZWISCHEN + _ZAHL + _EINHEIT)
+# davor: Schwelle bzw. Schätzung („ab einem Auftragswert von“, „Geschätzter Gesamtauftragswert“, „ursprünglich veranschlagter …“)
+_WERT_DAVOR_NICHT = re.compile(
+    r"(?i)(?:\b(?:ab|über|unter|oberhalb|unterhalb|bis(?:\s+zu)?|mindestens|höchstens|maximal|max\.|mehr\s+als|weniger\s+als|sobald|wenn|falls|sofern|soweit)"
+    r"\s+(?:(?:ein|einem|einen|einer|eines|der|die|den|dem|des|das)\s+)?(?:(?:geschätzten|gesamten|voraussichtlichen)\s+)?"
+    r"|\b(?:geschätzt|voraussichtlich|ursprünglich|veranschlagt|kalkuliert|gesamt|maximal|höchst|neu\s+geschätzt)\w*\s+)(?:netto-?|brutto-?)?$")
+# Bedingungssatz davor („…, wenn bei Beschränkter Ausschreibung ohne Teilnehmerwettbewerb der Auftragswert 25.000,00 € … und bei
+# freihändiger Vergabe der Auftragswert 15.000,00 € ohne Umsatzsteuer übersteigt“, kommunal-typo3, -wordpress): Vordruck, keine Angabe
+_WERT_BEDINGUNG = re.compile(r"(?i)\b(?:wenn|weil|falls|sofern|soweit|sobald)\b(?:[^.;:!?]|(?<=\d)\.|\.(?=\s?\d))*$")
+# dahinter: Schwelle („… übersteigt“, auch über Aufzählungen „1. … 2. …“ hinweg), Spanne („20.000€ - 30.0000 €“, „bis 40.000“), Satz
+# je Zeiteinheit oder Stück, Prozent und Mengen („Auftragssumme von 450 PT“, „Angebotspreis: 100%“, doe)
+_WERT_DAHINTER_NICHT = re.compile(
+    r"(?i)^(?:[^.;]|(?<=\d)\.|\.(?=\d))*?\b(?:übersteig|überschreit|unterschreit|nicht\s+überschr|erreicht)|^\s*(?:€|eur|euro)?\s*(?:netto|brutto)?\s*(?:[-–]\s*\d|bis\s+\d)"
+    r"|^\s*(?:%|prozent|pt\b|personentage|stunden|std\b|tage\b|monate\b|jahre\b|stück|m2|m²|km\b|kg\b|t\b)"
+    r"|^\s*(?:€|eur|euro)?\s*(?:netto|brutto)?\s*(?:\(\s*)?(?:pro|je|per)\s+(?:jahr|monat|stunde|stück|tag|anno|einheit)|^\s*(?:€|eur|euro)?\s*/\s*(?:std|stunde|monat|jahr|stück)")
+_LOS_KENNUNG = re.compile(r"\b(?:LOT|Los)[- ]?(\d{1,4})\b")
+
+
+def betrag_de(roh: str) -> float | None:
+    """Betrag in deutscher oder englischer Schreibweise: „1.008.780,55“, „1 008 780,55“, „472 416.75“, „99.270“, „22656,89“."""
+    s = re.sub(r"[\s  ]", "", roh)
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
+        s = s.replace(",", "")  # „124,450“: englische Tausender (drei Nachkommastellen gibt es beim Euro nicht)
+    elif "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    elif re.search(r"\.\d{3}(?:\.|$)", s):
+        s = s.replace(".", "")  # „99.270“, „1.234.567“: Tausenderpunkte
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def wert_kandidaten(text: str) -> list[tuple[str, float, str | None, str | None]]:
+    """Beschriftete Beträge des Textes als (Stufe, Wert, Los, Grund der Ablehnung oder None); Stufen ``gesamt``, ``vertrag``, ``frei``."""
+    flach = re.sub(r"\s+", " ", html.unescape(text).replace(" ", " "))
+    aus: list[tuple[str, float, str | None, str | None]] = []
+    for m in _WERT_MUSTER.finditer(flach):
+        wert = betrag_de(m.group("b"))
+        if wert is None:
+            continue
+        if m.group("mio"):
+            wert *= 1_000_000
+        stufe = next(art for art, _ in _WERT_STUFEN if m.group(art))
+        grund = None
+        if _WERT_DAVOR_NICHT.search(flach[max(0, m.start() - 40): m.start()]) or _WERT_BEDINGUNG.search(flach[max(0, m.start() - 140): m.start()]):
+            grund = "schwelle_oder_schaetzung"
+        elif _WERT_DAHINTER_NICHT.search(flach[m.end(): m.end() + 100]):
+            grund = "schwelle_spanne_oder_satz"
+        elif wert < WERT_MINDEST:
+            grund = "zu_klein"
+        los = None
+        if stufe == "vertrag":
+            vor = list(_LOS_KENNUNG.finditer(flach[max(0, m.start() - 250): m.start()]))
+            los = vor[-1].group(1).lstrip("0") or "0" if vor else None
+        aus.append((stufe, round(wert, 2), los, grund))
+    return aus
 
 
 def auftragswert_aus_text(text: str) -> float | None:
-    """Wert der Vergabe aus einer beschrifteten Angabe; mehrere verschiedene (Lose, Schätzung und Zuschlag) → None."""
-    werte = set()
-    for m in _WERT_LABEL.finditer(re.sub(r"\s+", " ", text)):
-        try:
-            wert = float(m.group("b").replace(".", "").replace(",", "."))
-        except ValueError:
-            continue
-        if wert >= 100:  # „Auftragswert: 1“ (Losnummer, Zählung) ist kein Betrag
-            werte.add(round(wert, 2))
-    return next(iter(werte)) if len(werte) == 1 else None
+    """Vergebener Wert aus beschrifteten Angaben (Stufen siehe oben). Mehrere verschiedene Gesamtwerte, mehrere Werte für dasselbe Los
+    oder mehrere freie Angaben (Lose, Schätzung und Zuschlag) → None; Schwellen, Schätzungen, Spannen und Platzhalter zählen nicht."""
+    gueltig = [k for k in wert_kandidaten(text) if k[3] is None]
+    gesamt = {w for s, w, _, _ in gueltig if s == "gesamt"}
+    je_los: dict[str | None, set[float]] = {}
+    for s, w, los, _ in gueltig:
+        if s == "vertrag":
+            je_los.setdefault(los, set()).add(w)
+    summe = None if not je_los or any(len(w) > 1 for w in je_los.values()) else round(sum(next(iter(w)) for w in je_los.values()), 2)
+    if gesamt:
+        if len(gesamt) > 1:
+            return None
+        wert = next(iter(gesamt))
+        # Gesamtwert und Verträge weit auseinander (Datenservice-PDF: „459.22 Euro“ gesamt, „460,000 Euro“ je Los): Schreibweise unklar
+        return None if summe and not 0.02 <= wert / summe <= 50 else wert
+    if je_los:
+        return summe  # None bei zwei Beträgen für dasselbe Los (Bieterliste, Rangfolge): nicht entscheidbar
+    frei = {w for s, w, _, _ in gueltig if s == "frei"}
+    return next(iter(frei)) if len(frei) == 1 else None
+
+
+def wert_ist_verworfen(text: str, wert: float) -> bool:
+    """True, wenn ``wert`` im Text nur als Schwelle, Schätzung, Spanne oder Platzhalter vorkommt (Bestandskorrektur 10.12.2026)."""
+    kandidaten = [k for k in wert_kandidaten(text) if abs(k[1] - wert) < 0.005]
+    return bool(kandidaten) and all(k[3] is not None for k in kandidaten)
 
 
 # --- Anwenden ---------------------------------------------------------------------------------
@@ -320,6 +427,10 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
     if MARKE in (modell.volltext_html or ""):  # erkannter Text (texterkennung): einzelne Ziffern können falsch sein
         text = echter_text(modell.volltext_html)
     if not text:
+        if (getattr(modell, "bekanntmachungsart", None) == "vergabebekanntmachung" and getattr(modell, "auftragswert", None) is None
+                and getattr(modell, "auftragnehmer", None)):
+            wert = auftragswert_aus_auftragnehmern(modell.auftragnehmer)
+            return {"auftragswert": wert} if wert is not None else {}
         return {}
     neu: dict = {}
     if not modell.referenznummer and modell.auftraggeber_name not in NUMMER_IST_HAUSHALTSSTELLE:
@@ -338,8 +449,14 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
     if modell.bekanntmachungsart == "vergabebekanntmachung":
         if not modell.auftragnehmer and (liste := auftragnehmer_aus_text(text)):
             neu["auftragnehmer"] = [a.model_dump() for a in liste]
-        if modell.auftragswert is None and (wert := auftragswert_aus_text(text)) is not None:
-            neu["auftragswert"] = wert
+        if modell.auftragswert is None:
+            # beschrifteter Wert, sonst die Summe der Werte je Auftragnehmer (eForms, cosinex-Verfahrensangaben; 10.12.2026). Nicht aus
+            # dem eForms-Text des Datenservice: dort steht der Wert in Feldern, der Text nennt nur Schwellen und Höchstmengen
+            wert = auftragswert_aus_text(text) if modell.quelle != "doe" else None
+            if wert is None and modell.auftragnehmer:
+                wert = auftragswert_aus_auftragnehmern(modell.auftragnehmer)
+            if wert is not None:
+                neu["auftragswert"] = wert
     return neu
 
 
@@ -465,6 +582,85 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                     zaehler["geaendert"] += 1
                     zaehler["geleert" if neu is None else "neu" if alt is None else "ersetzt"] += 1
                     melden("AENDERUNG " + json.dumps({"id": zeile.id, "quelle": zeile.quelle, "alt": alt, "neu": neu}, ensure_ascii=False))
+                if probe:
+                    sitzung.rollback()
+                else:
+                    sitzung.commit()
+                sitzung.expunge_all()
+    finally:
+        engine.dispose()
+    return dict(zaehler)
+
+
+# Quellen, deren Parser den Wert aus eigenen Feldern setzt (eForms, Ratssysteme, Amtsblätter, Landesportal BW): dort korrigiert der
+# Bestand nur Platzhalter unter 100 EUR, keinen Wert, den der Textleser anders lesen würde
+WERT_AUS_QUELLFELDERN = ("doe", "ratssysteme-", "kommunal-amtsblatt", "vergabe-landbw")
+
+
+def neuer_auftragswert(quelle: str, alt: float | None, text: str | None, auftragnehmer: list[Auftragnehmer]) -> tuple[float | None, str | None]:
+    """(neuer Wert, Grund) einer Vergabe im Bestand (10.12.2026); Grund None, wenn der Wert bleibt. Platzhalter unter 100 EUR fallen
+    weg; ein Wert, der im Text nur als Schwelle, Schätzung oder Spanne steht (alter Textleser), ebenso; ein leerer Wert wird aus dem
+    Text bzw. der Summe der Werte je Auftragnehmer gefüllt (eForms zuerst die Gewinner, sonst zuerst der Text)."""
+    eigene = quelle.startswith(WERT_AUS_QUELLFELDERN)
+    grund = None
+    if alt is not None and alt < AUFTRAGSWERT_MINDEST:
+        alt, grund = None, "platzhalter"
+    elif alt is not None and not eigene and text and wert_ist_verworfen(text, alt):
+        alt, grund = None, "schwelle_schaetzung_spanne"
+    if alt is not None:
+        return alt, None
+    aus_text = auftragswert_aus_text(text) if text and quelle != "doe" else None  # doe: Wert aus eForms-Feldern (fehlende_felder)
+    aus_an = auftragswert_aus_auftragnehmern(auftragnehmer)
+    neu = aus_text if aus_text is not None else aus_an
+    if neu is not None:
+        grund = (grund + "+" if grund else "") + ("text" if neu == aus_text else "auftragnehmer")
+    return neu, grund
+
+
+def bestand_auftragswert_neu(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
+    """Auftragswert der Vergaben im Bestand neu bestimmen (10.12.2026, ``geo --auftragswert-neu``): Platzhalter und Schwellen leeren,
+    Leeres aus dem Text bzw. den Werten je Auftragnehmer füllen (``neuer_auftragswert``). Jede Änderung als ``AENDERUNG {json}`` mit
+    altem und neuem Wert und Grund (Grundlage einer Rücknahme); am Ende eine Zusammenfassung. ``probe`` schreibt nichts. Vorher
+    die cosinex-Quellen neu einlesen (Verfahrensangaben mit Wert, Auftragsänderungen als Vergabe)."""
+    import json
+    from collections import Counter
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model import db
+    from ausschreibungen.model.tabellen import BekanntmachungZeile as B
+    from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
+
+    zaehler: Counter = Counter()
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            ids = list(sitzung.scalars(select(B.id).where(B.bekanntmachungsart == "vergabebekanntmachung").order_by(B.id)))
+            for beginn in range(0, len(ids), STAPEL):
+                for zeile in sitzung.scalars(select(B).where(B.id.in_(ids[beginn : beginn + STAPEL]))):
+                    zaehler["geprueft"] += 1
+                    alt = zeile.auftragswert
+                    try:
+                        with sitzung.no_autoflush:
+                            modell = modell_aus_zeile(zeile)
+                            text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
+                            neu, grund = neuer_auftragswert(zeile.quelle, alt, text, modell.auftragnehmer)
+                            if grund is None or neu == alt:
+                                continue
+                            frisch = zeile_aus_modell(modell.model_copy(update={"auftragswert": neu}), importiert_am=zeile.importiert_am)
+                            zeile.auftragswert = neu
+                            zeile.felder = frisch.felder
+                    except ValueError as fehler:
+                        zaehler["ungueltig"] += 1
+                        sitzung.expire(zeile)
+                        melden(f"  UNGUELTIG {zeile.id}: {str(fehler)[:150]}")
+                        continue
+                    zaehler["geaendert"] += 1
+                    zaehler["geleert" if neu is None else "neu" if alt is None else "ersetzt"] += 1
+                    for teil in grund.split("+"):
+                        zaehler["grund_" + teil] += 1
+                    melden("AENDERUNG " + json.dumps({"id": zeile.id, "quelle": zeile.quelle, "alt": alt, "neu": neu, "grund": grund}, ensure_ascii=False))
                 if probe:
                     sitzung.rollback()
                 else:

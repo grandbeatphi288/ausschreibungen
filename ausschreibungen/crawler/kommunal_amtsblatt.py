@@ -7,7 +7,8 @@ Auftragnehmer („Der Stadtrat beschließt … die Auftragsvergabe … an den wi
 Regeln (Fassung V3) trafen mit 97,7 % Genauigkeit 76,6 % der gelesenen Vergaben. Vergaben aus Amtsblättern zählen als vergebene
 Aufträge (Nutzer 26.11.2026). Angebunden sind die Kommunen, deren Archivseite die Ausgaben führt und in denen die Lesung Vergaben
 fand (Stufe 1), seit Welle 62 (09.12.2026) dazu Kommunen beider Probeläufe, in deren gesicherten Texten die Regeln Vergaben finden und
-deren Archivseite Ausgaben 2026 liefert (Stufe 2, 11 Kommunen).
+deren Archivseite Ausgaben 2026 liefert (Stufe 2, 11 Kommunen), seit Welle 63 (10.12.2026) Kommunen einer neuen Probe (Ratsbericht-Proben
+und Städte in SN/ST/TH/BB, je 3–7 Ausgaben 2026 gelesen), in deren Ausgaben die Regeln Vergaben fanden (Stufe 3, 15 Kommunen).
 
 Ablauf je Stelle (Kommune):
 
@@ -131,6 +132,26 @@ STELLEN: tuple[Stelle, ...] = (
                                                 "https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter/jahr/2026")),  # 3 Ausg.; Regeln 1; Jahresseite nicht geprobt
     Stelle("Stadt Welzow", "BB", ("https://www.welzow.de/index.php/index.php/amtsblatt.html",)),  # 8 Ausg.; Regeln 1 (DEGAT, HA023/26)
     Stelle("Stadt Forst (Lausitz)", "BB", ("https://www.forst-lausitz.de/amtsblatt.126499.htm",)),  # 5 Ausg.; Regeln 1 (Abschlussprüfer)
+    # Stufe 3 (Welle 63, 10.12.2026): die beiden Probeläufe sind ausgeschöpft. Neue Kandidaten: Kommunen der Ratsbericht-Proben
+    # (26./27.11.2026) außerhalb der 89, dazu Städte in SN/ST/TH/BB von der Startseite aus (Archivseite über die Links „Amtsblatt“,
+    # „Stadtanzeiger“ …), zusammen rund 180 Kommunen. Je Kommune Archivseite und 3–4 Ausgaben 2026 am 10.12.2026 gelesen (eigener
+    # User-Agent, 5 s je Host), angebunden die mit Vergaben nach den Regeln V3. Kommentar: Ausgaben 2026 auf der Archivseite;
+    # Regeltreffer in den gelesenen Ausgaben; erwartete Vergaben im Jahr (hochgerechnet).
+    Stelle("Stadt Ilmenau", "TH", ("https://www.ilmenau.de/de/buergerservice/aktuelles/veroeffentlichungen/amtsblatt/jahrgang-2026/",)),  # 11; 29 in 6; ~50/Jahr; je Jahrgang eine Seite (2027 ergänzen)
+    Stelle("Stadt Weißwasser/O.L.", "SN", ("https://www.weisswasser.de/buergerservice/politik/amtsblatt/",)),  # 26; 8 in 7; ~25/Jahr
+    Stelle("Stadt Sondershausen", "TH", ("https://www.sondershausen.de/amtsblatt.html",)),  # 11; 11 in 6; ~20/Jahr
+    Stelle("Stadt Werdau", "SN", ("https://www.werdau.de/de/amtsblatt-und-publikationen.html",)),  # 10; 10 in 6; ~18/Jahr
+    Stelle("Stadt Crimmitschau", "SN", ("https://www.crimmitschau.de/de/amtsblatt.html",)),  # 12; 8 in 6; ~15/Jahr
+    Stelle("Stadt Weißenfels", "ST", ("https://www.weissenfels.de/B%C3%BCrgerservice/Wei%C3%9Fenfelser-Amtsblatt/Amtsblatt-Archiv/",)),  # 7; 8 in 6 (mit „Zuschlagserteilung“); ~15/Jahr
+    Stelle("Stadt Zittau", "SN", ("https://zittau.de/buergerservice/news-angebote-ausschreibungen/stadtanzeiger",)),  # 10; 6 in 6; ~10/Jahr
+    Stelle("Stadt Zschopau", "SN", ("https://www.zschopau.de/buergerservice/stadtkurier",)),  # 13 Ausg. + 6 Sitzungsseiten; 3 in 7; ~6/Jahr
+    Stelle("Stadt Döbeln", "SN", ("https://www.doebeln.de/aktuell/publikationen/doblina-rathausjournal",)),  # 8 (Rathausjournal); 2 in 1; ~5/Jahr
+    Stelle("Gemeinde Fahrenzhausen", "BY", ("https://fahrenzhausen.de/bericht-aus-dem-gemeinderat/",)),  # 2 Niederschriften + 2 TOP-Seiten; 3 in 2; ~4/Jahr
+    Stelle("Stadt Treffurt", "TH", ("https://www.treffurt.de/bekanntmachungen",)),  # 5 Seiten „Stadtratsbeschlüsse vom …“ (HTML); 23 in 4; ~40/Jahr
+    Stelle("Stadt Ebersbach-Neugersdorf", "SN", ("https://www.ebersbach-neugersdorf.de/buergerverwaltung/aktuelles/elektronisches-amtsblatt/",)),  # 34; 6 in 4; ~30/Jahr
+    Stelle("Stadt Schkeuditz", "SN", ("https://www.schkeuditz.de/stadt-buergerservice/aktuelles/schkeuditzer-bote-mit-amtsblatt/",)),  # 12; 4 in 4; ~12/Jahr
+    Stelle("Stadt Oelsnitz/Vogtl.", "SN", ("https://www.oelsnitz.de/service/stadtanzeiger",)),  # 13; 4 in 4; ~12/Jahr (auch Gemeinderat Triebel)
+    Stelle("Stadt Ronneburg", "TH", ("https://ronneburg.de/news/amtsblatt/",)),  # 12; 5 in 4; ~12/Jahr
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
@@ -266,7 +287,8 @@ def seitentext(roh: str) -> str:
 
 KONTEXT = re.compile(r"(?i)beschlie(?:ß|ss)t|beschloss|beschlossen|beschluss|gemeinderat|stadtrat|hauptausschuss|bauausschuss|"
                      r"vergabeausschuss|verwaltungsausschuss|gemeindevertretung|stadtverordnet|ortschaftsrat|kreistag|ausschuss|"
-                     r"eilentscheid|dringlichkeitsentscheid|bekanntgabe|bürgermeister(?:in)?\s+(?:gab|informiert)")
+                     r"eilentscheid|dringlichkeitsentscheid|bekanntgabe|bürgermeister(?:in)?\s+(?:gab|informiert)|"
+                     r"zuschlagserteilung")  # Welle 63 (Weißenfels): „Zuschlagserteilung <Maßnahme> Der Zuschlag wird … auf das Angebot … der Firma …“
 STRENG = re.compile(r"(?i)\bvergibt\b|\bvergeben\b|\bvergab\b|\bvergabe\s+(?:der|des|von|für)\b.{0,250}?\ban\b|zuschlag\b|"
                     r"\bbeauftragt\b|\bbeauftragen\b|\bbeauftragung\b|auftrag\b.{0,80}?\b(?:erteilt|zu\s+erteilen|vergeben)|"
                     r"auftragserteilung|erhält\s+den\s+auftrag|erhielt\s+den\s+auftrag")
@@ -283,7 +305,8 @@ NICHT_VERGABE = re.compile(r"(?i)städtebaulich|bebauungsplan|flächennutzungspl
                            r"gesellschafterversammlung|jahresabschluss\s+(?:\d{4}\s+)?(?:festgestellt|feststell)|verlust|stimmrecht|bevollmächtig|"
                            r"jahresabschluss\b.{0,80}?\bfest\b|feststellung\s+des\s+jahresabschluss|\bentlast(?:en|ung)\b|"
                            r"pachtvertrag|landpacht|regress|förderantr|abwägung")
-_ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|\.(?:\s|$)|$))"
+# 10.12.2026: kein Namensende nach „Gebr.“, „Joh.“ usw. (``rs.NAMENSKUERZEL``)
+_ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|" + rs._NICHT_NACH_KUERZEL + r"\.(?:\s|$)|$))"
 HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Malermeister(?:betrieb)?|Malerbetrieb|Malerfachbetrieb|Elektromeister|Elektro|"
                       r"Fliesen(?:leger(?:betrieb)?|studio)?|Metallbau|Bauunternehmung|Bauunternehmen|Landschaftspflege|Garten-\s*und\s*Landschaftsbau|"
                       r"Baggerbetrieb|Fuhrbetrieb|Planungsunternehmen|Ingenieurgesellschaft|Vermessungsbüro|Steinmetz(?:betrieb)?|Heizungsbau|Sanitär|"
@@ -389,6 +412,10 @@ def treffer(seiten: Iterable[str]) -> list[Treffer]:
                 continue  # Beschlusskontext im Satz oder in den 700 Zeichen davor
             jahre = [int(j) for j in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", vor[-1500:] + " " + e.satz)]
             jahre += [2000 + int(j) for j in re.findall(r"Nr\.?\s*[\w.]*?\d+/(2[0-9])\b", e.satz)]
+            # Welle 63 (Werdau „Technischer Ausschuss Beschlüsse vom 13.10.2026“, Nummern „TA-24-096“ ohne Jahr): das letzte volle Datum
+            # vor dem Satz auf der Seite (Sitzungstag der Überschrift) zählt mit; sonst blieb nur „2023“ aus dem vorigen Beschluss
+            if i > 0 and (daten := re.findall(r"(?<![\d.])\d{1,2}\.\s?\d{1,2}\.\s?(20[12]\d)(?!\d)", s[:i])):
+                jahre.append(int(daten[-1]))
             name = re.sub(r"^(?:Unternehmens?|Unternehmung|Baufirma|Firma)\s+(?=[A-ZÄÖÜ0-9])", "", e.auftragnehmer)  # „Unternehmen Verdie GmbH“
             nummer = _nummer(e.satz, vor, e.auftragnehmer)
             # Jahr des Beschlusses: aus der Nummer („Hei/BA/055/2026“, „SR-334/26“), sonst das jüngste im Umfeld (Peitz: ein Satz über zwei

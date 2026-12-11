@@ -40,6 +40,9 @@ from ausschreibungen.importer.gruppen import (
     titel_kennzeichnend,
     verfahrensschluessel,
     vergabetag_schluessel,
+    vortag_mehrdeutig,
+    vortag_schluessel,
+    vortag_teile,
 )
 from ausschreibungen.model.tabellen import (
     BekanntmachungsgruppeZeile,
@@ -95,7 +98,7 @@ REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz", "adresse"})
 # Schutz gegen vermischte Lose einen späteren Schlüssel sperrt.
 RANG = {a: i for i, a in enumerate((
     "adresse", "los_angabe", "los_angabe_tag", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag",
-    "titel_vtag",
+    "titel_vtag", "titel_vortag",
 ))}
 
 
@@ -244,12 +247,13 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
 # Losbezeichnung selbst
 LOS_ARTEN = frozenset({
     "adresse", "los_angabe", "los_angabe_tag", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag", "titel_vtag",
+    "titel_vortag",
 })
 # Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
-FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag"})
+FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag", "titel_vortag"})
 # Gruppenschlüssel nach Veröffentlichungstag (Vergaben): verbinden keine Gruppen, in denen dieselbe Quelle verschiedene
 # Bekanntmachungen führt (Lose am selben Tag unter demselben Titel) oder deren beauftragte Unternehmen kein Wort teilen
-VTAG_ARTEN = frozenset({"titel_vtag"})
+VTAG_ARTEN = frozenset({"titel_vtag", "titel_vortag"})
 
 
 class _Vergaben:
@@ -281,25 +285,41 @@ def mehrdeutige_vergabetage(zeilen: list) -> set[str]:
     for z in zeilen:
         if wert := vergabetag_schluessel(z.angaben):
             je[wert][z.quelle].add(z.quell_id)
-    return {w for w, je_quelle in je.items() if any(len(ids) > 1 for ids in je_quelle.values())}
+    mehrdeutig = {w for w, je_quelle in je.items() if any(len(ids) > 1 for ids in je_quelle.values())}
+    # ``titel_vortag``: eine Quelle führt den Titel um den Bezugstag mehrfach (``gruppen.vortag_mehrdeutig``)
+    tage: dict[tuple[str, str], list[tuple]] = defaultdict(list)
+    vortag: dict[str, tuple[str, str, object]] = {}
+    for z in zeilen:
+        if teile := vortag_teile(z.angaben):
+            titel, auftraggeber, tag = teile
+            tage[(titel, auftraggeber)].append((tag, z.quelle, z.quell_id))
+            vortag[vortag_schluessel(z.angaben)] = teile
+    return mehrdeutig | {w for w, (titel, auftraggeber, tag) in vortag.items() if vortag_mehrdeutig(tag, tage[(titel, auftraggeber)])}
 
 
-def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str) -> bool:
-    """Import: führt eine Quelle unter dem Schlüssel ``titel_vtag`` schon eine andere Bekanntmachung (wie
-    ``mehrdeutige_vergabetage``)? Gelesen werden die Vergaben um den Tag der Veröffentlichung."""
+def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str, art: str = "titel_vtag") -> bool:
+    """Import: führt eine Quelle unter dem Schlüssel ``titel_vtag`` schon eine andere Bekanntmachung bzw. den Titel um den Bezugstag
+    (``titel_vortag``) mehrfach (wie ``mehrdeutige_vergabetage``)? Gelesen werden die Vergaben um den Tag der Veröffentlichung."""
     B = BekanntmachungZeile
     tag = angaben.veroeffentlicht_am
     je: dict[str, set[str]] = defaultdict(set)
     je[angaben.quelle].add(angaben.quell_id)
+    eigene = vortag_teile(angaben) if art == "titel_vortag" else None
+    eintraege = [(eigene[2], angaben.quelle, angaben.quell_id)] if eigene else []
     for r in sitzung.execute(
         select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am).where(
-            B.bekanntmachungsart == "vergabebekanntmachung", B.veroeffentlicht_am >= tag - timedelta(days=2), B.veroeffentlicht_am <= tag + timedelta(days=2),
+            B.bekanntmachungsart == "vergabebekanntmachung", B.veroeffentlicht_am >= tag - timedelta(days=3), B.veroeffentlicht_am <= tag + timedelta(days=3),
         )
     ):
         andere = Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart="vergabebekanntmachung", titel=r.titel,
                          auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am)
-        if vergabetag_schluessel(andere) == wert:
+        if eigene is not None:
+            if (t := vortag_teile(andere)) and t[:2] == eigene[:2]:
+                eintraege.append((t[2], r.quelle, r.quell_id))
+        elif vergabetag_schluessel(andere) == wert:
             je[r.quelle].add(r.quell_id)
+    if art == "titel_vortag":
+        return eigene is None or vortag_mehrdeutig(eigene[2], eintraege)
     return any(len(ids) > 1 for ids in je.values())
 
 
@@ -361,7 +381,7 @@ def _zuordnen(sitzung: Session, art: _Art, zeile: BekanntmachungZeile, angaben: 
             mehrdeutig |= {w for a, w in schluessel if a in FRISTTAG_ARTEN and w in vorhanden and _fristzeit_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben)}
             mehrdeutig |= {
                 w for a, w in schluessel
-                if a in VTAG_ARTEN and w in vorhanden and (_vergabetag_mehrdeutig(sitzung, angaben, w) or _vergaben_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben))
+                if a in VTAG_ARTEN and w in vorhanden and (_vergabetag_mehrdeutig(sitzung, angaben, w, a) or _vergaben_konflikt_mit_gruppe(sitzung, vorhanden[w], angaben))
             }
             schluessel = [(a, w) for a, w in schluessel if w not in mehrdeutig]
             vorhanden = {w: g for w, g in vorhanden.items() if w not in mehrdeutig}
@@ -440,12 +460,13 @@ class Neuaufbau:
     groesstes_verfahren: int = 0
     mehrdeutig: int = 0
     mehrdeutig_vtag: int = 0
+    mehrdeutig_vortag: int = 0
     ohne_gruppe: int = 0
 
     def bericht(self) -> list[str]:
         z = [
             f"{self.zeilen} Zeilen, {self.ohne_gruppe} ohne Gruppe (kein Schlüssel)",
-            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage)",
+            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage, {self.mehrdeutig_vortag} mehrdeutige Vortage)",
             f"Verfahren: {self.verfahren} ({self.verfahren_mehrstufig} über mehrere Stufen, größtes {self.groesstes_verfahren} Zeilen)",
         ]
         if self.stufen:
@@ -605,7 +626,8 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
         if art is GRUPPE:
             ergebnis.mehrdeutig = len(ohne)
             vtag = mehrdeutige_vergabetage(zeilen)
-            ergebnis.mehrdeutig_vtag = len(vtag)
+            ergebnis.mehrdeutig_vtag = sum(1 for w in vtag if w.startswith("tv:"))
+            ergebnis.mehrdeutig_vortag = len(vtag) - ergebnis.mehrdeutig_vtag
             ohne = ohne | vtag
         wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne, None if art is GRUPPE else gruppe_von)
         if art is GRUPPE:

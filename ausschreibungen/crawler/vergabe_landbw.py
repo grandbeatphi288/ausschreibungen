@@ -391,7 +391,7 @@ def bekanntmachung_aus_html(
     # Unausgefüllte Platzhalter der Plattform („$%string%VIRTUAL_PUBLISHING_PROCESS%aktenzeichen$“, Befund
     # 11.11.2026 bei Vorinformationen von tender24 und vergabe-vmstart) sind kein Wert
     felder = {k: (None if isinstance(v, str) and "$%" in v else v) for k, v in felder.items()}
-    voll = h.volltext(doc, hauptbereich=True, ohne_zeilen=OHNE_ZEILEN)
+    voll = h.volltext(doc, hauptbereich=True, ohne_zeilen=OHNE_ZEILEN, entfernen=OHNE_BEREICHE)
     return h.bekanntmachung(
         rohdaten,
         quelle=kennung,
@@ -436,7 +436,14 @@ def _auftraggeber_ersatz(eintraege: dict) -> tuple[str | None, h.Adresse | None]
     return None, None
 
 # Bedienelemente der Detailseite, die nicht zur Bekanntmachung gehören (Volltext)
-OHNE_ZEILEN = ("Unterlagen zur Ansicht herunterladen", "Druckansicht")
+OHNE_ZEILEN = ("Unterlagen zur Ansicht herunterladen", "Druckansicht",
+               # Volltext-Stichprobe 10.12.2026: Vorinformationen bei vergabe-hessen (die übrigen Fassungen tilgt ``schema.BEDIENZEILE``)
+               "Sie finden hier den Bekanntmachungstext der ausgewählten beabsichtigten Auftragsvergabe.")
+# Volltext-Stichprobe 10.12.2026: Supporthinweis des AI-Bietercockpits über dem Text (vergabe-fraunhofer 279 von 279, dazu
+# 40 über service.bund) und die Schaltflächenleiste „Unterlagen & Nachrichten“ (vergabe-hessen 171; ``hideInPrint``: auch
+# in der Druckansicht der Plattform nicht Teil der Bekanntmachung)
+OHNE_BEREICHE = (".//div[contains(@class,'publication-support-hinweis')]",
+                 ".//*[contains(concat(' ',normalize-space(@class),' '),' hideInPrint ')]")
 
 
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, dateiname: str | None = None,

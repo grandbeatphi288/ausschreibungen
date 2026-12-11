@@ -341,6 +341,20 @@ def auftragnehmer_bereinigt(a: Auftragnehmer) -> Auftragnehmer | None:
     return a.model_copy(update={"name": name, "plz": plz, "ort": ort, "wert": wert})
 
 
+AUFTRAGSWERT_MINDEST = 100.0  # darunter Platzhalter bzw. Zählung (eForms 0,01 und 1,00 EUR; Befund 10.12.2026: 734 doe-Vergaben unter 100 EUR)
+
+
+def auftragswert_aus_auftragnehmern(liste: list[Auftragnehmer]) -> float | None:
+    """Vergebener Gesamtwert als Summe der Werte je Auftragnehmer (10.12.2026), wenn jeder einen Wert trägt und kein Los zweimal
+    vorkommt (mehrere Gewinner desselben Loses, z. B. Rahmenvereinbarung mit drei Partnern: deren Angebote addieren sich nicht)."""
+    if not liste or any(a.wert is None or a.wert < AUFTRAGSWERT_MINDEST for a in liste):
+        return None
+    lose = [a.los_nr for a in liste]
+    if len(set(lose)) != len(lose):
+        return None
+    return round(sum(a.wert for a in liste), 2)
+
+
 def auftragnehmer_liste(liste: list[Auftragnehmer]) -> list[Auftragnehmer]:
     """Bereinigte Liste ohne Leere und ohne Doppelte (gleicher Name und Los)."""
     aus: list[Auftragnehmer] = []
@@ -589,8 +603,9 @@ class Bekanntmachung(BaseModel):
             from ausschreibungen.model.bi_codes import unterlagen_url
 
             self.vergabeunterlagen_url = unterlagen_url(self.volltext) or self.vergabeunterlagen_url
-        # eForms meldet 0, wenn kein Wert veröffentlicht wird (1.430 Datensätze des Datenservice)
-        if self.auftragswert is not None and self.auftragswert <= 0:
+        # eForms meldet 0, wenn kein Wert veröffentlicht wird (1.430 Datensätze des Datenservice); 10.12.2026: ebenso Platzhalter unter
+        # 100 EUR (0,01 bzw. 1,00 EUR „fiktiver Wert“, 734 doe-Vergaben, 15 vergabeplattform-bwi), wie beim Wert je Auftragnehmer
+        if self.auftragswert is not None and self.auftragswert < AUFTRAGSWERT_MINDEST:
             self.auftragswert = None
         # Veröffentlichung in der Zukunft ist ein Lesefehler (z. B. Leistungsbeginn statt Datum)
         # (14 Tage Spielraum für Zeitzonen und Dateizeiten; Düsseldorf lag Monate voraus)

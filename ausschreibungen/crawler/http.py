@@ -35,6 +35,22 @@ def user_agent() -> str:
     return f"{STANDARD_USER_AGENT[:-1]}; {kontakt})" if kontakt else STANDARD_USER_AGENT
 
 
+def zwischenzertifikat_transporte() -> dict[str, httpx.BaseTransport] | None:
+    """Welle 63 (10.12.2026, ris.laupheim.de): für Hosts, die ihr Zwischenzertifikat nicht mitsenden, ein eigener Transport mit
+    den certifi-Wurzeln plus dem öffentlichen Zwischenzertifikat der CA (``zwischenzertifikate.py``). Die Prüfung bleibt an."""
+    from ausschreibungen.crawler.zwischenzertifikate import ZWISCHENZERTIFIKATE
+
+    if not ZWISCHENZERTIFIKATE:
+        return None
+    aus: dict[str, httpx.BaseTransport] = {}
+    for host, pems in ZWISCHENZERTIFIKATE.items():
+        kontext = httpx.create_ssl_context()
+        for pem in pems:
+            kontext.load_verify_locations(cadata=pem)
+        aus[f"https://{host}"] = httpx.HTTPTransport(verify=kontext)
+    return aus
+
+
 class BotSperre(RuntimeError):
     """Die Plattform verlangt eine Challenge (Captcha, WAF); wird nicht umgangen."""
 
@@ -88,6 +104,7 @@ class Abrufer:
             # robots.txt auch für jedes Ziel einer Weiterleitung (Befund 10.11.2026: /Center/notice/<ID>
             # von dtvp.de leitet auf den Satelliten s2.dtvp.de, dessen robots.txt alles sperrt)
             event_hooks={"request": [self._robots_je_anfrage]},
+            mounts=None if transport is not None else zwischenzertifikat_transporte(),
         )
 
     def _robots_je_anfrage(self, anfrage: httpx.Request) -> None:

@@ -221,6 +221,14 @@ STELLEN = STELLEN + (
 STELLEN = STELLEN + (
     Stelle("buergerinfo.halle.de", "Stadt Halle (Saale)", "ST", "https://buergerinfo.halle.de/", alt=True, sammel=True),  # ~80/Jahr
 )
+# Stufe 5 (Welle 63, 10.12.2026): Laupheim, in Stufe 3 wegen der unvollständigen TLS-Kette ausgelassen. ris.laupheim.de sendet nur
+# das Blattzertifikat ``*.laupheim.de``; das fehlende öffentliche Zwischenzertifikat der CA (SwissSign RSA TLS DV ICA 2022 - 1) gibt
+# ``http.Abrufer`` für diesen Host mit (``zwischenzertifikate.py``), die Prüfung bleibt an. Kalender Oktober 2026 am 10.12.2026
+# abgerufen (7 Sitzungen); Stichprobe 06.12.2026 (``welle58-ratssysteme-kandidaten.tsv``): 1 Vergabe-TOP Sep–Nov
+# („Breitbandausbau Kapellenstraße - Vergabe Kabeleinzug“). Gleiche IP wie die Stufe-1-Gruppe 195.189.95.219. robots.txt fehlt (404).
+STELLEN = STELLEN + (
+    Stelle("ris.laupheim.de", "Stadt Laupheim", "BW", "https://ris.laupheim.de/bi/", ext="php", gruppe="195.189.95.219"),  # ~2/Jahr
+)
 NACH_HOST = {s.host: s for s in STELLEN}
 QUELL_ID = re.compile(r"^(?P<host>.+?)/(?P<art>vo|si)/(?P<nr>.+)$")
 
@@ -491,10 +499,17 @@ def fliesstext(text: str) -> str:
 BESCHLUSS = re.compile(r"(?:Beschluss(?:vorschlag|antrag|empfehlung|fassung|text)?|Empfehlung|Antrag(?:\s+der\s+Verwaltung)?)\s*:\s*(.{20,1800}?)"
                        r"(?=\s(?:Sachverhalt|Begründung|Erläuterung(?:en)?|Sachdarstellung|Problembeschreibung|Finanzielle Auswirkungen|"
                        r"Haushaltsrechtliche|Anlage\(?n?\)?|Beratungsergebnis)\s*:|$)", re.I)
-_ENDE_NAME = (r"(?=\s*(?:,|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
+# Abkürzungen in Firmennamen, nach denen weder der Satz noch der Name endet. Befund 10.12.2026: „an die Firma Gebr. Stumpp in
+# Balingen“, „an die Firma Joh. Schön & Sohn Bau GmbH & Co. KG“ – der Satz endete nach „Gebr.“/„Joh.“, als Auftragnehmer blieb „Gebr“
+# bzw. „Joh“ (6 Zeilen ratssysteme-sessionnet, 1 kommunal-amtsblatt)
+NAMENSKUERZEL = ("Fa", "Co", "Nr", "Dr", "Ed", "St", "Str", "Ing", "Dipl", "Inh", "Gebr", "Joh", "Jos", "Wilh", "Heinr", "Friedr", "Chr",
+                 "Gg", "Aug", "Ferd", "Gust", "Phil", "Rud", "Th", "Wwe", "Nachf", "Kfm", "Prof", "Mstr")
+_NICHT_NACH_KUERZEL = "".join(rf"(?<!\b{k})" for k in NAMENSKUERZEL)
+# „Firma Tief-, Straßen- & Pflasterbau Jörg Sube“ (Markkleeberg 10.12.2026): Komma nach Bindestrich endet den Namen nicht
+_ENDE_NAME = (r"(?=\s*(?:(?<!-),|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
               r"\bgemäß\b|\bauf\s+(?:der|Grundlage|Basis)\b|\büber\b|\bvergeben\b|\bbeauftragt\b|\bübertragen\b|\bzu\s+vergeben\b|\bzu\s+beauftragen\b|"
-              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|(?<!\bCo)(?<!\bNr)(?<!\bDr)(?<!\bEd)(?<!\bSt)(?<!\bIng)(?<!\b[A-ZÄÖÜ])\.(?:\s|$)|$))")
-FIRMA = re.compile(r"\b(?:Firma|Fa\.)\s+(?P<n>[^,;:()]{2,100}?)" + _ENDE_NAME)
+              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|" + _NICHT_NACH_KUERZEL + r"(?<!\b[A-ZÄÖÜ])\.(?:\s|$)|$))")
+FIRMA = re.compile(r"\b(?:Firma|Fa\.)\s+(?P<n>(?:[^,;:()]|(?<=-),){2,100}?)" + _ENDE_NAME)
 BUERO = re.compile(r"\b(?P<n>(?:(?:Ingenieur|Planungs|Architektur|Architekten|Vermessungs|Landschaftsarchitektur|Stadtplanungs|Sachverständigen)"
                    r"(?:büro|gesellschaft|gemeinschaft)|Ing\.\s*Büro|(?<=das\s)Büro|(?<=dem\s)Büro)\s+[^,;:()]{2,80}?)" + _ENDE_NAME)
 _RF = (r"(?:GmbH\s*&\s*Co\.?\s*KG|GmbH|gGmbH|mbH|Aktiengesellschaft|AG|KGaA|KG|OHG|e\.\s?K\.|eGbR|GbR|UG\s*\(haftungsbeschränkt\)|UG|"
@@ -504,7 +519,9 @@ RECHTSFORM = re.compile(r"(?P<n>(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z
                         + _RF + r")(?![\wäöü])")
 # „… an das IB Mäder Ingenieure, Engen, …“: Name ohne Rechtsform vor „, Ort“ (Vorschlag der Recherche-Sitzung, hier geprüft)
 AN_ORT = re.compile(r"\ban\s+(?:die|den|das)\s+(?P<n>[A-ZÄÖÜ][\w&.'\-]*(?:\s+[A-ZÄÖÜ&][\w&.'\-]*){0,5})\s*,\s*(?=(?:\d{5}\s+)?[A-ZÄÖÜ][a-zäöüß\-]+\b)")
-VERB = re.compile(r"vergeb|vergab|vergibt|beauftrag|Auftrag|Zuschlag|erteil|bestell|übertrag|beschaff", re.I)
+# 10.12.2026: „anschaff“ (Bingen „2. Die Anschaffung des MZF 1 von der Firma Rotte … i. H. v. …“ im Beschluss); wie „beschaff“ außerhalb
+# des Beschlusses nur mit Entscheidung (``_vergabe_satz``)
+VERB = re.compile(r"vergeb|vergab|vergibt|beauftrag|Auftrag|Zuschlag|erteil|bestell|übertrag|beschaff|anschaff", re.I)
 # Titel der Punkte (Regeln V2 der Recherche-Sitzung, 05.12.2026): eindeutige Vergabe bzw. ausgeschlossen
 TITEL_VERGABE = re.compile(r"\bvergabe\s+(?:der|von|des|für|eines|einer|zur|zum)\b|auftragsvergabe|\bbeauftragung\s+(?:der|des|eines|einer|von)\b|"
                            r"\bzuschlag|dringende vergaben|vergebene aufträge|bekanntgabe.{0,40}vergab|mitteilung\s+(?:über\s+)?(?:eine\s+)?"
@@ -519,7 +536,8 @@ ENTSCHEIDUNG = re.compile(r"Zuschlag\b.{0,120}?\berteilt|\bwurde[n]?\b.{0,160}?\
                           r"\bhat\b.{0,160}?\bden\s+(?:Auftrag|Zuschlag)\b|erhielt\s+den\s+(?:Auftrag|Zuschlag)", re.I)
 # 09.12.2026 (Lößnitz): Entlastung von Geschäftsführung/Aufsichtsrat ist keine Vergabe
 KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|Förder(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter|\bentlast(?:en|ung)\b", re.I)
-ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
+# 10.12.2026 (Pfinztal „Daimler, Los 1“): kein Ort „Los“, „Gewerk“ …
+ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
                  r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
 _STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
 BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+Höhe\s+von)|Auftragssumme\s+von|Gesamtpreis\s+von|zu(?:m|\s+einem)\s+"
@@ -528,10 +546,26 @@ _NICHT_NAME = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|günstigst
                          r"Verwaltung|Gemeinde|Stadt|Landkreis|Kreis|Zweckverband|Bieter|Bieterin|Angebot|mit|in|im|zu|zur|zum|für|auf|über|von|"
                          r"nach|bei|wird|werden|zwei|drei|vier|weitere[nr]?|neue[nr]?|externe[nr]?|DB AG|Deutsche Bahn)\b", re.I)
 # Welle 57 (Allensbach, Bietertabelle): „Firma soll …“ – nur klein geschrieben („IST Internationale Spezialtiefbau GmbH“ bleibt)
-_VERB_STATT_NAME = re.compile(r"^(?:soll|sollen|kann|können|muss|müssen|hat|haben|ist|sind|wurde|wurden|erhält|erhielt|bietet|liefert)\b")
+_VERB_STATT_NAME = re.compile(r"^(?:soll|sollen|kann|können|muss|müssen|hat|haben|ist|sind|wurde|wurden|erhält|erhielt|bietet|liefert|"
+                              r"mehr|weniger|nicht|noch|bereits|ebenfalls|auch|jedoch|dann|daher|sich|oder|und)\b")  # 10.12.2026: „Firma mehr als 20 %“
+_NUR_RECHTSFORM = re.compile(r"^" + _RF + r"$")  # „an Sting Planungsbüro GmbH“: nach „Planungsbüro“ blieb nur „GmbH“ (Albstadt 10.12.2026)
 _RECHTSFORM_ENDE = re.compile(r"^(.*?\b" + _RF + r")(?![\wäöü]).*$")
-_ABK = re.compile(r"(?:\b(?:Fa|Co|Nr|ca|bzw|Dr|Ed|St|Str|Ing|Dipl|techn|Techn|inkl|einschl|Inh|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|\b[A-Z]|\b\d{1,2})\.$")  # „des 3. Bauabschnitts“
-_ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)|\d{5})\b.*$")
+_ABK = re.compile(r"(?:\b(?:" + "|".join(NAMENSKUERZEL) + r"|ca|bzw|techn|Techn|inkl|einschl|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|"
+                  r"\b[A-Z]|\b\d{1,2})\.$")  # „des 3. Bauabschnitts“
+# 10.12.2026 (Bingen „zum Bruttoangebotspreis i. H. v. 141.563,45 €“): Buchstabe + Punkt vor Großbuchstabe + Punkt („i. H.“, „i. S. d.“).
+# Nicht jeder kleine Buchstabe: „beschließt i.“ am Ende einer Amtsblatt-Zeile hängte in Peitz den Flächennutzungsplan an
+_ABK_KLEIN = re.compile(r"\b[a-zäöü]\.$")
+_ABK_GROSS_DANACH = re.compile(r"[A-ZÄÖÜ]\.")
+# Ein neuer Beschluss mit Nummer beginnt einen neuen Satz („… aus Wittichenau Nichtöffentlich Beschluss AP/OA/125/2026: …“, Amtsblatt
+# Peitz): sonst hängen Abkürzungen ohne Satzende den nächsten Beschluss an (dort „beauftragt die Verwaltung“, „Flächennutzungsplan“)
+_NEUER_BESCHLUSS = re.compile(r"\s+(?=Beschluss(?:\s*Nr\.?)?\s+[A-Za-zÄÖÜ]{0,6}[/\s]?[A-Z0-9][\w./\-]*\d[\w./\-]*\s*:)")
+# Betrag hinter dem Namen in Bietertabellen („1. Firma Gebr. Demirbas 183.631,28 € 2. Bieter B …“, Eberbach 10.12.2026)
+_BETRAG_NACH_NAME = re.compile(r"\s+\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?(?:\s*(?:€|EUR\b|Euro\b).*)?$|\s+\d{1,3}(?:\.\d{3})*,\d{2}\b.*$")
+_ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)|\d{5})\b.*$|"
+                        # „Stützengrüner Str. 3“, mit Beiwort „Äußere Oybiner Straße 16“ (Amtsblatt Zittau)
+                        r"\s+(?:(?:Äußere|Innere|Obere|Untere|Mittlere|Hintere|Vordere|Alte|Neue|Große|Kleine|Hohe)[rns]?\s+)?"
+                        r"[A-ZÄÖÜ][\wäöüß\-]*\s+(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse|Ring|Damm)\s*\d.*$|"
+                        r"\s+(?:Zum|Zur|Am|Im|An\s+der|In\s+der|Auf\s+der|Auf\s+dem)\s+[A-ZÄÖÜ][\wäöüß\-]*\s+\d{1,4}\s?[a-z]?\b.*$")  # „Zum Wasserwerk 13“
 
 
 @dataclass(frozen=True)
@@ -543,14 +577,15 @@ class Ergebnis:
 
 
 def _saetze(text: str) -> list[str]:
-    """Satzende: Punkt oder Semikolon vor einem Großbuchstaben, nicht nach Abkürzungen („Fa.“, „Co.“, „Ed.“, „Dr.“, „Nr.“)."""
+    """Satzende: Punkt oder Semikolon vor einem Großbuchstaben, nicht nach Abkürzungen („Fa.“, „Co.“, „Gebr.“, „Joh.“, „Dr.“, „Nr.“,
+    ``NAMENSKUERZEL``; „i. H. v.“); ein neuer Beschluss mit Nummer beginnt einen neuen Satz."""
     aus: list[str] = []
     for teil in re.split(r"(?<=[.;])\s+(?=[A-ZÄÖÜ„\"])", text):
-        if aus and _ABK.search(aus[-1]):
+        if aus and (_ABK.search(aus[-1]) or (_ABK_KLEIN.search(aus[-1]) and _ABK_GROSS_DANACH.match(teil))):
             aus[-1] = f"{aus[-1]} {teil}"
         else:
             aus.append(teil)
-    return [s.strip() for s in aus if s.strip()]
+    return [t.strip() for s in aus for t in _NEUER_BESCHLUSS.split(s) if t.strip()]
 
 
 def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
@@ -559,7 +594,8 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     if re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+[a-zäöü]", name):
         return None  # „Planungsbüro zwei neue Vergabeverfahren durchzuführen“
     name = re.sub(r"^\d{1,2}\.\d{1,2}\.\d{2,4}\s+", "", name)  # „12.11.2026 der GovConnect GmbH“
-    name = re.sub(r"^(?:(?:an|der|die|den|das|dem)\s+)*(?:(?:günstigste[nr]?|wirtschaftlichste[nr]?)\s+)?(?:Bieter(?:in)?|Bietergemeinschaft|Firma|Fa\.)?\s*",
+    # „Bietergemeinschaft“ vor „Bieter“ (10.12.2026: aus „Bietergemeinschaft Omnibus Fischinger GmbH“ wurde „gemeinschaft Omnibus …“)
+    name = re.sub(r"^(?:(?:an|der|die|den|das|dem)\s+)*(?:(?:günstigste[nr]?|wirtschaftlichste[nr]?)\s+)?(?:Bietergemeinschaft|Bieter(?:in)?\b|Firma\b|Fa\.)?\s*",
                   "", name, flags=re.I)
     name = re.sub(r"^(?:Anbieter(?:in)?|Auftragnehmer(?:in)?|Unternehmen)\s+", "", name)  # Welle 61: „an das Unternehmen AWO SPI GmbH“
     if re.match(r"(?:Planungs)?[Bb]üros?\s+", name) and re.search(r"Ingenieur|Architekt|GmbH|mbH|\bAG\b|\bKG\b|Partner", name):
@@ -570,6 +606,8 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     if r := _RECHTSFORM_ENDE.match(name):
         name = r.group(1)  # „Gauss Ingenieurtechnik GmbH mit den Leistungsphasen 1 bis 4“
     name = _ANSCHRIFT.sub("", name).strip(" ,-–")  # „HEN AG Obere Seewiesen 48 71711 Steinheim“
+    name = _BETRAG_NACH_NAME.sub("", name).strip(" ,-–")
+    abgeschnitten = ""
     if re.search(r"[A-ZÄÖÜ]", name):
         # ab dem ersten klein geschriebenen Wort, das kein Bindewort ist: „Adler + Retzbach erstellt und“, „Dapp … durch den Ausschuss“
         woerter = name.split()
@@ -578,10 +616,14 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
         for i, w in enumerate(woerter[ab:], start=ab):
             if re.match(r"[a-zäöü]", w) and w not in ("und", "für", "der", "de", "von", "van", "mbH", "gGmbH", "u.", "&") and not re.search(r"[A-Z0-9]", w):
                 name = " ".join(woerter[:i]).strip(" ,-–")
+                abgeschnitten = " " + " ".join(woerter[i:]) + rest  # 10.12.2026: „Firma Gebr. Stumpp in Balingen zu …“
                 break
-    if len(name) < 3 or _NICHT_NAME.match(name) or _VERB_STATT_NAME.match(name) or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name)):
+    if (len(name) < 3 or _NICHT_NAME.match(name) or _VERB_STATT_NAME.match(name) or _NUR_RECHTSFORM.match(name)
+            or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name))):
         return None
     o = ORT.match(rest)
+    if o is None and abgeschnitten and re.match(r"\s+(?:in|aus)\s", abgeschnitten):
+        o = ORT.match(abgeschnitten)
     ort = o.group("o").rstrip(".") if o else None
     if o and (_STRASSE.search(ort) or (o.group("danach") and _STRASSE.search(o.group("danach").strip(" ,.")))):
         ort = None  # „…, Viktoriastraße 12“ bzw. „Todtmooser Straße“: Anschrift, kein Ort
@@ -626,7 +668,27 @@ def alle_auftragnehmer(text: str, titel: str = "") -> list[Ergebnis]:
     if aus:
         return aus
     locker = not abschnitte or bool(titel and TITEL_VERGABE.search(titel))
-    return _in_saetzen(t[:8000], VERB.search if locker else ENTSCHEIDUNG.search)
+    if not locker:
+        return _in_saetzen(t[:8000], ENTSCHEIDUNG.search)
+    # Befund 10.12.2026 (Dötlingen, „Beschaffung von zwei Hilfeleistungslöschfahrzeugen …; hier: Änderung des Ratsbeschlusses“): im
+    # Sachverhalt „Allerdings wurde von Firma PREWITA … empfohlen, … ein Tanklöschfahrzeug … zu beschaffen“ – der Berater, kein
+    # Auftragnehmer. Außerhalb des Beschlusses genügt „beschaffen“ allein nur unter einem ausdrücklichen Vergabe-Titel; sonst braucht der
+    # Satz eine Entscheidung („beschließt“, „stimmt … zu“). Stichprobe über 896 Ratssystem-Zeilen: so fielen außerdem Edewecht (Dräger,
+    # „sind … zu beschaffen“), Möckmühl (Ausschreibung „über die Firma RFB“), Schömberg (Leasing-Angebot) und Hoppegarten („geliefert“)
+    stark = bool(titel and TITEL_VERGABE.search(_TITEL_BESCHAFFUNG.sub(" ", titel)))
+    return _in_saetzen(t[:8000], VERB.search if stark else _vergabe_satz)
+
+
+_TITEL_BESCHAFFUNG = re.compile(r"\b(?:ersatz)?beschaffung\s+(?:eines|einer|von|der|des)\b", re.I)
+_ENTSCHEIDUNG_BESCHAFFUNG = re.compile(r"beschlie(?:ß|ss)t|beschlossen|\bstimm(?:t|en)\b.{0,250}?\bzu\b|zugestimmt", re.I)
+
+
+def _vergabe_satz(satz: str) -> bool:
+    """Vergabe-Wort im Satz; ist es nur „beschaffen“/„Beschaffung“, auch eine Entscheidung (Rückfall ohne Vergabe-Titel)."""
+    verben = {m.group(0).lower() for m in VERB.finditer(satz)}
+    if verben and all(v.startswith(("beschaff", "anschaff")) for v in verben):
+        return bool(_ENTSCHEIDUNG_BESCHAFFUNG.search(satz))
+    return bool(verben)
 
 
 def auftragnehmer(text: str, titel: str = "") -> Ergebnis | None:

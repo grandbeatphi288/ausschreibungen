@@ -44,7 +44,17 @@ from lxml import etree
 
 from ausschreibungen.model.aufhebung import aus_ergebniscodes
 from ausschreibungen.model.eu_status import EU_VERGABEORDNUNGEN
-from ausschreibungen.model.schema import Adresse, Auftragnehmer, Bekanntmachung, Kontakt, Los, VerfahrensartEforms, auftragnehmer_liste
+from ausschreibungen.model.schema import (
+    AUFTRAGSWERT_MINDEST,
+    Adresse,
+    Auftragnehmer,
+    Bekanntmachung,
+    Kontakt,
+    Los,
+    VerfahrensartEforms,
+    auftragnehmer_liste,
+    auftragswert_aus_auftragnehmern,
+)
 
 NS = {
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
@@ -707,20 +717,21 @@ def bekanntmachung_aus_eforms(
     if lang == kurz:
         lang = None
 
-    # Auftragswert (BT-720 / BT-161) bei Vergabebekanntmachungen
+    # Auftragswert bei Vergabebekanntmachungen: BT-161 (Gesamtwert, ``TotalAmount``), sonst die Summe der Gewinner (BT-720 je Los).
+    # Befund 10.12.2026: bisher nahm der Leser bei fehlendem oder 0-Gesamtwert das erste Angebot (bei mehreren Losen nur ein Los) und
+    # brach bei TotalAmount 0 ganz ab; Platzhalter 0,01/1,00 EUR blieben stehen (734 doe-Vergaben unter 100 EUR, siehe schema).
+    an_liste = auftragnehmer_aus_eforms(wurzel, firmen, echte_lose > 1)
     wert: float | None = None
-    for pfad in (".//efac:NoticeResult/cbc:TotalAmount", ".//efac:NoticeResult/efac:LotTender/cac:LegalMonetaryTotal/cbc:PayableAmount"):
-        for el in wurzel.xpath(pfad, namespaces=NS):
-            if (el.text or "").strip() and (el.get("currencyID") or "EUR") == "EUR":
-                try:
-                    wert = float(el.text.strip())
-                except ValueError:
-                    wert = None
-                if wert is not None and wert < 0:
-                    wert = None  # negativer Auftragswert in der Quelle (Befund 10.11.2026): bleibt leer
-                break
+    for el in wurzel.xpath(".//efac:NoticeResult/cbc:TotalAmount", namespaces=NS):
+        wert = _betrag(el)  # negativer bzw. 0-Wert in der Quelle (Befund 10.11.2026): zählt nicht
         if wert is not None:
             break
+    if wert is None or wert < AUFTRAGSWERT_MINDEST:
+        wert = auftragswert_aus_auftragnehmern(an_liste)
+    if wert is None:
+        angebote = {b for el in wurzel.xpath(".//efac:NoticeResult/efac:LotTender/cac:LegalMonetaryTotal/cbc:PayableAmount", namespaces=NS)
+                    if (b := _betrag(el)) is not None}
+        wert = next(iter(angebote)) if len(angebote) == 1 else None  # ein einziges Angebot: sein Wert
 
     if auftragsart == "unbekannt" and cpv:
         auftragsart = auftragsart_aus_cpv(cpv[0])
@@ -776,7 +787,7 @@ def bekanntmachung_aus_eforms(
         eroeffnungstermin=min(eroeffnungen) if eroeffnungen else None,
         veroeffentlicht_am=veroeffentlicht_am or versand,
         auftragswert=wert,
-        auftragnehmer=auftragnehmer_aus_eforms(wurzel, firmen, echte_lose > 1),
+        auftragnehmer=an_liste,
         volltext=volltext,
         volltext_quelle="eforms" if volltext else None,
         volltext_html=volltext_html,
