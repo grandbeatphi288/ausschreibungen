@@ -71,8 +71,8 @@ LEERRAUM = re.compile(r"[ \t\r\f\v   ]+")
 WIEDERHOLUNG_MINDESTLAENGE = 10
 WIEDERHOLUNG_AB = 3
 # Weiche Trennstriche (U+00AD) und Zeichen ohne Breite: seit 11.12.2026 in ``model/schema.py`` (für alle Quellen; eForms- und
-# PDF-Texte, die U+00AD als Bindestrich verwenden, behalten „-“, siehe ``schema.WEICH_ALS_BINDESTRICH``)
-from ausschreibungen.model.schema import UNSICHTBAR, WEICH_UMBRUCH, ohne_unsichtbare, trennstriche_aufgeloest, weich_als_bindestrich  # noqa: E402,F401
+# PDF-Texte je Vorkommen: Silbentrennung zwischen Kleinbuchstaben fällt weg, sonst „-“, siehe ``schema.trennstriche_aufgeloest``)
+from ausschreibungen.model.schema import UNSICHTBAR, WEICH_UMBRUCH, ohne_unsichtbare, trennstriche_aufgeloest  # noqa: E402,F401
 
 # Silbentrennung am Zeilenende eines PDFs („Ausschrei-\nbung“) – nicht vor „und/oder/bzw./sowie“: dort ist es ein Ergänzungsstrich
 # („Hoch-\nund Tiefbau“, „Bau-\nund Liegenschaftsbetrieb“), der stehen bleibt (Befund 11.12.2026)
@@ -332,9 +332,8 @@ def pdf_inhalt(rohdaten: bytes) -> tuple[str, str | None]:
     ist kein Volltext: dann ("", None)."""
     text, html = _pdf_inhalt(rohdaten)
     # eForms-PDFs (meinauftrag-rib, vergabeplattform-berlin) schreiben Bindestriche als U+00AD (11.12.2026): dann „-“
-    bindestrich = weich_als_bindestrich(text)
-    text = trennstriche_aufgeloest(text, bindestrich)
-    html = trennstriche_aufgeloest(html, bindestrich) if html else html
+    text = trennstriche_aufgeloest(text)
+    html = trennstriche_aufgeloest(html) if html else html
     if NUR_VERWEIS.fullmatch(text.strip()):
         return "", None
     return text, html

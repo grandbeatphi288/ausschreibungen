@@ -517,20 +517,21 @@ UNSICHTBAR_ZWISCHEN_LEER = re.compile("(?<=[ \u00a0])[\u00ad\u200b\u200c\u200d\u
 # Überprüfung“), nur 6 Silbentrennungen („Vergabever­fahren“); eForms-PDFs von meinauftrag-rib und vergabeplattform-berlin (51 von
 # 243 jüngsten): „zentrale­vergabestelle@stadt.wuppertal.de“, „www.rheda­wiedenbrueck.de“, „Rheda­Wiedenbrück“, GUIDs
 # „464b1bb7­2388­44c4…“, „MfN­41­2026“, „Bewerber­\nbzw.“. Wegnehmen machte daraus Müll („RhedaWiedenbrück“, falsche E-Mail-Adressen
-# und Links, „Bewerberbzw.“). Ein Text, in dem U+00AD an einer dieser eindeutigen Stellen steht, behält deshalb überall „-“; eine
-# echte Silbentrennung darin wird dann ebenfalls „-“ („er-forderlich“, doe 8927cc81: höchstens 6 von 1.374 Zeichen der Stichprobe) – lesbar,
-# nur dieses eine Wort fehlt der Suche; zusammengezogene Adressen, Kennungen und Links wären dagegen falsche Angaben.
-# In HTML-Seiten (158 Fixtures mit ``&shy;``) kommt keine Ziffer, kein „E­Mail“-Muster und kein Ergänzungsstrich vor, wohl aber
-# „Ki­Ta“, „Ga­La­Bau“ (klein → groß): für Seitentexte gilt die Erkennung deshalb nicht (``ohne_unsichtbare``).
-_KLEIN, _GROSS = "a-zäöüß", "A-ZÄÖÜ"
-WEICH_ALS_BINDESTRICH = re.compile(
-    "\\d\u00ad|\u00ad\\d"  # Ziffern: „2­4 Wochen“, „F­0296­26“, GUIDs
-    f"|[{_KLEIN}]\u00ad[{_GROSS}]"  # „Rheda­Wiedenbrück“, „Sanktions­VO“
-    f"|[{_GROSS}]\u00ad[{_GROSS}][{_KLEIN}]"  # „E­Mail“, „IT­Sicherheit“, „PAK­Belastungen“
-    "|-\u00ad|\u00ad-"  # „Martin­Luther-­Straße“
-    "|[^\\W\\d_]\u00ad\\s*(?:und|oder|bzw|sowie)\\b"  # Ergänzungsstrich „Mehr­ und Minderkosten“, „Bewerber­\nbzw.“
-    f"|\\b(?:und|oder|bzw\\.|sowie)\\s+\u00ad[{_KLEIN}]"  # „und ­reinigung“
-)
+# und Links, „Bewerberbzw.“).
+# 13.12.2026 (Probelauf ``trennstriche`` auf dem Server, 832 Zeilen): Die Entscheidung je Text verlor in Texten ohne eindeutiges
+# Signal echte Bindestriche („Vergabe­Nr.: 2026­UvgO­012“ → „VergabeNr.: 2026UvgO012“, „Stadt Erkelenz ­ Der Bürgermeister“,
+# „Mo­ Fr“). Seitdem entscheidet jedes Vorkommen für sich (``trennstriche_aufgeloest``):
+# * zwischen zwei Kleinbuchstaben (auch über einen Zeilenumbruch) ist es eine Silbentrennung und fällt weg („Ver­pflichtungen“,
+#   „Ausschrei­\nbung“) – außer vor „und/oder/bzw./sowie“ (Ergänzungsstrich „Teilnahme­bzw.“) und in E-Mail-Adressen, Links und
+#   Kennungen aus Hexziffern („zentrale­vergabestelle@…“, „www.rheda­wiedenbrueck.de“, GUIDs), dort „-“;
+# * überall sonst (neben Ziffer, Leerzeichen, Satzzeichen, HTML-Tag, vor einem Großbuchstaben, am Zeilen- oder Textende) „-“:
+#   „PAK­Belastungen“, „E­Mail“, „Rheda­Wiedenbrück“, „2­4 Wochen“, „Mehr­ und“, „ ­ die Überprüfung“ → „ - die Überprüfung“.
+# Für Seitentexte (HTML ``&shy;``, 158 Fixtures, auch „Ki­Ta“, „Ga­La­Bau“) gilt das nicht: dort bleibt ``ohne_unsichtbare``.
+WEICH = re.compile("\xad(?:[ \t]*\n[ \t]*(?=\\w))?")
+ERGAENZUNG_DANACH = re.compile("(?:und|oder|bzw|sowie)\\b")
+_ADRESSTEIL = re.compile("[^\\s<>\"'()\\[\\]„“,;&]*")
+_ADRESSTEIL_VORN = re.compile("[^\\s<>\"'()\\[\\]„“,;&]*\\Z")
+_ADRESSE = re.compile("@|://|^www\\.|\\w\\.(?:de|com|org|net|eu|info|nrw|bayern|berlin)(?:[/:]|$)|^[0-9a-f\xad-]*\\d[0-9a-f\xad-]*$", re.I)
 
 
 def ohne_unsichtbare(text: str) -> str:
@@ -540,22 +541,42 @@ def ohne_unsichtbare(text: str) -> str:
     return UNSICHTBAR.sub("", UNSICHTBAR_ZWISCHEN_LEER.sub("", WEICH_UMBRUCH.sub("", text)))
 
 
-def weich_als_bindestrich(text: str | None) -> bool:
-    """True, wenn der Text U+00AD als sichtbaren Bindestrich verwendet (``WEICH_ALS_BINDESTRICH``)."""
-    if not text or "\u00ad" not in text:
-        return False
-    return bool(WEICH_ALS_BINDESTRICH.search(text))
+# Nachrechnung 13.12.2026 (226 RIB-PDFs): auch zwischen Kleinbuchstaben ist U+00AD ein Bindestrich, wenn dasselbe Wort an anderer
+# Stelle einen Bindestrich trägt („Ad­hoc­Kommunikationskanal“, „in­the-Loop“), in eForms-Codes („für:other­sme#“) und in Kürzeln
+# aus lauter kurzen Teilen („vob­a­eu“)
+_BINDESTRICH_WORT = re.compile("(?<![a-zäöüß\xad])\xad|\xad(?![a-zäöüß\xad])|-(?=\\w)|(?<=\\w)[:#_=](?=\\w)")
 
 
-def trennstriche_aufgeloest(text: str, als_bindestrich: bool | None = None) -> str:
-    """Weiche Trennstriche eines eForms- oder PDF-Texts: als „-“, wenn der Text sie als Bindestrich verwendet (``als_bindestrich``,
-    sonst aus dem Text selbst erkannt), sonst wie ``ohne_unsichtbare``; Zeichen ohne Breite fallen immer weg."""
+def _in_adresse(text: str, start: int, ende: int) -> bool:
+    """Steht die Stelle in einer E-Mail-Adresse, einem Link, einer Kennung aus Hexziffern (GUID), einem Code oder einem Wort, das
+    sonst einen Bindestrich trägt (``_BINDESTRICH_WORT``)?"""
+    vorn = _ADRESSTEIL_VORN.search(text, max(0, start - 120), start)
+    links, rechts = (vorn.group() if vorn else ""), _ADRESSTEIL.match(text, ende).group()
+    teil = links + rechts
+    if _ADRESSE.search(teil) or _BINDESTRICH_WORT.search(teil):
+        return True
+    teile = (links + "\xad" + rechts).split("\xad")
+    # „vob­a­eu“: Teile aus höchstens drei Buchstaben, einer davon nur einer (nicht „Ma­ler­ar­bei­ten“)
+    return len(teile) >= 3 and all(len(t) <= 3 for t in teile) and any(len(t) == 1 for t in teile)
+
+
+def trennstriche_aufgeloest(text: str) -> str:
+    """Weiche Trennstriche eines eForms- oder PDF-Texts (auch der HTML-Anzeigefassung) je Vorkommen: zwischen zwei Kleinbuchstaben
+    eine Silbentrennung (fällt weg), sonst ein Bindestrich „-“ (siehe oben); Zeichen ohne Breite fallen immer weg."""
     if not text:
         return text
-    if als_bindestrich is None:
-        als_bindestrich = weich_als_bindestrich(text)
-    if als_bindestrich and "\u00ad" in text:
-        text = re.sub("-\u00ad|\u00ad-", "-", text).replace("\u00ad", "-")
+    if "\xad" in text:
+        text = re.sub("-\xad+|\xad+-", "-", text)
+
+        def ersetzen(m: re.Match[str]) -> str:
+            vor = text[m.start() - 1] if m.start() else ""
+            nach = text[m.end()] if m.end() < len(text) else ""
+            if (vor.isalpha() and vor.islower() and nach.isalpha() and nach.islower()
+                    and not ERGAENZUNG_DANACH.match(text, m.end()) and not _in_adresse(text, m.start(), m.end())):
+                return ""
+            return "-" + m.group()[1:]  # Zeilenumbruch bleibt
+
+        text = WEICH.sub(ersetzen, text)
     return ohne_unsichtbare(text)
 
 
@@ -701,17 +722,16 @@ class Bekanntmachung(BaseModel):
             if not self.volltext:
                 self.volltext_quelle = None
         elif self.volltext:
-            # eForms (doe) und PDF (11.12.2026): weiche Trennstriche je nach Verwendung im Text (``trennstriche_aufgeloest``); die
-            # Anzeigefassung und bei eForms die Beschreibungen derselben Bekanntmachung folgen der Entscheidung für den Volltext
-            bindestrich = weich_als_bindestrich(self.volltext)
-            self.volltext = trennstriche_aufgeloest(self.volltext, bindestrich).strip() or None
+            # eForms (doe) und PDF (11.12.2026, seit 13.12. je Vorkommen): weiche Trennstriche nach ``trennstriche_aufgeloest``, ebenso in
+            # der Anzeigefassung und bei eForms in den Beschreibungen derselben Bekanntmachung
+            self.volltext = trennstriche_aufgeloest(self.volltext).strip() or None
             if self.volltext_html:
-                self.volltext_html = trennstriche_aufgeloest(self.volltext_html, bindestrich)
+                self.volltext_html = trennstriche_aufgeloest(self.volltext_html)
             if self.volltext_quelle == "eforms":
                 for name in ("kurzbeschreibung", "langbeschreibung", "leistungstext"):
                     wert = getattr(self, name)
                     if wert and UNSICHTBAR.search(wert):
-                        setattr(self, name, trennstriche_aufgeloest(wert, bindestrich).strip() or None)
+                        setattr(self, name, trennstriche_aufgeloest(wert).strip() or None)
             if not self.volltext:
                 self.volltext_quelle, self.volltext_html = None, None
         if self.auftraggeber is not None:

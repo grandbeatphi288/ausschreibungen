@@ -1,8 +1,8 @@
 """Weiche Trennstriche (U+00AD) und Zeichen ohne Breite im Bestand nachziehen, ohne Neu-Import (11.12.2026).
 
 Das Modell (``schema.Bekanntmachung._bereinigen``) löst sie seit 11.12.2026 beim Parsen auf: Seitentexte ohne sie
-(``ohne_unsichtbare``), eForms- und PDF-Texte je nach Verwendung (``trennstriche_aufgeloest``: als Bindestrich „-“, sonst
-weg). Gespeicherte Zeilen behalten den alten Text, bis sie neu gelesen werden. ``bestand_bereinigen`` wendet dieselbe Regel auf
+(``ohne_unsichtbare``), eForms- und PDF-Texte seit 13.12.2026 je Vorkommen (``trennstriche_aufgeloest``: zwischen
+Kleinbuchstaben weg, sonst Bindestrich „-“). Gespeicherte Zeilen behalten den alten Text, bis sie neu gelesen werden. ``bestand_bereinigen`` wendet dieselbe Regel auf
 die gespeicherten Spalten an, nur bei Zeilen, die eines dieser Zeichen enthalten; ``suchvektor`` (berechnete Spalte) folgt
 von selbst, die Kategorien werden für geänderte Zeilen neu zugeordnet.
 
@@ -18,7 +18,7 @@ from collections.abc import Callable
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ausschreibungen.model.schema import ohne_unsichtbare, trennstriche_aufgeloest, weich_als_bindestrich
+from ausschreibungen.model.schema import ohne_unsichtbare, trennstriche_aufgeloest
 from ausschreibungen.model.tabellen import BekanntmachungZeile
 
 ZEICHEN = ("­", "​", "‌", "‍", "⁠", "﻿")
@@ -31,20 +31,27 @@ def neue_werte(zeile: BekanntmachungZeile) -> dict[str, str]:
     Auftraggeber bleiben (Gruppenschlüssel); ein Wert, der leer würde, bleibt ebenfalls."""
     neu: dict[str, str | None] = {}
     if zeile.volltext and zeile.volltext_quelle in ("eforms", "pdf"):
-        bindestrich = weich_als_bindestrich(zeile.volltext)
-        neu["volltext"] = trennstriche_aufgeloest(zeile.volltext, bindestrich).strip()
+        neu["volltext"] = trennstriche_aufgeloest(zeile.volltext).strip()
         if zeile.volltext_html:
-            neu["volltext_html"] = trennstriche_aufgeloest(zeile.volltext_html, bindestrich)
+            neu["volltext_html"] = trennstriche_aufgeloest(zeile.volltext_html)
         if zeile.volltext_quelle == "eforms":
             namen: tuple[str, ...] = BESCHREIBUNGEN
         else:  # PDF: nur der Leistungstext stammt aus demselben Text
             namen = ("leistungstext",) if zeile.leistungstext_quelle == "pdf" else ()
         for name in namen:
             if wert := getattr(zeile, name):
-                neu[name] = trennstriche_aufgeloest(wert, bindestrich).strip()
+                neu[name] = trennstriche_aufgeloest(wert).strip()
     elif zeile.volltext:
         neu["volltext"] = ohne_unsichtbare(zeile.volltext).strip()
     return {name: wert for name, wert in neu.items() if wert and wert != getattr(zeile, name)}
+
+
+def _art(zeile: BekanntmachungZeile, neu: dict[str, str]) -> str:
+    if not neu:
+        return "unverändert"
+    if any(wert.count("-") > (getattr(zeile, name) or "").count("-") for name, wert in neu.items()):
+        return "bindestrich"
+    return "silbe" if any(ZEICHEN[0] in (getattr(zeile, name) or "") for name in neu) else "breite"
 
 
 def _stelle(alt: str, neu: str, breite: int = 40) -> str:
@@ -57,7 +64,8 @@ def bestand_bereinigen(
     sitzung: Session, *, schreiben: bool = False, kennung: str | None = None, beispiele: int = 3, melden: Callable[[str], None] = print
 ) -> Counter[str]:
     """Wendet ``neue_werte`` auf alle Zeilen mit einem der ``ZEICHEN`` an (ohne ``schreiben`` nur zählen und Beispiele zeigen).
-    Liefert die Zahl der Zeilen je „Quelle, Volltext-Herkunft, Art“ (Art: ``bindestrich``, ``silbe`` oder ``unverändert``)."""
+    Liefert die Zahl der Zeilen je „Quelle, Volltext-Herkunft, Art“ (Art: ``bindestrich``, wenn dabei mindestens ein „-“ entsteht,
+    ``silbe``, wenn weiche Trennstriche nur wegfallen, ``breite`` nur Zeichen ohne Breite, ``unverändert``)."""
     from ausschreibungen.categories.katalog import standard_katalog
     from ausschreibungen.categories.lauf import zeile_zuordnen
 
@@ -72,7 +80,7 @@ def bestand_bereinigen(
     for start in range(0, len(ids), 500):
         for zeile in sitzung.scalars(select(B).where(B.id.in_(ids[start : start + 500]))):
             neu = neue_werte(zeile)
-            art = "unverändert" if not neu else ("bindestrich" if weich_als_bindestrich(zeile.volltext) and zeile.volltext_quelle != "seite" else "silbe")
+            art = _art(zeile, neu)
             schluessel = f"{zeile.quelle}\t{zeile.volltext_quelle or '-'}\t{art}"
             zahlen[schluessel] += 1
             if not neu:

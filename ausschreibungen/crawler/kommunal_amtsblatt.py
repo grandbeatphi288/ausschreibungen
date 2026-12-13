@@ -502,6 +502,15 @@ def vergabe_schluessel(host: str, t: Treffer) -> str:
     return f"{host}/b/{t.nummer.lower()}|{kern(t.auftragnehmer)}" if t.nummer else f"{host}/v/{kern(t.auftragnehmer)}|{round(t.betrag or 0)}"
 
 
+def ohne_nummer_schluessel(host: str, url: str, t: Treffer) -> str:
+    """Fortschritt für eine Vergabe ohne Beschluss-Nr.: Dokument und Auftragnehmer. Befund 13.12.2026 (Stützengrün): Nach der
+    Erweiterung von ``NUMMER`` („Beschluss Nr. GR 8/118/2026“, 10.12.2026) wurden die Gemeindeanzeiger noch einmal gelesen; dieselben
+    Beschlüsse kamen mit Nummern-Anker („#gr-8-118-2026-…“) ein zweites Mal neben den Einträgen vom 09.12.2026 ohne Nummer
+    („#b0-…“), weil der Vergabe-Schlüssel die Nummer enthält (Gemeindeanzeiger August, September, November). Steht dieser Schlüssel
+    fest, wird dieselbe Vergabe aus demselben Dokument mit Nummer nicht noch einmal angelegt."""
+    return f"{host}/d/{url.split('://', 1)[-1].split('#')[0]}|{kern(t.auftragnehmer)}"
+
+
 def quell_id(url: str, t: Treffer) -> str:
     teile = urlsplit(url)
     return f"{teile.netloc.lower()}{teile.path}{'?' + teile.query if teile.query else ''}#{anker(t)}"
@@ -818,8 +827,8 @@ class AmtsblattAdapter(h.ListenAdapter):
             if t.jahr is not None and (t.jahr < JAHR_AB - 1 or (html and t.jahr < JAHR_AB)):
                 continue  # Sammelseiten mit allen Jahrgängen: nur Beschlüsse ab dem Vorjahr (HTML: ab JAHR_AB)
             v = vergabe_schluessel(stelle.host, t)  # je Stelle (Leubsdorf: News auf der Website, PDF bei verwaltungsportal.de)
-            if v in doppelt:
-                continue
+            if v in doppelt or (t.nummer and ohne_nummer_schluessel(stelle.host, d["url"], t) in doppelt):
+                continue  # schon geladen; mit Nummer: dieselbe Vergabe stand aus diesem Dokument schon ohne Nummer da
             doppelt.add(v)
             qid = quell_id(d["url"], t)
             meta = {"quell_id": qid, "stelle": stelle.name, "url": d["url"], "linktext": d["linktext"], "seite": t.seite,
@@ -851,7 +860,12 @@ class AmtsblattAdapter(h.ListenAdapter):
                         self._status.fortschritt_setzen(self.kennung, k, "fertig", 0)
         if self._status is not None:
             for r in neu:  # Vergabe vermerken: dieselbe in einer späteren Ausgabe (Rat nach Ausschuss) wird kein zweiter Eintrag
-                self._status.fortschritt_setzen(self.kennung, json.loads(zipfile.ZipFile(io.BytesIO(r.inhalt)).read("eintrag.json"))["vergabe"], "fertig", 0)
+                meta = json.loads(zipfile.ZipFile(io.BytesIO(r.inhalt)).read("eintrag.json"))
+                self._status.fortschritt_setzen(self.kennung, meta["vergabe"], "fertig", 0)
+                if not meta.get("nummer"):  # ohne Beschluss-Nr.: Dokument und Auftragnehmer vermerken (``ohne_nummer_schluessel``)
+                    k = ohne_nummer_schluessel(stelle.host, meta["url"], Treffer(0, meta["auftragnehmer"], None, None, "", None, None))
+                    self._status.fortschritt_setzen(self.kennung, k, "fertig", 0)
+                    self._fertig.add(k)
         return neu
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:  # pragma: no cover - fetch ist überschrieben
