@@ -24,6 +24,7 @@ from collections.abc import Iterable, Iterator
 from datetime import date, datetime
 from urllib.parse import parse_qs, urlsplit
 
+from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.model.schema import Bekanntmachung
@@ -37,6 +38,7 @@ KATEGORIEN = {"InvitationToTender": "auftragsbekanntmachung", "ContractAward": "
 UEBERSCHRIFT = {"bekanntmachung": "InvitationToTender", "vergebener auftrag": "ContractAward", "vorinformation": "PriorInformation"}
 OID = re.compile(r"^\d+-NetTender-[0-9a-f]+-[0-9a-f]+$")
 MAX_SEITEN = 400
+SICHTBARKEIT_ABGELAUFEN = re.compile(rb"Sichtbarkeitszeitraum dieser Vergabe ist abgelaufen")
 
 
 def detail_url(oid: str, kategorie: str = "InvitationToTender", basis: str = BASIS_URL) -> str:
@@ -78,6 +80,11 @@ class NetServerAdapter(h.ListenAdapter):
         url = self.detail_url(eintrag.quell_id, eintrag.daten.get("kategorie") or "InvitationToTender")
         antwort = self.abrufer.get(url)
         h.antwort_pruefen(antwort, f"Detail {eintrag.quell_id}")
+        if b"contractNoticeHeader" not in antwort.content and b'id="PubDetTab"' not in antwort.content and SICHTBARKEIT_ABGELAUFEN.search(antwort.content):
+            # Befund 13.12.2026 (Nachtläufe 08.–12.12., beide Läufe der Spiegelgruppe landbw/sbvpbw): die Liste führt
+            # 54321-NetTender-19ede8c053d-66ceeaacdb748b4c weiter, die Detailseite sagt nur „Der Sichtbarkeitszeitraum dieser
+            # Vergabe ist abgelaufen oder noch nicht erreicht.“ – wie ein gelöschter Projektraum (Stand ``entfallen``), kein Fehler
+            raise begleit.NichtMehrVorhanden(f"Detail {eintrag.quell_id}: Sichtbarkeitszeitraum abgelaufen oder noch nicht erreicht")
         if b"contractNoticeHeader" not in antwort.content and b'id="PubDetTab"' not in antwort.content:
             raise RuntimeError(f"Detail {eintrag.quell_id}: keine Bekanntmachung in der Antwort")
         return antwort.content, url, eintrag.quell_id

@@ -47,7 +47,9 @@ COSINEX: dict[str, Cosinex] = {
     "ausschreibungen-landbw": Cosinex("https://ausschreibungen.landbw.de", **_SAT),
     "vergabeportal-bw": Cosinex("https://vergabeportal-bw.de", **_SAT),
     "evergabe-mv": Cosinex("https://evergabe-mv.de", **_SAT),
-    "vergabe-rlp": Cosinex("https://vergabe.rlp.de", **_VMPCENTER),
+    # Befund 13.12.2026 (Nachtläufe 10.–12.12.: „Hostname mismatch“, 0 Einträge): das neue Zertifikat vom 10.12. (Let's Encrypt)
+    # gilt nur noch für www.vergabe.rlp.de; gleicher Server (83.243.49.71), die Seiten verweisen selbst auf www. – TLS-Prüfung bleibt an
+    "vergabe-rlp": Cosinex("https://www.vergabe.rlp.de", **_VMPCENTER),
     "ausschreibungen-giz": Cosinex("https://ausschreibungen.giz.de", **_SAT),
     "rlp-vergabekommunal": Cosinex("https://rlp.vergabekommunal.de", **_SAT),
     "landesverwaltung-vergabe-rlp": Cosinex("https://landesverwaltung.vergabe.rlp.de", **_VMPSAT),

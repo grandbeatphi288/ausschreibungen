@@ -248,6 +248,9 @@ PORTALEINTRAG = re.compile(rb'<(?P<tag>li)\b[^>]*\bclass="list-group-item(?=[\s"
 # Behälter der Artikelliste (Karten: „row … listview“ bzw. „filtergrid listview“; Aufklapp: „row singleview accordion“)
 LISTENANSICHT = re.compile(rb'<div\b[^>]*\bclass="[^"]*\blistview\b')
 AKKORDEON = re.compile(rb'<div\b[^>]*\bclass="[^"]*\bsingleview\s+accordion\b')
+# Befund 13.12.2026 (lkjl.de seit Nachtlauf 11./12.12.): ohne Artikel steht statt des Akkordeons nur das Modul
+# „btp_article … view-singleview_no_result“ mit „<h3>Keine Daten gefunden ...</h3>“ – leere Liste, kein Umbau
+ARTIKEL_LEER = re.compile(rb'\bview-singleview_no_result\b[^>]*>.{0,800}?<h3>\s*Keine Daten gefunden', re.S)
 
 
 def _bereiche(roh: bytes) -> list[tuple[int, int]]:
@@ -444,7 +447,7 @@ class KommunalGeocmsAdapter(h.ListenAdapter):
         else:
             fragmente = [(f, None) for f in elemente(roh, ARTIKEL)]
             behaelter = LISTENANSICHT if liste.baustein == "karten" else AKKORDEON
-            if not behaelter.search(roh) and not KEINE_DATEN.search(roh):
+            if not behaelter.search(roh) and not KEINE_DATEN.search(roh) and not ARTIKEL_LEER.search(roh):
                 raise RuntimeError(f"Vergabeseite {url}: kein Artikelbaustein (Seite umgebaut?)")
         eintraege: dict[str, h.Eintrag] = {}
         for fragment, rubrik in fragmente:

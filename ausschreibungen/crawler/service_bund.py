@@ -16,8 +16,10 @@ enden dort mit HTTP 404; der Nachtlauf vom 07.12. lud 0 Einträge.
   (teils mit Land davor, „Thüringen: …“), Merkmale (Leistung, „National“/„EU-Weit“, Verfahren oder „Vergebener Auftrag“,
   Vergabeordnung), CPV-Code, Erfüllungsort, Ausschreibungsfrist, Beschreibung und der Link zur Quellplattform.
 * **Quell-ID:** ``tender/<Nr>``. Die Nummern des Neubaus haben keinen Bezug zu den alten Pfaden; dieselbe Bekanntmachung
-  kann im Bestand also unter der alten und der neuen Quell-ID stehen (die Dubletten-Gruppen fassen sie zusammen). Die alten
-  Links werden später in einem eigenen Bestandslauf umgeschrieben (Entscheidung des Nutzers 08.12.2026).
+  kann im Bestand also unter der alten und der neuen Quell-ID stehen. Die alten Links werden umgeschrieben (Entscheidung des
+  Nutzers 08.12.2026): seit 13.12.2026 führt der Import eine neue Seite als nächste Version der alten Zeile fort, wenn beide
+  dieselbe Bekanntmachung der Quellplattform verlinken, und ``ausschreibungen service-bund-alt`` holt das für den Bestand nach
+  (``importer/service_bund_alt.py``).
 * **Umfang und Abstand (Entscheidung des Nutzers 08.12.2026):** alles nachholen, neueste zuerst, mit 5 s Abstand. Jeder
   Lauf liest beide Listen im Wechsel von vorn, bis eine Seite nichts Unbekanntes mehr hat, und setzt danach den Rückstand
   an der gemerkten Seite fort (Fortschritt ``neu-<Liste>``), bis die letzte Seite erreicht ist.
@@ -487,6 +489,14 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
                for b in detail.xpath(".//div[contains(@class,'results-detail__apply-block')]")}
     beschreibung_el = h.erstes(detail, ".//div[contains(@class,'results-detail__description')]")
     links = _quell_links(beschreibung_el)
+    if not name:
+        # Befund 13.12.2026 (Nachtläufe 10.–12.12.: tender/26174, 26173, 26169, 13098, 13097, 13095): Stadt Halle liefert über
+        # „Lieferant stadt-halle“ Lose ohne Vergabestelle – „results-detail__employer“ leer, auch die Listenzeile ohne Anbieter;
+        # das Verfahren steht mit Auftraggeber auf ausschreibung.halle.de (eigener Adapter ausschreibung-halle). Mangel der
+        # Quelle, nicht des Parsers (wie evergabe-sachsen-anhalt; der Import zählt es als Quellenfehler)
+        ziel = next((urlsplit(x).hostname for x in links), None)
+        raise ValueError(f"{KENNUNG}: Nr. {abruf.get('uid')} ohne Vergabestelle, kein Auftraggeber in der Quelle"
+                         + (f" (Verfahren auf {ziel})" if ziel else ""))
     beschreibung = h.volltext(beschreibung_el, entfernen=("./h2",)) if beschreibung_el is not None else None
 
     weite = next((m for m in merkmale if m in ("National", "EU-Weit") or m.startswith("EU")), None)

@@ -77,7 +77,7 @@ from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
 from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import ausgeschlossen, felder, quellen, verbund, volltext, zuschlag
+from ausschreibungen.importer import ausgeschlossen, felder, quellen, service_bund_alt, verbund, volltext, zuschlag
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
@@ -360,6 +360,7 @@ def datei_verarbeiten(
     pdf_volltext: Callable[[str, str], str | tuple[str | None, str | None] | None] | None = None,
     rohdatei: str | None = None,
     verfahrensangaben: Callable[[str, str], bytes | None] | None = None,
+    archivdatei: Callable[[str], bytes | None] | None = None,
 ) -> tuple[str, bool]:
     """Verarbeitet eine Rohdatei in der offenen Sitzung (ohne Commit).
 
@@ -370,6 +371,8 @@ def datei_verarbeiten(
     ``rohdatei``, Ansicht der Rohdatei); eine schon gesetzte Rohdatei gleichen Inhalts bleibt.
     ``verfahrensangaben(kennung, quell_id)`` liefert die Seite „Verfahrensangaben“ (cosinex, Begleitdatei);
     ihre Felder füllen nur, was die Rohdatei leer lässt (``verfahrensangaben_ergaenzen``).
+    ``archivdatei(rohdatei)`` liest eine archivierte Rohdatei (Pfad wie Spalte ``rohdatei``); damit erkennt der Import bei einer
+    neuen service.bund-Seite die Zeile des alten Portals und führt sie fort (``service_bund_alt.beim_import``, 13.12.2026).
     """
     quellen.parser_fuer(kennung)  # KeyError, wenn die Plattform keinen Parser hat
     hash_wert = hashlib.sha256(inhalt).hexdigest()
@@ -453,6 +456,10 @@ def datei_verarbeiten(
             vorhanden.eingang_am = _eingang(sitzung, vorhanden.quelle, vorhanden.quell_id, abgerufen_am)
         verknuepft = gruppe_zuordnen(sitzung, vorhanden, modell, jetzt)
         return "aktualisiert", verknuepft
+    # service.bund.de seit 07.12.2026 neu gebaut (Befund 13.12.2026): eine neue Seite ``tender/<Nr>``, deren Bekanntmachung schon
+    # unter der Quell-ID des alten Portals steht, wird deren nächste Version (die alte Zeile bekommt die neue Quell-ID)
+    if kennung == service_bund_alt.KENNUNG:
+        service_bund_alt.beim_import(sitzung, modell, inhalt, archivdatei)
     modell, art = einordnen(sitzung, modell)
     zeile = zeile_aus_modell(modell, importiert_am=jetzt)
     zeile.rohdatei = rohdatei
@@ -572,6 +579,13 @@ def _lauf(
             def verfahrensangaben(k: str, quell_id: str) -> bytes | None:
                 return index.verfahrensangaben(k, quell_id, umgezogen)
 
+            def archivdatei(rohdatei: str) -> bytes | None:
+                # Spalte ``rohdatei`` ist relativ zu raw/archive (Import: ``archiv``; Reparse liest das Archiv selbst)
+                try:
+                    return ((archiv if archiv is not None else wurzel) / rohdatei).read_bytes()
+                except OSError:
+                    return None
+
             verarbeitet_ids: set[tuple[str, str]] = set()  # in diesem Lauf geparste Bekanntmachungen
             try:
                 for pfad in rohdateien(wurzel, kennung):
@@ -628,6 +642,7 @@ def _lauf(
                             pdf_volltext=pdf_volltext,
                             rohdatei=relativ.as_posix(),
                             verfahrensangaben=verfahrensangaben,
+                            archivdatei=archivdatei,
                         )
                         sitzung.commit()
                         verarbeitet_ids.add((quelle, begleit.sicher(pfad.name.rsplit(".", 1)[0])))

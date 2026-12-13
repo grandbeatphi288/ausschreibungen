@@ -2183,6 +2183,16 @@ def listen_der_quell_id(qid: str) -> list[tuple[Stelle, Liste]]:
 # --- Adapter ------------------------------------------------------------------------------------
 
 
+# Listen, die die Quelle entfernt hat: nicht mehr abrufen, Stelle und Liste bleiben für den Reparse stehen.
+# Befund 13.12.2026 (Nachtläufe 10.–12.12., live geprüft): Stadtwerke Nordhausen haben die Website umgebaut, „Auftragsvergabe“
+# gibt es nur noch für die Holding (alter Pfad leitet per 301 auf /holding/auftragsvergabe); Südharzwerke (eigene Domain
+# suedharzwerke-nordhausen.de) und Parken antworten HTTP 404 und stehen nicht mehr in der Navigation
+ENTFALLENE_LISTEN = frozenset({
+    "https://www.stadtwerke-nordhausen.de/entsorgung/suedharzwerke/auftragsvergabe",
+    "https://www.stadtwerke-nordhausen.de/verkehr/parken/auftragsvergabe",
+})
+
+
 class KommunalTextbloeckeAdapter(h.ListenAdapter):
     kennung = KENNUNG
     datei_endung = "zip"
@@ -2191,7 +2201,7 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
     abschnitte_einzeln = True
 
     def abschnitte(self) -> Iterable[str | None]:
-        return [f"{s.basis}{l.pfad}" for s in STELLEN for l in s.listen]
+        return [u for s in STELLEN for l in s.listen if (u := f"{s.basis}{l.pfad}") not in ENTFALLENE_LISTEN]
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(abschnitt)

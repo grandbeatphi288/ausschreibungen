@@ -405,52 +405,140 @@ def _ort(ort: str | None, satz: str) -> str | None:
     return None
 
 
-def treffer(seiten: Iterable[str]) -> list[Treffer]:
-    """Vergaben mit Auftragnehmer in den Seiten eines Dokuments (Regeln V3)."""
-    aus: list[Treffer] = []
+def _ergebnisse(s: str, je_satz: bool, trenner: re.Pattern | None = None) -> list[rs.Ergebnis]:
+    """Auftragnehmer der Sätze einer Seite: Muster aus ``ratssysteme``, dann die eigenen (Bieter:, Zuschlag erhält, Handwerk, Büro).
+    ``je_satz``: ein Name zählt nur im selben Satz als schon gefunden (sonst auf der ganzen Seite); ``trenner``: weitere Satzgrenzen."""
     kern = lambda x: re.sub(r"[\s\-]+", "", x.lower())  # noqa: E731
+    gefunden = rs._in_saetzen(s, satz_ok, je_satz, trenner)
+    for satz in rs._saetze(s, trenner):
+        if not satz_ok(satz) or rs.KEINE_VERGABE.search(satz):
+            continue
+        for muster in (BIETER, ERHAELT, HANDWERK, ANGEBOT_BUERO):
+            for m in muster.finditer(satz):
+                n = rs._name(m, satz)
+                if n is None or any((not je_satz or x.satz == satz) and (kern(n[0]) in kern(x.auftragnehmer) or kern(x.auftragnehmer) in kern(n[0]))
+                                    for x in gefunden):
+                    continue
+                name, ort, betrag = n[0], n[1], None
+                if muster is ANGEBOT_BUERO:
+                    name = re.sub(r"^(\w*[Bb]üro)s\b", r"\1", name)  # „des Sachverständigenbüros Schückmüller“
+                    if not ort and (p := PLZ_ORT.match(satz[m.end("n"):])):
+                        ort = p.group("o")
+                    if b := rs.BETRAG.search(satz, m.end("n")):
+                        betrag = float(b.group("b").replace(".", "").replace(",", "."))
+                gefunden.append(rs.Ergebnis(name, ort, betrag, satz))
+    return gefunden
+
+
+def _treffer(e: rs.Ergebnis, s: str, nr: int) -> Treffer | None:
+    """Treffer eines Ergebnisses auf Seite ``nr`` (Text ``s``); None ohne Beschlusskontext."""
+    # 09.12.2026 (Neukieritzsch): gleich beginnende Abstimmungsblöcke – erst den ganzen Satz suchen, nicht die erste Fundstelle
+    # seiner ersten 60 Zeichen
+    i = s.find(e.satz)
+    i = s.find(e.satz[:60]) if i < 0 else i
+    vor = s[max(0, i - 700):i] if i >= 0 else ""
+    if not (KONTEXT.search(e.satz) or KONTEXT.search(vor)):
+        return None  # Beschlusskontext im Satz oder in den 700 Zeichen davor
+    jahre = [int(j) for j in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", vor[-1500:] + " " + e.satz)]
+    jahre += [2000 + int(j) for j in re.findall(r"Nr\.?\s*[\w.]*?\d+/(2[0-9])\b", e.satz)]
+    # Welle 63 (Werdau „Technischer Ausschuss Beschlüsse vom 13.10.2026“, Nummern „TA-24-096“ ohne Jahr): das letzte volle Datum
+    # vor dem Satz auf der Seite (Sitzungstag der Überschrift) zählt mit; sonst blieb nur „2023“ aus dem vorigen Beschluss
+    if i > 0 and (daten := re.findall(r"(?<![\d.])\d{1,2}\.\s?\d{1,2}\.\s?(20[12]\d)(?!\d)", s[:i])):
+        jahre.append(int(daten[-1]))
+    name = re.sub(r"^(?:Unternehmens?|Unternehmung|Baufirma|Firma)\s+(?=[A-ZÄÖÜ0-9])", "", e.auftragnehmer)  # „Unternehmen Verdie GmbH“
+    nummer = _nummer(e.satz, vor, e.auftragnehmer)
+    # Jahr des Beschlusses: aus der Nummer („Hei/BA/055/2026“, „SR-334/26“), sonst das jüngste im Umfeld (Peitz: ein Satz über zwei
+    # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
+    aus_nummer = re.search(r"(?<!\d)(20[12]\d)(?!\d)|[/\-](2\d)$", nummer or "")
+    jahr = (int(aus_nummer.group(1)) if aus_nummer.group(1) else 2000 + int(aus_nummer.group(2))) if aus_nummer else (max(jahre) if jahre else None)
+    return Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, beschluss_satz(e.satz)[:1500], nummer, jahr)
+
+
+def dieselbe_vergabe(a: Treffer, b: Treffer) -> bool:
+    """Derselbe Beschluss an dieselbe Firma (ein Name steckt im anderen): gleiche Beschluss-Nr.; fehlt sie bei einem, kein
+    abweichender Betrag und kein abweichender Gegenstand (``_anderer_gegenstand``). Verschiedene Nummern, Beträge bzw. Gegenstände
+    sind verschiedene Vergaben (Befund 13.12.2026)."""
+    ka, kb = (re.sub(r"[\s\-]+", "", x.auftragnehmer.lower()) for x in (a, b))
+    if not (ka in kb or kb in ka):
+        return False
+    if a.nummer and b.nummer:
+        return _nummer_teil(a) == _nummer_teil(b)  # wie im Anker („037/24/26/BVA“ = „037-24-26-bva“)
+    if a.betrag is not None and b.betrag is not None:
+        return round(a.betrag) == round(b.betrag)
+    return not _anderer_gegenstand(a, b)
+
+
+_FUELLWORT = frozenset("vergabe nachtrag der die das des den dem von für zur zum eines einer über und mit auf bei".split())
+
+
+def _gegenstand_woerter(t: Treffer) -> set[str] | None:
+    """Wörter des Gegenstands im Titel (ohne Auftragnehmer); None ohne erkennbaren Gegenstand („Vergabe an <Firma>“)."""
+    ti = titel(t)
+    ti = ti[:ti.rfind(f" an {t.auftragnehmer}")] if f" an {t.auftragnehmer}" in ti else ti
+    w = {x for x in re.findall(r"[a-zäöüß0-9]{4,}", ti.lower()) if x not in _FUELLWORT}
+    return w or None
+
+
+def _anderer_gegenstand(a: Treffer, b: Treffer) -> bool:
+    """Beide nennen einen Gegenstand, und jeder hat eigene Wörter (Schneeberg R 26-017 „Ausbau der Ortsstraße ‚Hinter dem Magazin‘“
+    und R 26-018 „… ‚Fabrikstraße‘“ an GSG Baugesellschaft). Überschrift und Beschlusstext derselben Vergabe unterscheiden sich meist
+    nur auf einer Seite (Zusätze wie „Los 3“, „zum Neubau“)."""
+    wa, wb = _gegenstand_woerter(a), _gegenstand_woerter(b)
+    return bool(wa and wb and wa - wb and wb - wa)
+
+
+def _nummer_teil(t: Treffer) -> str:
+    return re.sub(r"[^\w]+", "-", t.nummer or "").strip("-").lower()
+
+
+# Befund 13.12.2026: Beschlüsse ohne Doppelpunkt nach der Nummer bzw. Beschlusslisten ohne Satzende liefen zu einem „Satz“ zusammen;
+# ein Ausschlusswort aus dem Nachbarbeschluss verwarf dann auch die Vergabe (Riesa „… 13. Beschluss BV/098/2026 Der Stadtrat beschließt
+# die Vergabe … an die Unternehmung Richard Schulz Tiefbau GmbH … 14. Beschluss BV/109/2026 …“ mit „Bebauungsplan“ weiter hinten;
+# Kolkwitz „… Entlastung des Vorstandes … Öffentlicher Teil: 017/26 Zustimmung zur Vergabe von Planungsleistungen … an das
+# Ingenieurbüro INTE- GRAL Projekt GmbH …“). Nur für den zweiten Durchgang von ``treffer`` (die bisherigen Treffer bleiben gleich).
+BESCHLUSS_GRENZE = re.compile(r"\s+(?=(?:\d{1,2}\.\s+)?Beschluss(?:-Nr\.?|\s+Nr\.?)?\s*:?\s*[A-Z]{0,6}[/\-]?\d[\w./\-]*\d\s+(?:Der|Die|Das)\s|"
+                              r"\d{3}/\d{2}\s+(?:Zustimmung|Beschluss|Vergabe|Auftragsvergabe)\b)")
+# Im zweiten Durchgang keine Beschlüsse zu eigenen Gesellschaften (Riesa BV/111/2025: „ermächtigt gem. § 8 … des
+# Gesellschaftsvertrages der Stadtwerke Riesa GmbH den Oberbürgermeister den Geschäftsführer … zu beauftragen“): bisher fiel solch ein
+# Satz mit dem Nachbarbeschluss weg
+NICHT_ZWEITER = re.compile(r"(?i)gesellschaftsvertrag|geschäftsführ|aufsichtsrat")
+
+
+def _dieselbe_stelle(e: rs.Ergebnis, x: rs.Ergebnis) -> bool:
+    """``e`` (feinerer Satz) ist dieselbe Nennung wie das bisherige Ergebnis ``x``: Namen ineinander, Satz von ``e`` in dem von ``x``,
+    und dort steht der Name von ``x``."""
+    ka_, kx = (re.sub(r"[\s\-]+", "", n.lower()) for n in (e.auftragnehmer, x.auftragnehmer))
+    if not (ka_ in kx or kx in ka_):
+        return False
+    o = x.satz.find(e.satz)
+    return o >= 0 and o <= _vor_dem_namen(x.satz, x.auftragnehmer) < o + len(e.satz)
+
+
+def treffer(seiten: Iterable[str]) -> list[Treffer]:
+    """Vergaben mit Auftragnehmer in den Seiten eines Dokuments (Regeln V3).
+
+    Befund 13.12.2026 (Amtsblatt Ilmenau): Vergibt derselbe Ausschuss auf einer Seite zweimal an dieselbe Firma (037/24/26/BVA über
+    71.454,74 € und 038/25/26/BVA über 69.183,51 € an Schramm Tiefbau), ging der zweite Beschluss verloren – ein Name zählte auf der
+    ganzen Seite nur einmal. Jetzt bleiben erst die Treffer wie bisher (erster Name auf der Seite; ihre Quell-IDs ändern sich nicht).
+    Ein zweiter Durchgang (Name je Satz, Sätze zusätzlich an ``BESCHLUSS_GRENZE`` getrennt) ergänzt weitere Vergaben: nicht dieselbe
+    Nennung wie ein bisheriges Ergebnis (``_dieselbe_stelle``) und nicht derselbe Beschluss an dieselbe Firma (``dieselbe_vergabe``)."""
+    aus: list[Treffer] = []
     for nr, roh in enumerate(seiten, start=1):
         s = seitentext(roh)
         if not KONTEXT.search(s):
             continue
-        gefunden = rs._in_saetzen(s, satz_ok)
-        for satz in rs._saetze(s):
-            if not satz_ok(satz) or rs.KEINE_VERGABE.search(satz):
+        seite: list[Treffer] = []
+        bisher = _ergebnisse(s, je_satz=False)
+        for e in bisher:
+            if (t := _treffer(e, s, nr)) is not None:
+                seite.append(t)
+        alt = {(e.auftragnehmer, e.satz) for e in bisher}
+        for e in _ergebnisse(s, je_satz=True, trenner=BESCHLUSS_GRENZE):
+            if (e.auftragnehmer, e.satz) in alt or NICHT_ZWEITER.search(e.satz) or any(_dieselbe_stelle(e, x) for x in bisher):
                 continue
-            for muster in (BIETER, ERHAELT, HANDWERK, ANGEBOT_BUERO):
-                for m in muster.finditer(satz):
-                    n = rs._name(m, satz)
-                    if n is None or any(kern(n[0]) in kern(x.auftragnehmer) or kern(x.auftragnehmer) in kern(n[0]) for x in gefunden):
-                        continue
-                    name, ort, betrag = n[0], n[1], None
-                    if muster is ANGEBOT_BUERO:
-                        name = re.sub(r"^(\w*[Bb]üro)s\b", r"\1", name)  # „des Sachverständigenbüros Schückmüller“
-                        if not ort and (p := PLZ_ORT.match(satz[m.end("n"):])):
-                            ort = p.group("o")
-                        if b := rs.BETRAG.search(satz, m.end("n")):
-                            betrag = float(b.group("b").replace(".", "").replace(",", "."))
-                    gefunden.append(rs.Ergebnis(name, ort, betrag, satz))
-        for e in gefunden:
-            # 09.12.2026 (Neukieritzsch): gleich beginnende Abstimmungsblöcke – erst den ganzen Satz suchen, nicht die erste Fundstelle
-            # seiner ersten 60 Zeichen
-            i = s.find(e.satz)
-            i = s.find(e.satz[:60]) if i < 0 else i
-            vor = s[max(0, i - 700):i] if i >= 0 else ""
-            if not (KONTEXT.search(e.satz) or KONTEXT.search(vor)):
-                continue  # Beschlusskontext im Satz oder in den 700 Zeichen davor
-            jahre = [int(j) for j in re.findall(r"(?<!\d)(20[12]\d)(?!\d)", vor[-1500:] + " " + e.satz)]
-            jahre += [2000 + int(j) for j in re.findall(r"Nr\.?\s*[\w.]*?\d+/(2[0-9])\b", e.satz)]
-            # Welle 63 (Werdau „Technischer Ausschuss Beschlüsse vom 13.10.2026“, Nummern „TA-24-096“ ohne Jahr): das letzte volle Datum
-            # vor dem Satz auf der Seite (Sitzungstag der Überschrift) zählt mit; sonst blieb nur „2023“ aus dem vorigen Beschluss
-            if i > 0 and (daten := re.findall(r"(?<![\d.])\d{1,2}\.\s?\d{1,2}\.\s?(20[12]\d)(?!\d)", s[:i])):
-                jahre.append(int(daten[-1]))
-            name = re.sub(r"^(?:Unternehmens?|Unternehmung|Baufirma|Firma)\s+(?=[A-ZÄÖÜ0-9])", "", e.auftragnehmer)  # „Unternehmen Verdie GmbH“
-            nummer = _nummer(e.satz, vor, e.auftragnehmer)
-            # Jahr des Beschlusses: aus der Nummer („Hei/BA/055/2026“, „SR-334/26“), sonst das jüngste im Umfeld (Peitz: ein Satz über zwei
-            # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
-            aus_nummer = re.search(r"(?<!\d)(20[12]\d)(?!\d)|[/\-](2\d)$", nummer or "")
-            jahr = (int(aus_nummer.group(1)) if aus_nummer.group(1) else 2000 + int(aus_nummer.group(2))) if aus_nummer else (max(jahre) if jahre else None)
-            aus.append(Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, beschluss_satz(e.satz)[:1500], nummer, jahr))
+            if (t := _treffer(e, s, nr)) is not None and not any(dieselbe_vergabe(t, x) for x in seite):
+                seite.append(t)
+        aus += seite
     return aus
 
 

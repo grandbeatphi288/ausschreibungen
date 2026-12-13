@@ -189,6 +189,9 @@ _AN_LABEL = re.compile(
     r"(?i:name\s+und\s+anschrift\s+des\s+(?:haupt)?auftragnehmers(?:\s+bezeichnung)?|name\s+des\s+(?:beauftragten\s+unternehmens|auftragnehmers|erfolgreichen\s+bieters)"
     # „Beauftragtes Unternehmen (Name und Firmensitz):“ (Amt Schenefeld, 10.12.2026: 31 Vergaben hießen „(Name und“)
     r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s*\((?:name|firma|bezeichnung)[^)]{0,40}\))?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
+    # TED-Formular (deutsche-evergabe, 21 Vergaben ohne Auftragnehmer, 13.12.2026): „V.2.3) Name und Anschrift des Wirtschaftsteilnehmers,
+    # zu dessen Gunsten der Zuschlag erteilt wurde Offizielle Bezeichnung: Bucher Municipal GmbH Ort: Hannover NUTS-Code: …“
+    r"|zu\s+dessen\s+gunsten\s+der\s+zuschlag\s+erteilt\s+wurde(?:\s+offizielle\s+bezeichnung)?"
     # evergabe-online: „Beauftragtes Unternehmen: 1. Firma: Gurobi GmbH; Zeitraum …“, „1. Firma (Los 1): BilSE Institut;“
     r"|(?<![\w-])(?:(?:\d\.\s*)?auftragnehmer(?:in)?|\d{1,2}\.\s*firma)(?:\s*\((?:für\s+)?Los(?:/Lose)?\s*(?P<los>[\w, .-]{1,20})\))?(?=\s*:))\s*:?\s*")
 # Buchstaben- und Nummernmarken nur in ihrer Schreibung („e) “, „e Name“, „3. Beauftragt“): ohne Groß-/Kleinschreibung schnitt
@@ -213,6 +216,7 @@ _COSINEX_NAME = re.compile(r"(Name und Anschrift des Hauptauftragnehmers[ \t]*\n
 _AN_HINWEIS = re.compile(r"^\s*\(?[^()]{0,200}?(?:anonymisier\w*|Einwilligung\s+einzuholen)(?:[^()]{0,40}?\)!?|[^()]*$)\s*", re.I)
 _AN_ANSCHRIFT = re.compile(
     r"\s*,?\s*(?:Postanschrift|Anschrift|Postfach|Straße(?=\s|:|$)|PLZ,?\s*Ort)\b|\s*⁣"  # _ZEILENENDE
+    r"|\s+(?=(?:Ort|NUTS-Code|Postleitzahl)\s*:\s)"  # TED „… GmbH Ort: Hannover NUTS-Code: DE929“ (13.12.2026)
     # cosinex: „Ergosign GmbH DE232766076 Größe des Wirtschaftsteilnehmers … 66113 Ort Saarbrücken“, „Phaesun GmbH HRB11402“
     r"|\s(?=(?:HR[AB]|FN\s?\d|UStID|USt-?Id|Größe des Wirtschaftsteilnehmers|(?i:keine\s+Angaben?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor)|https?://)|(?i:de|at)\s?\d{3}\s?\d{3}\s?\d{3}\b|\d{6,}\b)"
     # „Bochumer Str. 4“, „Industriestraße 16“, „Hermann-Stoll-Straße 1“; das Beiwort nur vor einem eigenen Straßenwort („Metallbau Dräger
@@ -237,6 +241,8 @@ _AN_KEIN_NAME = re.compile(r"^(?:keine|kein|siehe|entfällt|n\.\s?a\.|nicht|wird
 _KEIN_ORT = frozenset({"Ort", "Straße", "Strasse", "Hausnummer", "PLZ", "Deutschland", "Telefon", "Name", "Land", "Größe", "Amtsgericht", "Registergericht",
                        "Kleines", "Mittleres", "Großes", "Kleinstunternehmen", "NUTS"})
 _RECHTSFORM = re.compile(r"\b(?:GmbH|mbH|AG|KG|e\.\s?K\.|GbR|OHG|UG|eG|e\.\s?V\.|PartG|SE|Inc\.|Ltd\.?|N\.V\.|B\.V\.|S\.A\.)(?![\wäöü])")
+_AN_ORT_NACH_RF = re.compile(r"^(?P<n>.*\b(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE|e\.\s?K\.)\)?)\s+(?P<o>[A-ZÄÖÜ][\wäöüß\-]+)$")
+_KEIN_ORT_NACH_RF = frozenset({"Nord", "Süd", "Ost", "West", "Mitte", "Deutschland", "Germany", "Holding", "Niederlassung", "Gruppe"})
 _AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?)$")
 
 
@@ -258,6 +264,10 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
         n = m.group("n")
         if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 6) and "," not in n and _ort_bekannt(m.group("o"))):
             return m.group("n").strip(" ,;"), m.group("o")
+    # Ort ohne Komma hinter der Rechtsform, nur ein bekannter Ort („Umwelttechnik Bornemann GmbH Bentwisch“, Probelauf 13.12.2026); ein
+    # Zusatz bleibt („Lösch GmbH & Co. KG Blitzschutzbau“)
+    if (m := _AN_ORT_NACH_RF.match(name)) and m.group("o") not in _KEIN_ORT and m.group("o") not in _KEIN_ORT_NACH_RF and _ort_bekannt(m.group("o")):
+        return m.group("n").strip(" ,;"), m.group("o")
     hälfte = name.split()
     if len(hälfte) % 2 == 0 and hälfte[: len(hälfte) // 2] == hälfte[len(hälfte) // 2:]:
         name = " ".join(hälfte[: len(hälfte) // 2])  # „Eurofins … GmbH Eurofins … GmbH“
@@ -329,11 +339,60 @@ def auftragnehmer_healy_hudson(text: str) -> list[Auftragnehmer]:
     return auftragnehmer_liste(aus)
 
 
+# eForms-Darstellung als PDF („Dies ist eine unverbindliche Darstellung …“, Datenservice bzw. Deutsche eVergabe; Befund 13.12.2026:
+# 422 der 498 deutsche-evergabe-Vergaben ohne Auftragnehmer). Der Gewinner steht im Ergebnis nur als „Wettbewerbsgewinner : Offizielle
+# Bezeichnung : X Angebot : …“ bzw. „Offizielle Bezeichnung : [ X ] --- Bieter :“, vollständig aber im Abschnitt Organisationen:
+#   8.1 ORG-0004
+#   Offizielle Bezeichnung : Ihre Tagungsprofis! Michaela      ← Name, auch umbrochen
+#   Schnecke & Anja Schüßler GbR
+#   Unternehmensgröße : micro … Ort : Merseburg  Postleitzahl : 6217 (führende Null fehlt)  Land : Deutschland …
+#   Rollen dieser Organisation : Bieter  Gewinner dieser Lose : LOT-0002 LOT-0003
+_EF_ORG = re.compile(r"\bORG-\d{3,4}\s+Offizielle Bezeichnung\s*:")
+# zweite Fassung der Darstellung (had, staatsanzeiger-eservices): „… GmbH Größe des Wirtschaftsteilnehmers: Mittleres Unternehmen
+# Registrierungsnummer: DE131187182 Stadt: Taucha“
+_EF_NAME_ENDE = re.compile(r"\s(?:Unternehmensgröße|Größe des Wirtschaftsteilnehmers|Identifikationsnummer|Registrierungsnummer|Abteilung|Postanschrift|"
+                           r"Ort|Stadt|Postleitzahl|NUTS-3-Code|Land|E-Mail|Telefon|Internet-Adresse|Rollen dieser Organisation)\s*:")
+_EF_GEWINNER = re.compile(r"Rollen dieser Organisation\s*:.*?\bGewinner dieser Lose\s*:\s*(?P<lose>(?:LOT-\d{4}[\s,]*)+)")
+
+
+def auftragnehmer_eforms_organisationen(text: str) -> list[Auftragnehmer]:
+    """Gewinner aus dem Abschnitt Organisationen der eForms-Darstellung (siehe oben): jede Organisation mit „Gewinner dieser Lose“,
+    je Los ein Eintrag, wenn die Gewinner mehrere Lose nennen. Leer ohne diesen Abschnitt."""
+    if "Gewinner dieser Lose" not in text:
+        return []
+    flach = re.sub(r"\s+", " ", text.replace(" ", " "))
+    starts = [m.end() for m in _EF_ORG.finditer(flach)]
+    gewinner: list[tuple[str, str | None, str | None, list[str]]] = []
+    for i, beginn in enumerate(starts):
+        block = flach[beginn: starts[i + 1] if i + 1 < len(starts) else len(flach)]
+        if (g := _EF_GEWINNER.search(block)) is None:
+            continue
+        ende = _EF_NAME_ENDE.search(block)
+        name = block[: ende.start() if ende else 150].strip(" []")
+        ort = (m.group(1).strip() if (m := re.search(r"\s(?:Ort|Stadt)\s*:\s*(.+?)\s+(?:Postleitzahl|NUTS-3-Code|NUTS|Land|E-Mail|Telefon|Rollen|Postanschrift)\b", block))
+               else None)
+        plz = m.group(1) if (m := re.search(r"\sPostleitzahl\s*:\s*(\d{4,5})\b", block)) else None
+        de = bool(re.search(r"\sLand\s*:\s*Deutschland\b", block))
+        if plz and len(plz) == 4 and de:
+            plz = "0" + plz  # „Postleitzahl : 6217“ (Merseburg 06217): die Darstellung verliert die führende Null
+        gewinner.append((name, plz, ort, de, re.findall(r"LOT-\d{4}", g.group("lose"))))
+    mehrere = len({los for *_, lose in gewinner for los in lose}) > 1
+    aus = []
+    for name, plz, ort, de, lose in gewinner:
+        if not name:
+            continue
+        for los in (lose if mehrere else [None]):
+            aus.append(Auftragnehmer(name=name, plz=plz, ort=ort, land="DE" if de else None, los_nr=los))
+    return auftragnehmer_liste(aus)
+
+
 def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
     Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
     if hh := auftragnehmer_healy_hudson(text):
         return hh
+    if ef := auftragnehmer_eforms_organisationen(text):
+        return ef
     # evergabe-online: „Guggemos Elektrotechnik GmbH &amp; Co. KG“ steht unaufgelöst im Volltext, das Semikolon trennte dort
     text = _COSINEX_NAME.sub(r"\1" + _ZEILENENDE + "\n", html.unescape(text))
     flach = re.sub(r"\s+", " ", text.replace(" ", " "))
@@ -346,6 +405,10 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
         if (weiter := _AN_LABEL.search(abschnitt, 1)) is not None:
             abschnitt = abschnitt[: weiter.start()]
         abschnitt = _AN_HINWEIS.sub("", abschnitt, count=1)
+        # Formularfeld „Bezeichnung“ (Datenservice-PDF, 13.12.2026: „Bezeichnung elektro-ahrens Postanschrift …“, „win gGmbH“, „rasterclean“):
+        # dort darf der Name klein beginnen
+        feld = (re.match(r"\s*:?\s*Bezeichnung\s+\S", abschnitt) is not None
+                or re.search(r"bezeichnung\s*:?\s*$", m.group(0), re.I) is not None)
         if (s := _AN_STOPP.search(abschnitt)) is not None:
             abschnitt = abschnitt[: s.start()]
         abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–"))
@@ -354,7 +417,7 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
         abschnitt = re.sub(r"\s*\bName des (?:beauftragten )?Unternehmens\b", "", abschnitt)
         los_label = (m.group("los") or "").strip(" ,") or None
         for teil, los in an_lose_teilen(abschnitt) or [(abschnitt, los_label)]:
-            if (a := _an_eintrag(teil, los, gesehen)) is not None:
+            if (a := _an_eintrag(teil, los, gesehen, feld)) is not None:
                 aus.append(a)
         if len(aus) >= 20:
             break
@@ -391,7 +454,7 @@ def an_lose_teilen(abschnitt: str) -> list[tuple[str, str]] | None:
     return None
 
 
-def _an_eintrag(abschnitt: str, los: str | None, gesehen: set) -> Auftragnehmer | None:
+def _an_eintrag(abschnitt: str, los: str | None, gesehen: set, feld: bool = False) -> Auftragnehmer | None:
     """Ein Unternehmen aus dem Text hinter der Beschriftung: Name bis zur Anschrift, PLZ und Ort dahinter."""
     abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–&,"))
     if re.match(r"(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*\d", abschnitt):
@@ -405,7 +468,7 @@ def _an_eintrag(abschnitt: str, los: str | None, gesehen: set) -> Auftragnehmer 
     name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
     name = auftragnehmer_name(name) or ""
     if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
-            or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name))):
+            or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name) or (feld and re.match(r"[a-zäöü]", name)))):
         return None
     kern = (re.sub(r"[^a-z0-9äöüß]", "", name.lower()), los)
     if kern in gesehen:
@@ -677,14 +740,32 @@ def an_ohne_textbeleg(liste: list[Auftragnehmer], text: str | None) -> bool:
     return any(_kern(a.name) not in kern_text for a in liste)
 
 
-def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
+def lade_vorher(pfad) -> dict[int, tuple[list, list | None]]:
+    """id → (alter Wert, neuer Wert) aus den ``AENDERUNG {json}``-Zeilen eines früheren Laufs (nur Zeilen mit altem Wert)."""
+    import json
+
+    vorher: dict[int, tuple[list, list | None]] = {}
+    with open(pfad, encoding="utf-8") as datei:
+        for zeile in datei:
+            if zeile.startswith("AENDERUNG "):
+                d = json.loads(zeile[len("AENDERUNG "):])
+                if d.get("alt") and d.get("neu"):  # geleerte bleiben geleert
+                    vorher[d["id"]] = (d["alt"], d["neu"])
+    return vorher
+
+
+def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: None, vorher=None) -> dict[str, int]:
     """Auftragnehmer im Bestand neu bestimmen (07.12.2026, nach der Bereinigung): doe behält die eForms-Gewinner, die cosinex-Quellen
     (10.12.2026) die der Verfahrensangaben, jeweils bereinigt (ohne verbliebene → aus dem Text); die übrigen Quellen lesen ihren Text neu. Jede Änderung als ``AENDERUNG {json}`` mit
     altem und neuem Wert (Grundlage einer Rücknahme). ``probe`` schreibt nichts.
 
     11.12.2026 (Probelauf: 587 Gewinner der eva-Bieterportale geleert): Auftragnehmer, die nicht aus dem Text stammen, werden nur bereinigt,
     nie aus dem Text ersetzt oder geleert – die eva-Bieterportale (``an_quellfelder_ohne_text``), die per Deeplink übernommenen Gewinner der
-    Zuschlagsmeldungen (``zuschlag.ist_ziel``) und jeder Eintrag, dessen Name im Text nicht vorkommt (``an_ohne_textbeleg``)."""
+    Zuschlagsmeldungen (``zuschlag.ist_ziel``) und jeder Eintrag, dessen Name im Text nicht vorkommt (``an_ohne_textbeleg``).
+
+    13.12.2026: ``vorher`` (Pfad der Ausgabe eines früheren Laufs): trägt eine Zeile noch genau den damals geschriebenen Wert, gilt dessen
+    alter Wert als bisheriger (Lauf vom 13.12.2026 schnitt „Alpha IC GmbH Platz der Menschenrechte 1“ zu „Alpha IC GmbH Platz der“; bei doe,
+    cosinex und den eva-Bieterportalen wird nur bereinigt, der volle Name stand nur noch im alten Wert)."""
     import json
     from collections import Counter
 
@@ -699,6 +780,7 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
 
     mit_text = an_quellfelder_mit_text()
     ohne_text = an_quellfelder_ohne_text()
+    frueher = lade_vorher(vorher) if vorher else {}
     zaehler: Counter = Counter()
     engine = db.engine_fuer(url)
     try:
@@ -713,6 +795,9 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                             modell = modell_aus_zeile(zeile)
                             text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
                             bisher = modell.auftragnehmer
+                            if (f := frueher.get(zeile.id)) is not None and f[1] == alt:
+                                bisher = [Auftragnehmer.model_validate(a) for a in f[0]]
+                                zaehler["aus_vorher"] += 1
                             if zeile.quelle in mit_text:
                                 liste = auftragnehmer_liste(bisher)
                                 if text and (not liste or len(liste) < len(bisher)):

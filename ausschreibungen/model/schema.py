@@ -295,7 +295,7 @@ _AN_DAHINTER = re.compile(
     + r"|\d{5}\s*[A-ZÄÖÜ][\wäöüß\-]+|Zuschlag(?:s)?erteilung(?:\s+am)?|Datum|\+\d[\d\s/\-]{6,}"
     # Probelauf Nachzug 11.12.2026: Folgefeld „Veröffentlicht am“ (kommunal-hirsch-woelfl, 8 Namen), „Voraussichtlicher Beginn“
     # (kommunal-sonstige), Ortsteil der Anschrift („Forstdienstleistung D. Esins OT Vogtshagen“, „… GmbH OT Mühlengeez Tarnower“)
-    r"|Veröffentlicht(?:\s+am)?|Voraussichtliche[rnms]?|(?:OT|Ortsteil)\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?)$")
+    r"|Veröffentlicht(?:\s+am)?|Voraussichtliche[rnms]?|Übersteigt\s+der|(?:OT|Ortsteil)\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?)$")
 # Anschrift ohne Hausnummer bzw. nur die Hausnummer hinter einem Komma: „EAB Barth, W.-Rathenau-Straße“, „Lahner Forst GmbH, 2“; an die
 # Rechtsform geklebt: „AVS Abrechnungs- und Verwaltungs-Systeme GmbHAn der“ (Probelauf Nachzug 11.12.2026)
 _AN_ANSCHRIFT_REST = re.compile(
@@ -308,7 +308,12 @@ _STRASSE_BEIWORT_ADJ = r"(?:Blaue|Breite|Grüne|Hohe|Krumme|Kurze|Lange|Rote|Sch
 # Ort mit „Bad“ hinter der Rechtsform ohne Komma (kommunal-hirsch-woelfl: „Bauunternehmen Schmid GmbH Bad Säckingen“, „Beul + Weis GbR Bad
 # Säckingen“, 6 Namen): nur „Bad …“, ein anderes Wort hinter der Rechtsform ist oft ein Zusatz („… GmbH & Co. KG Blitzschutzbau“)
 _AN_BAD_HINTEN = re.compile(r"^(?P<n>.*\b(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE|e\.\s?K\.)\)?)\s+(?P<o>Bad\s+[A-ZÄÖÜ][\wäöüß\-]+)$")
-_HAUSNUMMER = r"\s+\d{1,3}\s?[a-zA-Z]?\.?$"
+# ohne Rechtsform nur hinter mindestens zwei Wörtern („M+G Werbung Bad Säckingen“, Probelauf 13.12.2026); „Stadtwerke Bad Säckingen“ bleibt
+_AN_BAD_HINTEN_2 = re.compile(r"^(?P<n>[^\s,]+(?:\s+[^\s,]+)+)\s+(?P<o>Bad\s+[A-ZÄÖÜ][\wäöüß\-]+)$")
+_AN_BAD_KEIN_NAME = re.compile(r"(?i)\b(?:stadt|gemeinde|stadtwerke|kur\w*|kirchengemeinde|sparkasse|volksbank|\w*bank|verein|verband|amt|landkreis|klinik\w*|schule"
+                               r"|aus|in|im|bei|von|heizung|sanitär|wellness)$")
+# Hausnummer auch als Bereich („Segeberger Landstr. 54-58“, „Industriestraße 40-42“; 13.12.2026)
+_HAUSNUMMER = r"\s+\d{1,3}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,3}\s?[a-zA-Z]?)?\.?$"
 # Vorwort zweiwortiger Straßen („Aufm Brauke 1“, „Beim Breitenstein 30“, „Überm Meeschen 3“); ein beliebiges erstes Wort („Waller See 104“,
 # „Grube Weiß 22“) nur hinter einer Rechtsform (sonst wäre „Elektro Müller Lindenhof 5“ nur „Elektro“; ein Zusatz wie „Eckle GmbH
 # Bauunternehmen Kiesgräble 16“ fällt dabei mit weg)
@@ -319,15 +324,30 @@ _AN_STRASSE_HINTEN = (
 )
 _AN_STRASSE_HINTEN_RF = re.compile(
     r"^(?P<n>.*?\b" + _RECHTSFORM + r"(?:\b.*?[\wäöüß.)])?)\s+[A-ZÄÖÜ][\wäöüß\-]*\s+[\wäöüß.\-]+" + _HAUSNUMMER)
-# Straßenwort im letzten Wort: nur dieses Wort ist die Straße („Fiedler GmbH & Co. KG Garten- und Landschaftsbau Niebelungenstraße 57“)
+# Straßenwort im letzten Wort: nur dieses Wort ist die Straße („Fiedler GmbH & Co. KG Garten- und Landschaftsbau Niebelungenstraße 57“).
+# Probelauf 13.12.2026: steht das Straßenwort allein, gehört das Beiwort davor dazu („HSP - Hoffmann Seifert Partner, Neundorfer Straße 2“
+# hieß „…, Neundorfer“); Strich-Straßen mit Titel („OCS Dr. -Hans-Wilhelmi-Weg 1“ hieß „OCS Dr.“)
+_STRASSE_ALLEIN = r"(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Gasse|Ring|Damm|Ufer|Chaussee|Steig|Pfad)"
 _AN_STRASSE_HINTEN_WORT = re.compile(
-    r"^(?P<n>.*?[\wäöüß.)])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + _HAUSNUMMER)
+    r"^(?P<n>.*?[\wäöüß.),])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+|[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s+(?=" + _STRASSE_ALLEIN
+    + _HAUSNUMMER + r")|(?:(?:Dr|Prof|St)\.\s?-?\s?)+)?[\wäöüß.\-]*" + _STRASSE_WORT + _HAUSNUMMER)
+# Mehrwortige Straße mit Präposition bzw. Artikel (Probelauf 13.12.2026: „Alpha IC GmbH Platz der Menschenrechte 1“ → „Alpha IC GmbH Platz
+# der“, „Eliquo KGStulz GmbH Beim Signauer Schachen 7“ → „… Beim“): die Straße beginnt beim ersten Wort der Präposition („Beim“, „Unter
+# dem“, „In den“, „Auf der“) bzw. beim Straßenwort vor dem Artikel („Platz der“, „Straße des“); bis zu drei Wörter vor der Hausnummer,
+# keine Rechtsform darunter
+_STRASSE_ANFANG = (r"(?:(?:Am|An|Im|In|Zu|Zum|Zur|Auf|Aufm|Beim|Bei|Überm|Unterm|Hinterm|Vorm|Hinter|Unter|Vor|Ober|Neben|Über)(?:\s+(?:der|den|dem|die|das))?"
+                   r"|(?:Platz|Straße|Strasse|Str\.|Allee|Weg|Ring|Markt|Damm|Ufer|Gasse|Hof|Park|Brücke|Tor|Boulevard)"
+                   r"\s+(?:der|des|den|dem|d\.|vom|zum|zur|am|im|an\s+der|vor\s+dem|hinter\s+dem|auf\s+dem|auf\s+der))")
+_STRASSE_WOERTER = r"(?:\s+(?!(?:GmbH|mbH|AG|KG|Co|GbR|OHG|UG|eG|SE|und|u)\b)(?:[A-ZÄÖÜ0-9][\wäöüß.\-]*|der|des|den|dem)){1,4}"
+_AN_STRASSE_HINTEN_PRAEP = re.compile(r"^(?P<n>.*?[\wäöüß.)])\s*,?\s+" + _STRASSE_ANFANG + _STRASSE_WOERTER + _HAUSNUMMER)
+# halber Name: „… Garten- und“, „… Platz der“, „OCS Dr.“, „… Beim“
+_AN_HALB = re.compile(r"(?:-|\bund|\bu\.|&|\+|\b(?:der|den|dem|des|die|das|Dr\.|Prof\.|St\.|Am|Im|An|In|Auf|Aufm|Beim|Bei|Zum|Zur|Unter|Hinter|Vor))$")
 
 
 def _ohne_strasse(name: str) -> str:
-    for muster in (_AN_STRASSE_HINTEN_WORT, _AN_STRASSE_HINTEN[0], _AN_STRASSE_HINTEN_RF, _AN_STRASSE_HINTEN[1]):
-        if ((m := muster.match(name)) and len(n := m.group("n").strip(" ,;:-–/")) >= 4 and re.search(r"[A-Za-zÄÖÜäöüß]{2}", n)
-                and not re.search(r"(?:-|\bund|\bu\.|&|\+)$", n)):  # kein halber Name („… Garten- und“)
+    for muster in (_AN_STRASSE_HINTEN_WORT, _AN_STRASSE_HINTEN[0], _AN_STRASSE_HINTEN_PRAEP, _AN_STRASSE_HINTEN_RF, _AN_STRASSE_HINTEN[1]):
+        if ((m := muster.match(name)) and (len(n := m.group("n").strip(" ,;:-–/")) >= 4 or re.fullmatch(r"[A-ZÄÖÜ0-9&+]{3}", n))
+                and re.search(r"[A-Za-zÄÖÜäöüß]{2}", n) and not _AN_HALB.search(n)):
             return n
     return name
 # Anschrift bzw. Kennnummer hinter der Rechtsform: „… GmbH,Siemensstr. 20“, „… Co.KG Melitta-Bentz-Str. 5“, „Elektro Schnurr GmbH
@@ -342,6 +362,11 @@ _AN_RF_REST = re.compile(
     r"|(?:[A-ZÄÖÜ][\wäöüß\-]+\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d{1,4}\s?[a-zA-Z]?|\d{3,6}\s+[A-ZÄÖÜ][\wäöüß\-]+|(?:DE|AT|CH)-?\d[\d.\-]{2,}|HR\s?[AB]\s*\d+.*"
     # Leistung hinter der Rechtsform (kommunal-dvv-dokumente: „Georg Moll Tief- u. Straßenbau GmbH & Co. KG Straßenbauarbeiten“, 11.12.2026)
     r"|[A-ZÄÖÜ][\wäöüß\-]*arbeiten)\.?$")
+# Anfang einer Straße bzw. eines Satzes hinter der Rechtsform, Rest abgeschnitten (Bestand 13.12.2026: „Bauhof H. GmbH An der“, „Robert King
+# GmbH, Dr.“, „Karl Heinz Weber GmbH & CO KG Prof.“, „Stotz Bau GmbH & Co. KG Übersteigt der“ aus kommunal-dvv-dokumente)
+_AN_RF_HALB = re.compile(
+    r"^(?P<n>.*\b" + _RECHTSFORM + r"\)?)\s*,?\s+(?:Dr\.|Prof\.|(?:Am|An|Im|In|Zu|Zum|Zur|Auf|Aufm|Beim|Bei|Unter|Hinter|Vor)(?:\s+(?:der|den|dem))?"
+    r"|(?:Platz|Straße|Strasse|Str\.|Boulevard|Allee)\s+(?:der|des|d\.|vor\s+dem)|Übersteigt\s+der)$")
 _AN_SATZ = re.compile(
     r"\s+(?:(?:Die|Diese|Das|Der)\s+[A-ZÄÖÜ]\w+\s+(?:wird|wurde|erfolgte)\b|(?:hat|wird|wurde)\s+(?:den\s+)?(?:Auftrag|Zuschlag)\b"
     r"|Es\s+handelt\s+sich\b|Formular\(e\)|Name\s+des\s+(?:beauftragten\s+)?Unternehmens\b|eingetragen\s+im\s+Handelsregister|BLZ\b|IBAN\b|Kto\.|(?:Nationale\s+|Wirtschafts)?[Ii]dentifikationsnummer\b"
@@ -364,6 +389,7 @@ def auftragnehmer_name(name: str | None) -> str | None:
         name = _AN_DAVOR.sub("", name, count=1).strip(" ,;:-–/")
         name = _AN_DAHINTER.sub("", name).strip(" ,;:-–/")
         name = _AN_RF_REST.sub(r"\g<n>", name).strip(" ,;:-–/")
+        name = _AN_RF_HALB.sub(r"\g<n>", name).strip(" ,;:-–/")
         name = _AN_ANSCHRIFT_REST.sub("", name).strip(" ,;:-–/")
     if re.search(r"[&+]$", name):  # abgeschnitten („Zimmer Architekten &“): der Rest trägt noch, „B &“ nicht
         name = name[:-1].strip(" ,;:-–/")
@@ -388,7 +414,11 @@ def auftragnehmer_bereinigt(a: Auftragnehmer) -> Auftragnehmer | None:
         if name is None:
             return None
     ort = a.ort if a.ort and auftragnehmer_name(a.ort) is not None else None
-    if (bad := _AN_BAD_HINTEN.match(name)) is not None:
+    bad = _AN_BAD_HINTEN.match(name)
+    if (bad is None and (b2 := _AN_BAD_HINTEN_2.match(name)) is not None and not _AN_BAD_KEIN_NAME.search(b2.group("n"))
+            and ort in (None, b2.group("o"))):  # „Gauß Heizung Bad Klima“ mit Ort Altensteig bleibt
+        bad = b2
+    if bad is not None:
         name, ort = bad.group("n"), ort or bad.group("o")  # „Ecovent GmbH Bad Säckingen“ (kommunal-hirsch-woelfl, 11.12.2026)
     if ort and name.endswith(", " + ort) and len(name) - len(ort) > 5:
         name = name[: -len(ort)].strip(" ,;:-–/")  # „Steinberg-Elektroanlagen, Grabow“ (nicht „Stadtwerke Unna“)

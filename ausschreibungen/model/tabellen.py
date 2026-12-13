@@ -164,7 +164,9 @@ class BekanntmachungZeile(Basis):
     eingang_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     auftragswert: Mapped[float | None] = mapped_column(Float)
     # Beauftragte Unternehmen einer Vergabe (Revision 0016, 07.12.2026): Liste wie ``Auftragnehmer`` im Modell
-    auftragnehmer: Mapped[list | None] = mapped_column(JsonSpalte)
+    # Leer als SQL-NULL, nicht JSON-null (Befund 13.12.2026: über 11.000 Zeilen seit dem 07.12. mit JSON-null, darunter 56 der 554
+    # deutsche-evergabe-Vergaben „ohne Gewinner“; ``IS NULL`` traf sie nicht, siehe auch ``bestand_auftragnehmer_neu``)
+    auftragnehmer: Mapped[list | None] = mapped_column(JSON(none_as_null=True).with_variant(postgresql.JSONB(none_as_null=True), "postgresql"))
 
     # Volltext (Revision 0004); steht nur hier, nicht zusätzlich im Dump ``felder``
     volltext: Mapped[str | None] = mapped_column(Text)

@@ -576,16 +576,20 @@ class Ergebnis:
     satz: str  # der Satz mit Vergabe und Auftragnehmer
 
 
-def _saetze(text: str) -> list[str]:
+def _saetze(text: str, trenner: re.Pattern | None = None) -> list[str]:
     """Satzende: Punkt oder Semikolon vor einem Großbuchstaben, nicht nach Abkürzungen („Fa.“, „Co.“, „Gebr.“, „Joh.“, „Dr.“, „Nr.“,
-    ``NAMENSKUERZEL``; „i. H. v.“); ein neuer Beschluss mit Nummer beginnt einen neuen Satz."""
+    ``NAMENSKUERZEL``; „i. H. v.“); ein neuer Beschluss mit Nummer beginnt einen neuen Satz. ``trenner``: weitere Satzgrenzen
+    (Muster ohne Gruppen, z. B. ``kommunal_amtsblatt.BESCHLUSS_GRENZE``)."""
     aus: list[str] = []
     for teil in re.split(r"(?<=[.;])\s+(?=[A-ZÄÖÜ„\"])", text):
         if aus and (_ABK.search(aus[-1]) or (_ABK_KLEIN.search(aus[-1]) and _ABK_GROSS_DANACH.match(teil))):
             aus[-1] = f"{aus[-1]} {teil}"
         else:
             aus.append(teil)
-    return [t.strip() for s in aus for t in _NEUER_BESCHLUSS.split(s) if t.strip()]
+    saetze = [t.strip() for s in aus for t in _NEUER_BESCHLUSS.split(s) if t.strip()]
+    if trenner is not None:
+        saetze = [t.strip() for s in saetze for t in trenner.split(s) if t.strip()]
+    return saetze
 
 
 def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
@@ -630,17 +634,21 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     return name, ort
 
 
-def _in_saetzen(bereich: str, satz_ok) -> list[Ergebnis]:
-    """Alle Auftragnehmer der Sätze (je Satz die Muster der Reihe nach; ein Name, der in einem längeren schon steckt, zählt nicht)."""
+def _in_saetzen(bereich: str, satz_ok, je_satz: bool = False, trenner: re.Pattern | None = None) -> list[Ergebnis]:
+    """Alle Auftragnehmer der Sätze (je Satz die Muster der Reihe nach; ein Name, der in einem längeren schon steckt, zählt nicht).
+    ``je_satz``: der Name zählt nur im selben Satz als schon gefunden (Amtsblatt: mehrere Beschlüsse einer Seite an dieselbe Firma,
+    Befund 13.12.2026 Ilmenau 037/24/26/BVA und 038/25/26/BVA an Schramm Tiefbau; ``kommunal_amtsblatt.treffer`` prüft dann je
+    Beschluss). ``trenner``: weitere Satzgrenzen (``_saetze``)."""
     aus: list[Ergebnis] = []
     kern = lambda x: re.sub(r"[\s\-]+", "", x.lower())  # noqa: E731 - „AS Geo- Umwelt-Technik“ = „AS Geo-Umwelt-Technik“
-    for satz in _saetze(bereich):
+    for satz in _saetze(bereich, trenner):
         if not satz_ok(satz) or KEINE_VERGABE.search(satz):
             continue
         for muster in (FIRMA, BUERO, RECHTSFORM, AN_ORT):
             for m in muster.finditer(satz):
                 n = _name(m, satz)
-                if n is None or any(kern(n[0]) in kern(e.auftragnehmer) or kern(e.auftragnehmer) in kern(n[0]) for e in aus):
+                if n is None or any((not je_satz or e.satz == satz) and (kern(n[0]) in kern(e.auftragnehmer) or kern(e.auftragnehmer) in kern(n[0]))
+                                    for e in aus):
                     continue
                 b = BETRAG.search(satz[m.start():] if len(aus) else satz)
                 betrag = float(b.group("b").replace(".", "").replace(",", ".")) if b else None

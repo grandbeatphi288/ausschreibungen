@@ -498,6 +498,46 @@ def _cmd_trennstriche(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_service_bund_alt(args: argparse.Namespace) -> int:
+    """service.bund.de: Zeilen des alten Portals mit ihrer neuen Seite ``tender/<Nr>`` zusammenführen (13.12.2026); ohne --schreiben
+    nur Probelauf. Gibt jedes Paar aus (``PAAR`` alt, neu, Art, Titel, gemeinsame Link-Schlüssel)."""
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.crawler.ablage import datenverzeichnis
+    from ausschreibungen.importer import service_bund_alt
+    from ausschreibungen.model import db
+
+    if args.probe and args.schreiben:
+        print("--probe und --schreiben schließen sich aus", file=sys.stderr)
+        return 2
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    archiv = (args.daten or datenverzeichnis()) / "raw" / "archive"
+
+    def lesen(rohdatei: str) -> bytes | None:
+        try:
+            return (archiv / rohdatei).read_bytes()
+        except OSError:
+            return None
+
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            paare, zahlen = service_bund_alt.bestand(sitzung, lesen, schreiben=args.schreiben, melden=lambda z: print(z, flush=True))
+    finally:
+        engine.dispose()
+    for p in paare:
+        print("\t".join(("PAAR", p.alt, p.neu, p.art, p.titel, " ".join(p.schluessel))))
+    for schluessel, n in sorted(zahlen.items()):
+        print(f"{schluessel}\t{n}")
+    print(f"{len(paare)} Paare {'zusammengeführt' if args.schreiben else 'zusammenzuführen (Probelauf, --schreiben zum Eintragen)'}"
+          + ("; danach: ausschreibungen gruppen neu" if paare else ""))
+    return 0
+
+
 def _cmd_aufhebung(args: argparse.Namespace) -> int:
     """Merkmal „aufhebung“ im Bestand; ohne --schreiben nur Zahlen und Beispiele. Bei eForms-Quellen mit XML-Rohdatei (doe) kommt die
     Angabe der Quelle aus dem Archiv, ohne die Zeile neu zu lesen."""
@@ -622,7 +662,7 @@ def _cmd_geo(args: argparse.Namespace) -> int:
     if args.auftragnehmer_neu:
         from ausschreibungen.importer.felder import bestand_auftragnehmer_neu
 
-        z = bestand_auftragnehmer_neu(url, probe=args.probe, melden=print)
+        z = bestand_auftragnehmer_neu(url, probe=args.probe, melden=print, vorher=args.vorher)
         print("Auftragnehmer neu" + (" (Probe, nichts geschrieben)" if args.probe else "") + ": " + ", ".join(f"{k} {n}" for k, n in z.items()))
         return 0
     if args.zuschlag_deeplink:
@@ -888,6 +928,14 @@ def _parser() -> argparse.ArgumentParser:
     p_auf.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_auf.set_defaults(func=_cmd_aufhebung)
 
+    p_sba = sub.add_parser("service-bund-alt", help="service.bund.de: Zeilen des alten Portals (bis 06.12.2026) mit derselben Bekanntmachung "
+                           "des neuen (tender/<Nr>) zusammenführen, ohne Neu-Import (Server); ohne --schreiben nur Probelauf")
+    p_sba.add_argument("--probe", action="store_true", help="nur Paare und Zahlen ausgeben (Standard)")
+    p_sba.add_argument("--schreiben", action="store_true", help="alte Zeile auf die neue Quell-ID umschreiben, neue Zeile wird nächste Version")
+    p_sba.add_argument("--daten", type=Path, help="Datenverzeichnis mit raw/archive; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
+    p_sba.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_sba.set_defaults(func=_cmd_service_bund_alt)
+
     p_trenn = sub.add_parser("trennstriche", help="weiche Trennstriche und Zeichen ohne Breite in gespeicherten Volltexten auflösen, ohne "
                              "Neu-Import (Server); ohne --schreiben nur Probelauf")
     p_trenn.add_argument("--schreiben", action="store_true", help="eintragen; sonst Probelauf mit Zahlen und Beispielen")
@@ -913,6 +961,9 @@ def _parser() -> argparse.ArgumentParser:
     p_geo.add_argument("--leistungstext", action="store_true", help="statt der Lage: bei 6.000 Zeichen abgeschnittene Leistungstexte neu berechnen (26.11.2026)")
     p_geo.add_argument("--felder", action="store_true", help="statt der Lage: leere Referenznummer, CPV und Auftraggeber-Adresse aus dem Volltext füllen (28.11.2026); danach gruppen neu")
     p_geo.add_argument("--auftragnehmer-neu", action="store_true", help="statt der Lage: Auftragnehmer der Vergaben bereinigen bzw. aus dem Text neu lesen (07.12.2026)")
+    p_geo.add_argument("--vorher", metavar="DATEI", default=None,
+                       help="mit --auftragnehmer-neu: Ausgabe (AENDERUNG-Zeilen) eines früheren Laufs; Zeilen, die noch dessen neuen Wert tragen, "
+                            "werden aus dem alten Wert neu bereinigt (Rücknahme zu kurz geschnittener Namen, 13.12.2026)")
     p_geo.add_argument("--auftragswert-neu", action="store_true", help="statt der Lage: Auftragswert der Vergaben prüfen (Platzhalter, Schwellen) bzw. aus Text und Auftragnehmern füllen (10.12.2026)")
     p_geo.add_argument("--zuschlag-deeplink", action="store_true", help="statt der Lage: Zuschlagsmeldungen (doe, service-bund) mit Deeplink "
                        "„…/awardnotice“ ohne Gewinner aus dem Zuschlag derselben GUID füllen (11.12.2026); vorher --auftragnehmer-neu")

@@ -911,6 +911,18 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
 # --- Adapter ------------------------------------------------------------------------------------
 
 
+# Listen, die die Quelle entfernt hat: nicht mehr abrufen, Stelle und Liste bleiben aber stehen (Reparse der schon geladenen
+# Einträge braucht sie, ``stelle_und_liste``). Befund 13.12.2026 (Nachtläufe 10.–12.12., live geprüft):
+ENTFALLENE_LISTEN = frozenset({
+    # VG Bodenheim: „Aktuelle Ausschreibungen“ antwortet HTTP 410 Gone; das Beschafferprofil führt nur noch „Vergabe von
+    # Aufträgen“ und „Vergebene Aufträge“ (letztere weiter angebunden)
+    "https://www.vg-bodenheim.de/rathaus/beschafferprofil/aktuelle-ausschreibungen/",
+    # Mutlangen: neue Website (Pfade wie /Aktuelles/Oeffentliche-Bekanntmachungen), alte dvv-Seite HTTP 404, die Startseite
+    # verweist auf keine Ausschreibungsseite mehr (letzter Eintrag dort 2023)
+    "https://www.mutlangen.de/,Lde/Home/service+fuer+buerger/bauausschreibungen.html",
+})
+
+
 class KommunalLinksAdapter(h.ListenAdapter):
     """Je Familie gesetzt (``adapter_klasse``): ``kennung`` und ``familie``."""
 
@@ -921,7 +933,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
     abschnitte_einzeln = True  # eine gescheiterte Vergabeseite hält die übrigen Stellen nicht auf
 
     def abschnitte(self) -> Iterable[str | None]:
-        return [f"{s.basis}{l.pfad}" for s in self.familie.stellen for l in s.listen]
+        return [u for s in self.familie.stellen for l in s.listen if (u := f"{s.basis}{l.pfad}") not in ENTFALLENE_LISTEN]
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(self.familie, abschnitt)

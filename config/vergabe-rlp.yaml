@@ -3,7 +3,8 @@
 # Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers (11.11.2026, alle Plattformen), 5 s Abstand.
 kennung: vergabe-rlp
 name: vergabe.rlp.de
-basis_url: https://vergabe.rlp.de/VMPCenter/company/announcements/categoryOverview.do
+# 13.12.2026: Zertifikat seit 10.12. nur für www.vergabe.rlp.de (crawler/instanzen.py)
+basis_url: https://www.vergabe.rlp.de/VMPCenter/company/announcements/categoryOverview.do
 land: DE
 region: Rheinland-Pfalz
 zugangsart: html
