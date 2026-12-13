@@ -297,20 +297,26 @@ class DoeAdapter:
 
     # --- parse ---
 
+    # Änderungsmeldungen ohne Organisations-Liste (Befund 11.12.2026): Crawler und Import reichen den Auftraggeber der
+    # geänderten Bekanntmachung herein (``auftraggeber_des_originals``, siehe lauf.py und importer/pipeline.py)
+    auftraggeber_aus_original = True
+
     @staticmethod
     def parse(rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:
-        return eforms.bekanntmachung_aus_eforms(rohdaten, abgerufen_am, quell_url, quelle=KENNUNG, veroeffentlicht_am=kwargs.get("veroeffentlicht_am"))
+        return eforms.bekanntmachung_aus_eforms(rohdaten, abgerufen_am, quell_url, quelle=KENNUNG, veroeffentlicht_am=kwargs.get("veroeffentlicht_am"),
+                                                auftraggeber_des_originals=kwargs.get("auftraggeber_des_originals"))
 
 
 def quell_url_fuer(quell_id: str, version: int, basis_url: str = BASIS_URL) -> str:
     return f"{basis_url}/api/notices/{quell_id}?format=eforms&noticeVersion={version:02d}"
 
 
-def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
+def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, auftraggeber_des_originals=None, **_) -> Bekanntmachung:
     """Parser für den Server-Import (Phase 6): nur die Rohdatei ist bekannt, Notice-ID und Version
     stehen im XML, die Quell-URL ergibt sich daraus."""
     quell_id, version = eforms.kennung_und_version(rohdaten)
-    return eforms.bekanntmachung_aus_eforms(rohdaten, abgerufen_am, quell_url_fuer(quell_id, version), quelle=KENNUNG, veroeffentlicht_am=veroeffentlicht_am)
+    return eforms.bekanntmachung_aus_eforms(rohdaten, abgerufen_am, quell_url_fuer(quell_id, version), quelle=KENNUNG, veroeffentlicht_am=veroeffentlicht_am,
+                                            auftraggeber_des_originals=auftraggeber_des_originals)
 
 
 def rohdateien_aus_zip(inhalt: bytes, tag: date, basis_url: str = BASIS_URL, nur_unbekannt=None, tag_aus_datei: bool = False) -> list[Rohdatei]:

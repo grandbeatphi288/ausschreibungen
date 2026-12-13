@@ -718,7 +718,8 @@ def als_text(bloecke: list[Block]) -> str:
         aus += _gewaehlte_zeilen(b.zeilen)
         aus.append("")
     text = "\n".join(aus)
-    text = re.sub(r"(\w)-\n([a-zäöüß])", r"\1\2", text)  # Silbentrennung am Zeilenende
+    # Silbentrennung am Zeilenende; nicht vor „und/oder/bzw./sowie“ (Ergänzungsstrich „Hoch-\nund Tiefbau“, 11.12.2026)
+    text = re.sub(r"(\w)-\n(?!(?:und|oder|bzw|sowie|bis|u)\b)([a-zäöüß])", r"\1\2", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 

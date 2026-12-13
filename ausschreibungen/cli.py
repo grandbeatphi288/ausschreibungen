@@ -472,6 +472,32 @@ def _cmd_eu_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_trennstriche(args: argparse.Namespace) -> int:
+    """Weiche Trennstriche und Zeichen ohne Breite in gespeicherten Texten (11.12.2026); ohne --schreiben nur Probelauf."""
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.importer.trennstriche import bestand_bereinigen
+    from ausschreibungen.model import db
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            zahlen = bestand_bereinigen(sitzung, schreiben=args.schreiben, kennung=args.kennung, beispiele=args.beispiele,
+                                        melden=lambda z: print(z, flush=True))
+    finally:
+        engine.dispose()
+    for schluessel, n in sorted(zahlen.items()):
+        print(f"{schluessel}\t{n}")
+    geaendert = sum(n for s, n in zahlen.items() if not s.endswith("unverändert"))
+    print(f"{geaendert} Zeilen {'geändert' if args.schreiben else 'würden geändert (Probelauf, --schreiben zum Eintragen)'}")
+    return 0
+
+
 def _cmd_aufhebung(args: argparse.Namespace) -> int:
     """Merkmal „aufhebung“ im Bestand; ohne --schreiben nur Zahlen und Beispiele. Bei eForms-Quellen mit XML-Rohdatei (doe) kommt die
     Angabe der Quelle aus dem Archiv, ohne die Zeile neu zu lesen."""
@@ -862,7 +888,15 @@ def _parser() -> argparse.ArgumentParser:
     p_auf.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_auf.set_defaults(func=_cmd_aufhebung)
 
-    p_datum = sub.add_parser("datum", help="Eingang bei uns und Veröffentlichung laut Quelle im Bestand trennen (Server); ohne --schreiben nur Probelauf")
+    p_trenn = sub.add_parser("trennstriche", help="weiche Trennstriche und Zeichen ohne Breite in gespeicherten Volltexten auflösen, ohne "
+                             "Neu-Import (Server); ohne --schreiben nur Probelauf")
+    p_trenn.add_argument("--schreiben", action="store_true", help="eintragen; sonst Probelauf mit Zahlen und Beispielen")
+    p_trenn.add_argument("--kennung", help="nur diese Plattform, z. B. doe")
+    p_trenn.add_argument("--beispiele", type=int, default=3, help="Beispiele je Quelle und Art (Standard 3)")
+    p_trenn.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_trenn.set_defaults(func=_cmd_trennstriche)
+
+    p_datum = sub.add_parser("datum",help="Eingang bei uns und Veröffentlichung laut Quelle im Bestand trennen (Server); ohne --schreiben nur Probelauf")
     p_datum.add_argument("--eingang", action="store_true", help="nur eingang_am füllen (frühester Abruf)")
     p_datum.add_argument("--kennung", help="nur diese Plattform")
     p_datum.add_argument("--umgedeutet", nargs="+", metavar="KENNUNG", help="Zeilen dieser Plattformen prüfen, deren Parser kein Datum mehr liefert")

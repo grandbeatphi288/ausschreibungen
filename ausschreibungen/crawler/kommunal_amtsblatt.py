@@ -28,8 +28,10 @@ Quell-ID ``<host><Pfad des Dokuments>#<Anker>``; Anker aus der Beschluss-Nr. (fa
 Ausschuss und Rat, in News und PDF: ein Fortschrittsschlüssel ``<host>/b/<Nr>|<Auftragnehmer>`` (sonst Auftragnehmer und Betrag)
 verhindert den zweiten Eintrag. Veröffentlichungsdatum nur, wenn Linktext oder Dateiname es ausdrücklich nennen („Amtsblatt vom
 27.11.2026“, „Datum: 23.10.2026“); der Beschluss- oder Sitzungstag ist keins (steht im Volltext). Nachträge („Nachtrag“ im Satz)
-sind gekennzeichnet. Auftraggeber ist die Kommune; bei Verwaltungsgemeinschaften und Ämtern die Gemeinde, deren Rat beschließt
-(„Der Gemeinderat der Gemeinde Birx …“), wenn der Satz sie nennt.
+sind gekennzeichnet. Auftraggeber ist die Körperschaft, deren Gremium beschließt: in Blättern von Verwaltungsgemeinschaften, Ämtern
+und erfüllenden Gemeinden die Mitgliedsgemeinde, wenn Satz, Beschluss oder Abschnittskopf sie eindeutig nennen (``auftraggeber``,
+seit 11.12.2026 auch über den Seitentext), sonst die Stelle. Verweist der Beschluss auf seine Überschrift („für o. g. Vorhaben“,
+Ilmenau), ist sie der Gegenstand im Titel. Archivseiten je Jahrgang (``{jahr}``) gelten für das laufende Jahr, bis März auch das Vorjahr.
 
 Nicht angebunden (Probelauf): Kommunen ohne Archivseite mit Ausgaben (Brieselang, Friedewald, Wiesensteig, Schwepnitz, Weimar,
 Dornburg-Camburg; Friedewald und Wiesensteig am 09.12.2026 erneut ohne Ausgaben 2026), Schönwalde-Glien (Archiv ohne Links, 09.12.2026
@@ -63,15 +65,37 @@ JAHR_AB = 2026  # erste Ausgaben (Probelauf: Jahrgang 2026)
 HTML_JE_STELLE = 12  # Beschluss-Seiten (HTML) je Archivseite höchstens (Leubsdorf: Bekanntmachungen und Einladungen gemischt)
 
 
+JAHR = "{jahr}"  # Platzhalter in Archivseiten, die je Jahrgang eine eigene Adresse haben (Ilmenau „…/jahrgang-2026/“)
+VORJAHR_BIS_MONAT = 3  # Jahrgangsseiten: bis Ende März auch noch die des Vorjahrs (Dezember-Ausgaben erscheinen spät)
+
+
 @dataclass(frozen=True)
 class Stelle:
     name: str  # Körperschaft (Auftraggeber)
     land: str
-    archiv: tuple[str, ...]  # Archivseiten mit den Ausgaben
+    archiv: tuple[str, ...]  # Archivseiten mit den Ausgaben; ``{jahr}`` = Jahrgangsseite (``archiv_urls``)
+    # Mitgliedsgemeinden einer Verwaltungsgemeinschaft, deren Beschlüsse die Stadt im eigenen Blatt abdruckt (``auftraggeber``)
+    mitglieder: tuple[str, ...] = ()
 
     @property
     def host(self) -> str:
         return urlsplit(self.archiv[0]).netloc.lower()
+
+
+def archiv_jahre(heute: date) -> list[int]:
+    """Jahrgänge der Jahrgangsseiten: das laufende Jahr, bis ``VORJAHR_BIS_MONAT`` auch das Vorjahr (nie vor ``JAHR_AB``)."""
+    jahre = [heute.year - 1, heute.year] if heute.month <= VORJAHR_BIS_MONAT else [heute.year]
+    return [j for j in jahre if j >= JAHR_AB]
+
+
+def archiv_urls(stelle: Stelle, jahre: Iterable[int]) -> list[tuple[str, int | None]]:
+    """Archivseiten der Stelle mit Jahrgang (None bei fester Adresse). Befund 11.12.2026: Ilmenau führt je Jahrgang eine eigene Seite
+    („…/amtsblatt/jahrgang-2026/“); fest eingetragen wäre ab Januar 2027 nur noch der alte Jahrgang gelesen worden."""
+    jahre = list(jahre)
+    aus: list[tuple[str, int | None]] = []
+    for u in stelle.archiv:
+        aus += [(u.replace(JAHR, str(j)), j) for j in jahre] if JAHR in u else [(u, None)]
+    return aus
 
 
 # Stufe 1 (Übergabe der Recherche-Sitzung 07.12.2026, ``amtsblatt-probelauf-kommunen.tsv``, Spalte ``lesung_auftrag_2026`` > 0):
@@ -84,7 +108,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Gemeinde Masserberg", "TH", ("https://masserberg.de/rathaus/amtsblatt",)),  # 23
     Stelle("Amt Peitz", "BB", ("https://peitz.de/peitzer-land-echo-amtsblatt",)),  # 18
     Stelle("Lutherstadt Eisleben", "ST", ("https://www.eisleben.eu/B%C3%BCrgerservice/Amtliche-Bekanntmachungen/Amtsblatt/",)),  # 18
-    Stelle("Verwaltungsgemeinschaft Artern", "TH", ("https://artern.de/rathaus/amtsblatt/amtsblatt-2026.html",)),  # 16
+    Stelle("Verwaltungsgemeinschaft Artern", "TH", ("https://artern.de/rathaus/amtsblatt/amtsblatt-{jahr}.html",)),  # 16
     Stelle("Gemeinde Leubsdorf", "SN", ("https://www.leubsdorf-sachsen.de/news/index.php?rubrik=2726",)),  # 15
     Stelle("Gemeinde Rosenthal am Rennsteig", "TH", ("https://www.rosenthal-am-rennsteig.de/de/verwaltungsportal-buergerservice/verwaltungsportal-amtsblatt/",)),  # 15
     Stelle("Gemeinde Veilsdorf", "TH", ("https://veilsdorf.de/amtsblatt",)),  # 13
@@ -107,7 +131,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Gemeinde Priestewitz", "SN", ("https://www.priestewitz.de/de/amtsblatt.html",)),  # 5
     Stelle("Gemeinde Schwielowsee", "BB", ("https://www.schwielowsee.de/buergerservice/amtsblatt.html",)),  # 5
     Stelle("Stadt Frankenberg/Sa.", "SN", ("https://www.frankenberg-sachsen.de/Aktuell/amtsblatt/",)),  # 4
-    Stelle("Stadt Meißen", "SN", ("https://www.stadt-meissen.de/de/service-amtsblatt.html", "https://www.stadt-meissen.de/de/amtsblatt-2026.html")),  # 4
+    Stelle("Stadt Meißen", "SN", ("https://www.stadt-meissen.de/de/service-amtsblatt.html", "https://www.stadt-meissen.de/de/amtsblatt-{jahr}.html")),  # 4
     Stelle("Markt Eschau", "BY", ("https://www.eschau.de/rathaus-und-buergerservice/amts-und-mitteilungsblatt/",)),  # 2
     Stelle("Gemeinde Nellingen", "BW", ("https://www.nellingen.de/rathaus-politik/mitteilungsblatt/allgemein",
                                         "https://www.nellingen.de/rathaus-politik/mitteilungsblatt/archiv")),  # 2
@@ -129,7 +153,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Stadt Oederan", "SN", ("https://www.oederan.de/stadt-buergerservice/amstblatt/aktuell",
                                    "https://www.oederan.de/stadt-buergerservice/amstblatt/archiv")),  # Lesung 2 Nachträge; Regeln 1; Archiv nicht geprobt
     Stelle("Gemeinde Jahnsdorf/Erzgeb.", "SN", ("https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter",
-                                                "https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter/jahr/2026")),  # 3 Ausg.; Regeln 1; Jahresseite nicht geprobt
+                                                "https://www.jahnsdorf-erzgeb.de/rathaus/gemeindeblaetter/jahr/{jahr}")),  # 3 Ausg.; Regeln 1; Jahresseite nicht geprobt
     Stelle("Stadt Welzow", "BB", ("https://www.welzow.de/index.php/index.php/amtsblatt.html",)),  # 8 Ausg.; Regeln 1 (DEGAT, HA023/26)
     Stelle("Stadt Forst (Lausitz)", "BB", ("https://www.forst-lausitz.de/amtsblatt.126499.htm",)),  # 5 Ausg.; Regeln 1 (Abschlussprüfer)
     # Stufe 3 (Welle 63, 10.12.2026): die beiden Probeläufe sind ausgeschöpft. Neue Kandidaten: Kommunen der Ratsbericht-Proben
@@ -137,7 +161,8 @@ STELLEN: tuple[Stelle, ...] = (
     # „Stadtanzeiger“ …), zusammen rund 180 Kommunen. Je Kommune Archivseite und 3–4 Ausgaben 2026 am 10.12.2026 gelesen (eigener
     # User-Agent, 5 s je Host), angebunden die mit Vergaben nach den Regeln V3. Kommentar: Ausgaben 2026 auf der Archivseite;
     # Regeltreffer in den gelesenen Ausgaben; erwartete Vergaben im Jahr (hochgerechnet).
-    Stelle("Stadt Ilmenau", "TH", ("https://www.ilmenau.de/de/buergerservice/aktuelles/veroeffentlichungen/amtsblatt/jahrgang-2026/",)),  # 11; 29 in 6; ~50/Jahr; je Jahrgang eine Seite (2027 ergänzen)
+    # Ilmenau: je Jahrgang eine Seite (``{jahr}``, ``archiv_urls``)
+    Stelle("Stadt Ilmenau", "TH", ("https://www.ilmenau.de/de/buergerservice/aktuelles/veroeffentlichungen/amtsblatt/jahrgang-{jahr}/",)),  # 11; 29 in 6; ~50/Jahr
     Stelle("Stadt Weißwasser/O.L.", "SN", ("https://www.weisswasser.de/buergerservice/politik/amtsblatt/",)),  # 26; 8 in 7; ~25/Jahr
     Stelle("Stadt Sondershausen", "TH", ("https://www.sondershausen.de/amtsblatt.html",)),  # 11; 11 in 6; ~20/Jahr
     Stelle("Stadt Werdau", "SN", ("https://www.werdau.de/de/amtsblatt-und-publikationen.html",)),  # 10; 10 in 6; ~18/Jahr
@@ -150,7 +175,10 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Stadt Treffurt", "TH", ("https://www.treffurt.de/bekanntmachungen",)),  # 5 Seiten „Stadtratsbeschlüsse vom …“ (HTML); 23 in 4; ~40/Jahr
     Stelle("Stadt Ebersbach-Neugersdorf", "SN", ("https://www.ebersbach-neugersdorf.de/buergerverwaltung/aktuelles/elektronisches-amtsblatt/",)),  # 34; 6 in 4; ~30/Jahr
     Stelle("Stadt Schkeuditz", "SN", ("https://www.schkeuditz.de/stadt-buergerservice/aktuelles/schkeuditzer-bote-mit-amtsblatt/",)),  # 12; 4 in 4; ~12/Jahr
-    Stelle("Stadt Oelsnitz/Vogtl.", "SN", ("https://www.oelsnitz.de/service/stadtanzeiger",)),  # 13; 4 in 4; ~12/Jahr (auch Gemeinderat Triebel)
+    # Oelsnitz druckt als erfüllende Gemeinde die Beschlüsse des Gemeinderats Triebel/Vogtl. ab („Verwaltungsgemeinschaft Oelsnitz/
+    # Vogtl., Bösenbrunn, Eichigt und Triebel/Vogtl.“, Stadtanzeiger März 2026)
+    Stelle("Stadt Oelsnitz/Vogtl.", "SN", ("https://www.oelsnitz.de/service/stadtanzeiger",),
+           mitglieder=("Bösenbrunn", "Eichigt", "Triebel/Vogtl.")),  # 13; 4 in 4; ~12/Jahr (auch Gemeinderat Triebel)
     Stelle("Stadt Ronneburg", "TH", ("https://ronneburg.de/news/amtsblatt/",)),  # 12; 5 in 4; ~12/Jahr
 )
 NACH_HOST = {s.host: s for s in STELLEN}
@@ -481,20 +509,71 @@ def quell_id(url: str, t: Treffer) -> str:
 
 # --- Titel, Auftraggeber -----------------------------------------------------------------------------------------------------
 
-GEGENSTAND = re.compile(r"(?i)\b(?:(?:Auftrags)?vergabe|Auftrag|Zuschlag)\s+(?P<p>der|des|von|für|zur|zum|eines|einer|über)\s+(?P<g>.{8,180}?)"
-                        r"(?=\s+(?:an\s+(?:die|den|das|Bieter|Firma)|Der\s+[\w\- ]{0,40}?(?:rat|ausschuss)\b|Die\s+Gemeindevertretung|in\s+Höhe|"
-                        r"zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?preis|auf\s+(?:das|der|den)|nach\s+öffentlicher|im\s+Rahmen|Vorlage\b)|"
-                        r"\s*[;:(]|\.(?:\s|$)|$)")
-GREMIUM_GEMEINDE = re.compile(r"(?:Gemeinderat|Stadtrat|Gemeindevertretung)\s+der\s+(?P<k>(?:Gemeinde|Stadt)\s+[A-ZÄÖÜ][\w\-]+"
-                              r"(?:\s+(?:am|an\s+der|im|bei)\s+[A-ZÄÖÜ][\w\-]+)?)|Gemeindevertretung\s+(?P<g>[A-ZÄÖÜ][\w\-]+)")  # Peitz „Die Gemeindevertretung Heinersbrück“
-FUER = re.compile(r"\b(?P<p>für)\s+(?P<g>(?:die|den|das)\s+.{8,160}?)(?=\s+zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?(?:Preis|Angebotspreis)|"
+# 11.12.2026 (Ilmenau): kein Gegenstand „das Angebot mit der geprüften Endsumme von …“ („für das Angebot“, „für das Nachtragsangebot“);
+# Ende auch vor „wird (auf Grundlage der VOB) an … vergeben“ und „erfolgt an …“ (OB-Eilentscheidungen), nicht nach „inkl.“, „Nr.“ usw.
+_KEIN_ANGEBOT = r"(?!(?:das|dem|ein|einem)\s+\w*angebot(?:e?s)?\b)"
+# Kein Satzende nach Abkürzung oder Ordnungszahl („Artern, 3. BA“, „zum 1. Nachtrag“); „Der … rat“ nur groß („in der FFW Gehofen Der
+# Gemeinderat“ endete schon nach „in“)
+_SATZENDE = r"(?<!\binkl)(?<!\bNr)(?<!\bca)(?<!\bbzw)(?<!\bzzgl)(?<!\bggf)(?<!\bStr)(?<!\b\d)(?<!\b\d\d)\.(?:\s|$)"
+GEGENSTAND = re.compile(r"(?i)\b(?:(?:Auftrags)?vergabe|Auftrag|Zuschlag)\s+(?P<p>der|des|von|für|zur|zum|eines|einer|über)\s+"
+                        + _KEIN_ANGEBOT + r"(?P<g>.{8,180}?)"
+                        r"(?=\s+(?:an\s+(?:die|den|das|Bieter|Firma)|(?-i:Der)\s+[\w\- ]{0,40}?(?:rat|ausschuss)\b|(?-i:Die)\s+Gemeindevertretung|in\s+Höhe|"
+                        r"zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?preis|auf\s+(?:das|der|den)|nach\s+öffentlicher|im\s+Rahmen|Vorlage\b|"
+                        r"wird\b|erfolgt\b|erhält\b|auf\s+(?:der\s+)?Grundlage\b|zu[mr]\s+(?:Brutto-?|Netto-?)?Angebots(?:preis|summe)\b)|"
+                        r"\s*[;:(]|" + _SATZENDE + r"|$)")
+FUER = re.compile(r"\b(?P<p>für)\s+" + _KEIN_ANGEBOT + r"(?P<g>(?:die|den|das)\s+.{8,160}?)(?=\s+zu(?:m)?\s+(?:einem\s+)?(?:Brutto|Netto)?-?(?:Preis|Angebotspreis)|"
                   r"\s+in\s+Höhe|\s*[,;]|\.(?:\s|$)|$)", re.I)
 NACHTRAG = re.compile(r"(?i)\bnachtrag")
 TITEL_MAX = 200
 
+# Befund 11.12.2026 (Amtsblatt Ilmenau, 39 von 45 Vergaben): Der Gegenstand steht nur in der Überschrift über der Beschluss-Nr., der
+# Beschluss verweist darauf („Stadt Ilmenau, Ersatzneubau öffentliche WC-Anlage am Bahnhof Los 2 - Abbruch … Beschluss-Nr.: 038/25/26/BVA
+# Der Bau- und Vergabeausschuss der Stadt Ilmenau beschließt auf der Grundlage der VOB für o. g. Vorhaben der Firma Schramm Tiefbau GmbH …
+# für das Angebot mit der geprüften Endsumme von 69.183,51 € brutto den Zuschlag zu erteilen.“). Der Titel lautete „Vergabe für das
+# Angebot mit der geprüften Endsumme von 69.183 an …“.
+VERWEIS = re.compile(r"(?i)\bo\.\s?g\.|\boben\s?genannte|\bvorgenannte|\bobige[nmrs]?\b|\bvorstehende")
+_VOLLES_DATUM = re.compile(r"\d{1,2}\.\s?\d{1,2}\.\s?(?:19|20)\d\d")
+_SATZGRENZE = re.compile(r"(?<=[a-zäöüß)]{2})[.!?]\s+(?=[A-ZÄÖÜ„\"])")
+_ABK_ORT = re.compile(r"(?i)\b(?:nördl|südl|östl|westl|ehem|einschl|bspw|bzgl|insb|sog|mind|vgl)\.$")  # „… - nördl. Bereich Radweg …“
+_KEINE_UEBERSCHRIFT = re.compile(r"(?i)\b(?:beschließt|beschlossen|beschloss|wird|werden|wurde|wurden|hat|haben|ist|sind)\b|www\.|@")
 
-def titel(t: Treffer) -> str:
-    """„Vergabe der Bauleistungen Los 21 – Estricharbeiten … an N3Bau GmbH“; ohne erkennbaren Gegenstand „Vergabe an <Firma>“."""
+
+def ueberschrift(text: str, satz: str, name: str) -> str | None:
+    """Überschrift des Beschlusses, auf die er mit „o. g. Vorhaben“ verweist: der Text vor seiner Beschluss-Nr. bis zum vorigen
+    Satzende, zum Abstimmungsergebnis oder zum Sitzungskopf („Beschlüsse der 25. Sitzung … am 05.10.2026“). None ohne Verweis,
+    ohne Beschluss-Nr. höchstens 600 Zeichen vor dem Satz oder wenn die Überschrift nicht nach einer aussieht."""
+    i = text.find(satz)
+    i = text.find(satz[:60]) if i < 0 else i
+    if i < 0:
+        return None
+    ende = i + _vor_dem_namen(satz, name)
+    davor = list(BESCHLUSS_ANFANG.finditer(text, max(0, i - 600), ende))
+    if not davor or ABSTIMMUNG.search(text, davor[-1].end(), ende) or not VERWEIS.search(text, davor[-1].end(), ende):
+        return None
+    kopf = text[max(0, davor[-1].start() - 400):davor[-1].start()]
+    anfang = 0
+    for m in _SATZGRENZE.finditer(kopf):
+        if not (rs._ABK.search(kopf[:m.start() + 1]) or _ABK_ORT.search(kopf[:m.start() + 1])):  # „inkl.“, „nördl.“ beenden nichts
+            anfang = m.end()
+    for muster in (ABSTIMMUNG, _VOLLES_DATUM):
+        for m in muster.finditer(kopf, anfang):
+            anfang = m.end()
+    u = re.sub(r"^\d{1,3}\s+(?=[A-ZÄÖÜ„])", "", kopf[anfang:].strip(" -–:;,"))  # Seitenzahl hinter dem Kopf der Seite
+    if not (8 <= len(u) <= TITEL_MAX) or _KEINE_UEBERSCHRIFT.search(u) or not re.match(r"[A-ZÄÖÜ„\"]", u):
+        return None
+    return u
+
+
+def titel(t: Treffer, text: str | None = None) -> str:
+    """„Vergabe der Bauleistungen Los 21 – Estricharbeiten … an N3Bau GmbH“; verweist der Beschluss auf seine Überschrift („für o. g.
+    Vorhaben“, ``ueberschrift``, braucht den Seitentext ``text``): „Vergabe: <Überschrift> an <Firma>“; ohne erkennbaren Gegenstand
+    „Vergabe an <Firma>“."""
+    if text and (u := ueberschrift(text, t.satz, t.auftragnehmer)):
+        u = re.sub(r"^(?:Stadt|Gemeinde)\s+[A-ZÄÖÜ][\w\-]+,\s*", "", u)  # „Stadt Ilmenau, Ersatzneubau …“
+        roh = f"{u} an {t.auftragnehmer}" if re.match(r"(?i)(?:auftrags)?vergabe\b", u) else f"Vergabe: {u} an {t.auftragnehmer}"
+        if NACHTRAG.search(t.satz) and not NACHTRAG.search(roh):
+            roh = f"Nachtrag: {roh}"
+        return roh if len(roh) <= TITEL_MAX else roh[:TITEL_MAX].rsplit(" ", 1)[0] + " …"
     g = GEGENSTAND.search(t.satz)
     if not g and (f := FUER.search(t.satz, _vor_dem_namen(t.satz, t.auftragnehmer))):
         g = f  # Leubsdorf „den Zuschlag an die Firma X aus Y für die Software … zum Brutto-Preis von …“
@@ -513,14 +592,117 @@ def titel(t: Treffer) -> str:
     return roh
 
 
-def auftraggeber(stelle: Stelle, t: Treffer) -> str:
-    """Verwaltungsgemeinschaft/Amt: die Gemeinde, deren Rat beschließt, wenn der Satz sie nennt; sonst die Stelle."""
-    if stelle.name.startswith(("Verwaltungsgemeinschaft", "Amt ")):
-        treffer = list(GREMIUM_GEMEINDE.finditer(t.satz[:_vor_dem_namen(t.satz, t.auftragnehmer)]))  # das Gremium vor dem Auftragnehmer
-        if treffer:
-            m = treffer[-1]
-            return m.group("k") or f"Gemeinde {m.group('g')}"
-    return stelle.name
+# --- Auftraggeber: die Körperschaft, deren Gremium beschließt ------------------------------------------------------------------
+#
+# Befund 11.12.2026 (Bestand 686 Vergaben, Abschnitte der Amtsblätter gelesen): Verwaltungsgemeinschaften, Ämter und erfüllende
+# Gemeinden drucken die Beschlüsse ihrer Mitgliedsgemeinden ab („Der Gemeinderat Gehofen beschließt …“ im Amtsblatt der VG Artern,
+# „Die Gemeindevertretung Teichland/Gatojce beschließt … Den Zuschlag erhält das Unternehmen Krüger“ im Amtsblatt Peitz, „Der
+# Gemeinderat Weißkeißel beschloss …“ im Amtsblatt Weißwasser, „Beschlüsse der Gemeinderatssitzung Oberweid vom 02.07.2026 Der
+# Gemeinderat beschließt …“ in den Rhöner Nachrichten). Bisher nur bei VG/Amt und nur, wenn der Satz selbst den Gemeinderat „der
+# Gemeinde X“ nannte; sonst stand die herausgebende Stelle da.
+_ORTSNAME = r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s?/\s?[A-ZÄÖÜ][\w.\-]*)?(?:\s+(?:am|an\s+der|im|bei|ob\s+der)\s+[A-ZÄÖÜ][\w\-]+)?"
+_KEIN_ORT = r"(?!(?:Die|Der|Das|Den|Dem|Des|Ein|Eine|Am|Im|In|Zu|Mit|Für|Bei|Von|Nach|Kinder|Jugend|Sitzung|Beschluss|Beschlüsse|Herr|Frau)\b)"
+_GEMEINDE_GREMIUM = r"Gemeinderat(?:e?s)?|Gemeindevertretung|Gemeinderatssitzung|Gemeindevertretersitzung"
+_STADT_GREMIUM = r"Stadtrat(?:e?s)?|Stadtverordnetenversammlung|Stadtratssitzung"
+KOMMUNE = re.compile(
+    # „Der Gemeinderat der Gemeinde Birx“, „Der Bau-, Sanierungs- und Umweltausschuss der Stadt Artern“, „Beschlüsse des Stadtrates der
+    # Stadt Kaltennordheim“
+    rf"(?:{_GEMEINDE_GREMIUM}|{_STADT_GREMIUM}|Ortschaftsrat(?:e?s)?|\w*[Aa]usschuss(?:es)?(?:\s+des\s+(?:Stadtrates|Gemeinderates))?)\s+der\s+"
+    rf"(?P<a1>Gemeinde|Stadt)\s+{_KEIN_ORT}(?P<n1>{_ORTSNAME})"
+    # „Der Gemeinderat Gehofen beschließt“, „Die Gemeindevertretung Teichland/Gatojce beschließt“, „Beschlüsse der Gemeinderatssitzung
+    # Oberweid vom …“, „Sitzung der Gemeindevertretung Tauer/Turjej am …“ (Artikel davor, Verb/Datum danach: nicht Ratsmitglieder
+    # „Gemeinderat Müller“)
+    rf"|\b(?:[Dd]er|[Dd]ie|des)\s+(?:(?P<g2>{_GEMEINDE_GREMIUM})|(?P<s2>{_STADT_GREMIUM}))\s+{_KEIN_ORT}(?P<n2>{_ORTSNAME})"
+    r"(?=\s+(?:beschlie(?:ß|ss)t|beschloss|hat\b|fasste|vom\b|am\b|in\s+(?:ihrer|seiner)\b))"
+    # „Die Gemeinde Frankenheim beschließt“, „Die Stadt Kaltennordheim beschließt“
+    rf"|\b(?:Die|die)\s+(?P<a3>Gemeinde|Stadt)\s+{_KEIN_ORT}(?P<n3>{_ORTSNAME})\s+(?=(?:beschlie(?:ß|ss)t|beschloss|vergibt|vergab|beauftragt|erteilt)\b)"
+    # Abschnittskopf „Gemeinde Triebel/Vogtl. Der Gemeinderat fasste in der öffentlichen Sitzung am 27. Oktober 2026 folgende Beschlüsse“
+    rf"|\b(?P<a4>Gemeinde|Stadt)\s+{_KEIN_ORT}(?P<n4>{_ORTSNAME})\s+(?=(?:Der|Die)\s+(?:{_GEMEINDE_GREMIUM}|{_STADT_GREMIUM})\s+(?:fasste|hat)\b)")
+# Gremium ohne Namen im Beschluss („Der Gemeinderat beschließt …“, „Der Bau-, Sanierungs- und Umweltausschuss beschließt …“): gilt die
+# letzte davor benannte Kommune (Abschnittskopf, voriger Beschluss)
+GREMIUM_OHNE_NAME = re.compile(r"\b(?:Der|Die|der|die)\s+(?:(?P<g>Gemeinderat|Gemeindevertretung)|(?P<s>Stadtrat|Stadtverordnetenversammlung)|"
+                               r"(?P<a>(?:[\w\-]+,?\s+){0,4}?\w*[Aa]usschuss))"
+                               r"\s+(?=(?:beschlie(?:ß|ss)t|beschloss|hat\b|fasste|stimmt|bestätigt|vergibt|vergab))")
+# Gremium der herausgebenden Stelle selbst (Amt, Verwaltungsgemeinschaft): „Der Amtsausschuss des Amtes Peitz/Picnjo beschließt“
+GREMIUM_DER_STELLE = re.compile(r"Amtsausschuss|Gemeinschaftsversammlung|Verbandsversammlung")
+
+
+def _kommune(m: re.Match) -> tuple[str, str]:
+    """(„Gemeinde“/„Stadt“, Name); sorbische Zweitnamen fallen weg („Teichland/Gatojce“ → „Teichland“), Kürzel bleiben („Triebel/Vogtl.“)."""
+    for nr in "1234":
+        if m.group(f"n{nr}"):
+            art = m.group(f"a{nr}") if nr != "2" else ("Gemeinde" if m.group("g2") else "Stadt")
+            name = m.group(f"n{nr}")
+            break
+    teile = [x.strip() for x in name.split("/", 1)]
+    name = f"{teile[0]}/{teile[1]}" if len(teile) == 2 and teile[1].endswith(".") else teile[0]
+    return art, name.rstrip(".") if "/" not in name else name
+
+
+def _art(name: str) -> str:
+    """Art der Körperschaft: „stadt“ (Stadt, Bergstadt, Lutherstadt …), „gemeinde“ (Gemeinde, Markt), sonst das erste Wort."""
+    w = name.split()[0].lower()
+    return "stadt" if w.endswith("stadt") else "gemeinde" if w in ("gemeinde", "markt", "ortsgemeinde") else w
+
+
+def _dieselbe(stelle: Stelle, art: str, name: str) -> bool:
+    """Die herausgebende Stelle selbst („Stadtrat der Stadt Freiberg“ im Amtsblatt Freiberg; nicht die Stadt Peitz im Blatt des Amtes Peitz)."""
+    eigen = stelle.name.split(None, 1)[1] if " " in stelle.name else stelle.name
+    a, b = name.split("/")[0].lower().strip(), eigen.split("/")[0].lower().strip()
+    return _art(stelle.name) == _art(art) and (a == b or b.startswith(a + " ") or a.startswith(b + " "))
+
+
+def _beschluss_anfang(text: str, i: int) -> int:
+    """Anfang des Beschlusses, in dem der Satz an ``i`` steht: seine Nummer (höchstens 800 Zeichen davor, kein Abstimmungsergebnis
+    dazwischen), sonst der Satz davor."""
+    lo = max(0, i - 800)
+    nummern = [m.start() for m in NUMMER.finditer(text, lo, i)] + [m.start() for m in BESCHLUSS_ANFANG.finditer(text, lo, i)]
+    abst = [m.end() for m in ABSTIMMUNG.finditer(text, lo, i)]
+    if nummern and not (abst and max(abst) > max(nummern)):
+        return max(nummern)
+    vorher = rs._saetze(text[max(lo, max(abst, default=lo)):i])
+    return i - len(vorher[-1]) - 1 if vorher and len(vorher[-1]) < 400 else i
+
+
+def auftraggeber(stelle: Stelle, t: Treffer, text: str | None = None) -> str:
+    """Die Körperschaft, deren Gremium beschließt; nur wenn eindeutig, sonst die herausgebende Stelle. Der Reihe nach:
+    1. im Satz vor dem Auftragnehmer das letzte benannte Gremium („Der Gemeinderat der Gemeinde Birx beschließt …“);
+    2. mit dem Seitentext ``text``: im selben Beschluss davor genau eine benannte Kommune („Beschluss Tei/BA/092/2025: Die
+       Gemeindevertretung Teichland/Gatojce beschließt … Den Zuschlag erhält …“);
+    3. beschließt ein Gremium ohne Namen („Der Gemeinderat beschließt …“): die letzte davor auf der Seite benannte Kommune der passenden
+       Art (Abschnittskopf „Beschlüsse der Gemeinderatssitzung Oberweid vom …“, voriger Beschluss);
+    4. Gemeinderat im Blatt einer Stadt mit ``Stelle.mitglieder``: das eine im Beschluss genannte Mitglied (Oelsnitz/Triebel).
+    """
+    bis = _vor_dem_namen(t.satz, t.auftragnehmer)
+    # Beginnt im Satz vor dem Auftragnehmer ein neuer Beschluss (Peitz: ein „Satz“ über mehrere Beschlüsse), zählt nur dieser
+    grenzen = [m.start() for m in NUMMER.finditer(t.satz, 0, bis)] + [m.start() for m in BESCHLUSS_ANFANG.finditer(t.satz, 0, bis)]
+    grenzen += [m.end() for m in ABSTIMMUNG.finditer(t.satz, 0, bis)]
+    s0 = max(grenzen, default=0)
+    teil = t.satz[s0:bis]
+    gefunden: tuple[str, str] | None = None
+    if GREMIUM_DER_STELLE.search(teil):
+        return stelle.name
+    if im_satz := list(KOMMUNE.finditer(teil)):
+        gefunden = _kommune(im_satz[-1])
+    elif text and ((i := text.find(t.satz)) >= 0 or (i := text.find(t.satz[:60])) >= 0):
+        anfang = i + s0 if s0 else _beschluss_anfang(text, i)
+        bereich = text[anfang:i + bis]
+        if GREMIUM_DER_STELLE.search(bereich):
+            return stelle.name
+        im_beschluss = {_kommune(m) for m in KOMMUNE.finditer(text, anfang, i)} if not s0 else set()
+        if len(im_beschluss) == 1:
+            gefunden = next(iter(im_beschluss))
+        elif not im_beschluss and (g := GREMIUM_OHNE_NAME.search(bereich)):
+            art = "Gemeinde" if g.group("g") else "Stadt" if g.group("s") else None  # Ausschuss: Gemeinde oder Stadt
+            if (davor := list(KOMMUNE.finditer(text, 0, anfang))) and art in (None, _kommune(davor[-1])[0]):
+                gefunden = _kommune(davor[-1])
+            elif art == "Gemeinde" and _art(stelle.name) == "stadt" and stelle.mitglieder:
+                genannt = {m for m in stelle.mitglieder if re.search(rf"\b{re.escape(m.split('/')[0])}\b", bereich)}
+                if len(genannt) == 1:
+                    gefunden = ("Gemeinde", genannt.pop())
+    if gefunden is None or _dieselbe(stelle, *gefunden):
+        return stelle.name
+    return f"{gefunden[0]} {gefunden[1]}"
 
 
 # --- Rohdatei ------------------------------------------------------------------------------------------------------------------
@@ -556,6 +738,9 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     if NACHTRAG.search(t.satz):
         kopf.insert(0, "Nachtrag zu einem bestehenden Auftrag")
     datum = date.fromisoformat(meta["ausgabe"]) if meta.get("ausgabe") else None
+    # 11.12.2026: Titel (Überschrift bei „o. g. Vorhaben“) und Auftraggeber (Mitgliedsgemeinden) aus dem Seitentext, damit ein Reparse
+    # den Bestand berichtigt
+    ti = titel(t, text)
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,
@@ -563,9 +748,9 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         quell_url=meta["url"],
         abgerufen_am=abgerufen_am,
         bekanntmachungsart=_V,
-        titel=titel(t),
-        auftraggeber_name=auftraggeber(stelle, t),
-        auftragsart=rs.wb._auftragsart(None, titel(t), t.satz),
+        titel=ti,
+        auftraggeber_name=auftraggeber(stelle, t, text),
+        auftragsart=rs.wb._auftragsart(None, ti, t.satz),
         auftragswert=t.betrag,
         veroeffentlicht_am=veroeffentlicht_am or (datetime(datum.year, datum.month, datum.day, tzinfo=h.BERLIN) if datum else None),
         volltext="\n".join(kopf) + ("\n\n" + rumpf if rumpf else ""),
@@ -592,13 +777,20 @@ class AmtsblattAdapter(h.ListenAdapter):
         super().__init__(*a, **k)
         self._status = None
         self._fertig: set[str] = set()
+        self._jahrgang: dict[str, int] = {}  # Jahrgangsseite → Jahr
 
     def abschnitte(self) -> Iterable[str | None]:
-        return [u for s in STELLEN for u in s.archiv]
+        heute = h.heute_berlin()
+        urls = [x for s in STELLEN for x in archiv_urls(s, archiv_jahre(heute))]
+        self._jahrgang = {u: j for u, j in urls if j is not None}
+        return [u for u, _ in urls]
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         stelle = stelle_der_url(abschnitt)
         antwort = self.abrufer.get(abschnitt)
+        heute = h.heute_berlin()
+        if antwort.status_code == 404 and self._jahrgang.get(abschnitt) == heute.year and heute.month <= VORJAHR_BIS_MONAT:
+            return  # die Seite des neuen Jahrgangs gibt es am Jahresanfang oft noch nicht (keine Ausgabe, kein Fehler)
         h.antwort_pruefen(antwort, f"Archiv {abschnitt}")
         jahre = range(JAHR_AB, h.heute_berlin().year + 1)
         docs = {d.url: d for j in jahre for d in dokumente(antwort.content, str(getattr(antwort, "url", abschnitt)), j)}
@@ -675,10 +867,12 @@ class AmtsblattAdapter(h.ListenAdapter):
         host = urlsplit(url).netloc.lower()
         stelle = NACH_HOST.get(host) or next(s for s in STELLEN if any(urlsplit(u).netloc.lower() == host for u in s.archiv))
         linktext = ""
-        for archiv in stelle.archiv:
+        jahre = range(JAHR_AB, h.heute_berlin().year + 1)
+        for archiv, jahrgang in archiv_urls(stelle, jahre):  # Jahrgangsseiten: alle seit JAHR_AB (ältere Einträge)
             a = self.abrufer.get(archiv)
+            if jahrgang is not None and a.status_code == 404:
+                continue
             h.antwort_pruefen(a, f"Archiv {archiv}")
-            jahre = range(JAHR_AB, h.heute_berlin().year + 1)
             if d := next((d for j in jahre for d in dokumente(a.content, archiv, j) if d.url == url), None):
                 linktext = d.linktext
                 break

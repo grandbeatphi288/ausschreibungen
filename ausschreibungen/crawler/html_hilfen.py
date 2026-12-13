@@ -363,7 +363,9 @@ def kontakt(name: str | None = None, telefon: str | None = None, email: str | No
 def bekanntmachung(rohdaten: bytes, **felder: Any) -> Bekanntmachung:
     """Modell aus Feldern; ``None`` und leere Listen fallen weg, Hash kommt aus der Rohdatei."""
     werte = {k: v for k, v in felder.items() if v is not None and v != [] and v != ""}
-    if isinstance(werte.get("volltext"), str):  # Volltext-Stichprobe 10.12.2026: ohne weiche Trennstriche (``text.ohne_unsichtbare``)
+    # Volltext-Stichprobe 10.12.2026: ohne weiche Trennstriche (``text.ohne_unsichtbare``); PDF- und eForms-Texte entscheidet das
+    # Modell (11.12.2026: dort können sie Bindestriche sein, ``schema.trennstriche_aufgeloest``)
+    if isinstance(werte.get("volltext"), str) and werte.get("volltext_quelle") in (None, "seite"):
         from ausschreibungen.importer.text import ohne_unsichtbare
 
         werte["volltext"] = ohne_unsichtbare(werte["volltext"])

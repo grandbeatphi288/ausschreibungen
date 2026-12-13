@@ -36,7 +36,7 @@ from ausschreibungen.crawler.basis import Adapter, Modus, Rohdatei
 from ausschreibungen.crawler.http import AbrufFehler, BotSperre, RobotsVerbot
 from ausschreibungen.crawler.status import Status
 from ausschreibungen.messung import Lastmesser
-from ausschreibungen.model.eforms import felder_kurz, inhalts_hash
+from ausschreibungen.model.eforms import felder_kurz, geaenderte_bekanntmachung, inhalts_hash
 
 
 @dataclass
@@ -182,6 +182,27 @@ def lauf_ausfuehren(
     return ergebnis
 
 
+def _auftraggeber_des_originals(adapter: Adapter, status: Status, ablage: Ablage, inhalt: bytes, abgerufen_am: datetime) -> tuple | None:
+    """Auftraggeber (Name, Anschrift) der Bekanntmachung, die eine Änderungsmeldung laut BT-758 ändert, aus deren hier abgelegter
+    Rohdatei – Gegenstück zu ``importer.pipeline.auftraggeber_des_originals`` (dort aus der Datenbank), damit der Nachtlauf solche
+    Änderungen nicht als Parse-Fehler meldet (Befund 11.12.2026: doe-Änderungen von Immobilien Bremen ohne Organisations-Liste).
+    Nur für Adapter mit ``auftraggeber_aus_original``; None, wenn die Erstmeldung hier nicht (mehr) liegt oder selbst keinen nennt."""
+    if not getattr(adapter, "auftraggeber_aus_original", False):
+        return None
+    verweis = geaenderte_bekanntmachung(inhalt)
+    if verweis is None or verweis[1] is None:
+        return None
+    try:
+        bekannt = status.gesehen(adapter.kennung, verweis[0], verweis[1])
+        pfad = ablage.raw / bekannt.pfad if bekannt is not None and bekannt.geloescht_am is None else None
+        if pfad is None or not pfad.is_file():
+            return None
+        original = adapter.parse(pfad.read_bytes(), abgerufen_am, adapter.einzel_url(verweis[0], verweis[1]) if hasattr(adapter, "einzel_url") else "https://example.invalid/")
+    except Exception:  # noqa: BLE001 - Ausweichweg; ohne ihn bleibt es beim ursprünglichen Fehler
+        return None
+    return original.auftraggeber_name, original.auftraggeber
+
+
 def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh: Rohdatei, ergebnis: Ergebnis, melden: Callable[[str], None]) -> None:
     ergebnis.verarbeitet += 1
     abgerufen_am = datetime.now(timezone.utc)
@@ -210,7 +231,13 @@ def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh:
         melden(f"  {'begleit':11s} {roh.quell_id} {len(roh.inhalt)} Byte" + (f" FEHLER {parse_fehler}" if parse_fehler else ""))
         return
     try:
-        modell = adapter.parse(roh.inhalt, abgerufen_am, roh.quell_url, veroeffentlicht_am=roh.veroeffentlicht_am)
+        try:
+            modell = adapter.parse(roh.inhalt, abgerufen_am, roh.quell_url, veroeffentlicht_am=roh.veroeffentlicht_am)
+        except ValueError:
+            ersatz = _auftraggeber_des_originals(adapter, status, ablage, roh.inhalt, abgerufen_am)
+            if ersatz is None:
+                raise
+            modell = adapter.parse(roh.inhalt, abgerufen_am, roh.quell_url, veroeffentlicht_am=roh.veroeffentlicht_am, auftraggeber_des_originals=ersatz)
         kurz = felder_kurz(modell)
     except Exception as fehler:  # Rohdatei bleibt, Fehler wird vermerkt
         parse_fehler = f"{type(fehler).__name__}: {str(fehler)[:500]}"

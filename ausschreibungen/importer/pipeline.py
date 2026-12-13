@@ -81,8 +81,8 @@ from ausschreibungen.importer import ausgeschlossen, felder, quellen, verbund, v
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.messung import Lastmesser
-from ausschreibungen.model import db
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model import db, eforms
+from ausschreibungen.model.schema import Adresse, Bekanntmachung
 from ausschreibungen.model.tabellen import (
     BekanntmachungZeile,
     LaufprotokollZeile,
@@ -324,6 +324,29 @@ def verfahrensangaben_ergaenzen(modell: Bekanntmachung, rohdaten: bytes) -> Beka
         return modell
 
 
+def auftraggeber_des_originals(sitzung: Session, kennung: str, inhalt: bytes) -> tuple[str, Adresse | None] | None:
+    """Auftraggeber (Name, PLZ/Ort) der Bekanntmachung, die eine Änderungsmeldung laut BT-758 ändert – für Änderungsmeldungen,
+    die selbst keinen Auftraggeber nennen (Befund 11.12.2026: doe-Vorinformationen von Immobilien Bremen aus dem „AI
+    Vergabesystem“ ohne Organisations-Liste; die Erstmeldung desselben Verfahrens nennt ihn). Nur Plattformen aus
+    ``quellen.MIT_AUFTRAGGEBER_DES_ORIGINALS`` und nur über die ausdrückliche Verweisung auf eine bekannte Zeile derselben
+    Plattform; die verwiesene Fassung zuerst, sonst die neueste. None, wenn nichts davon zutrifft (dann bleibt es beim
+    Quellenfehler)."""
+    if kennung not in quellen.MIT_AUFTRAGGEBER_DES_ORIGINALS:
+        return None
+    verweis = eforms.geaenderte_bekanntmachung(inhalt)
+    if verweis is None:
+        return None
+    quell_id, version = quell_id_kuerzen(verweis[0]), verweis[1]
+    B = BekanntmachungZeile
+    zeilen = list(sitzung.scalars(select(B).where(B.quelle == kennung, B.quell_id == quell_id).order_by(B.version.desc())))
+    zeilen.sort(key=lambda z: z.version != version)  # verwiesene Fassung nach vorn, sonst neueste zuerst (stabil)
+    zeile = next((z for z in zeilen if (z.auftraggeber_name or "").strip()), None)
+    if zeile is None:
+        return None
+    anschrift = Adresse(plz=zeile.auftraggeber_plz, ort=zeile.auftraggeber_ort) if zeile.auftraggeber_plz or zeile.auftraggeber_ort else None
+    return zeile.auftraggeber_name, anschrift
+
+
 def datei_verarbeiten(
     sitzung: Session,
     kennung: str,
@@ -359,7 +382,13 @@ def datei_verarbeiten(
         return "uebersprungen", False
     if vorhanden is not None and vorhanden.veroeffentlicht_herkunft == ABRUFTAG:
         veroeffentlicht_am = None  # Bestandskorrektur (importer/datum.py): der Ordnertag dieser Rohdatei ist der Abruftag
-    modell = quellen.parsen(kennung, inhalt, abgerufen_am, veroeffentlicht_am, dateiname)
+    try:
+        modell = quellen.parsen(kennung, inhalt, abgerufen_am, veroeffentlicht_am, dateiname)
+    except ValidationError as fehler:
+        ersatz = auftraggeber_des_originals(sitzung, kennung, inhalt) if quellenfehler(fehler) == "ohne Auftraggeber" else None
+        if ersatz is None:
+            raise
+        modell = quellen.parsen(kennung, inhalt, abgerufen_am, veroeffentlicht_am, dateiname, auftraggeber_des_originals=ersatz)
     if modell.quelle != kennung:
         raise ValueError(f"Parser liefert Quelle {modell.quelle!r}, erwartet {kennung!r}")
     zusatz = verfahrensangaben(kennung, modell.quell_id) if verfahrensangaben else None

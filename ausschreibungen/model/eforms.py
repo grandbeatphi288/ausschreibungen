@@ -470,6 +470,23 @@ def original_nr_aus_verweis(verweis: str | None, notice_id: str) -> str:
     return m.group("id") if m else verweis
 
 
+def geaenderte_bekanntmachung(rohdaten: bytes) -> tuple[str, int | None] | None:
+    """(Quell-ID, Version) der Bekanntmachung, die diese Änderungsmeldung laut BT-758 (ChangedNoticeIdentifier)
+    ändert; None ohne Änderungsblock, ohne Verweis oder bei unlesbarer Datei. Grundlage für den Auftraggeber
+    von Änderungsmeldungen ohne Organisations-Liste (``auftraggeber_des_originals``, Befund 11.12.2026)."""
+    try:
+        wurzel = etree.fromstring(rohdaten)
+    except etree.XMLSyntaxError:
+        return None
+    if _lokal(wurzel.tag) not in WURZELN:
+        return None
+    hat_aenderung, verweis, _ = aenderung(wurzel)
+    if not hat_aenderung or not verweis or verweis.isdigit():
+        return None
+    m = VERSIONSSUFFIX.match(verweis)
+    return (m.group("id"), int(m.group("version"))) if m else (verweis, None)
+
+
 def ist_eforms(rohdaten: bytes) -> bool:
     kopf = rohdaten[:600].lstrip()
     return kopf.startswith(b"<") and any(w.encode() in kopf for w in WURZELN)
@@ -511,11 +528,14 @@ def bekanntmachung_aus_eforms(
     quell_url: str,
     quelle: str = "doe",
     veroeffentlicht_am: datetime | None = None,
+    auftraggeber_des_originals: tuple[str, Adresse | None] | None = None,
 ) -> Bekanntmachung:
     """Baut aus einer eForms-DE-Datei das validierte Modell.
 
     ``veroeffentlicht_am`` kann der Aufrufer aus dem Export-Tag setzen; sonst gilt das
     Versanddatum der Bekanntmachung (BT-05, IssueDate/IssueTime).
+    ``auftraggeber_des_originals``: (Name, Anschrift) der Bekanntmachung, die diese Änderungsmeldung laut BT-758
+    ändert; gilt nur, wenn die Datei selbst keinen Auftraggeber-Namen nennt (Import bzw. Crawler reichen ihn herein).
     """
     wurzel = etree.fromstring(rohdaten)
     if _lokal(wurzel.tag) not in WURZELN:
@@ -551,6 +571,13 @@ def bekanntmachung_aus_eforms(
     )
     buyer_adresse = buyer.xpath("cac:PostalAddress", namespaces=NS) if buyer is not None else []
     buyer_adresse_el = buyer_adresse[0] if buyer_adresse else None
+    auftraggeber_adresse = _adresse(buyer_adresse_el)
+    # Änderungsmeldungen ohne Organisations-Liste (Befund 11.12.2026: Vorinformationen von Immobilien Bremen aus dem
+    # „AI Vergabesystem“, 3 doe-Dateien im Nachtlauf 10./11.12.): ContractingParty verweist auf ORG-0001, die Liste
+    # fehlt. Auftraggeber ist dann der der geänderten Bekanntmachung (BT-758, gleiches Verfahren), nie geraten.
+    if not auftraggeber_name and auftraggeber_des_originals and auftraggeber_des_originals[0]:
+        auftraggeber_name = auftraggeber_des_originals[0]
+        auftraggeber_adresse = auftraggeber_adresse or auftraggeber_des_originals[1]
 
     # Rechtsgrundlage (BT-01) und EU-Bezug; ohne BT-01 hilft RegulatoryDomain
     # (EU-Richtlinie 32014L0024 … oder nationale Kennung de-vob / de-uvgo).
@@ -738,7 +765,7 @@ def bekanntmachung_aus_eforms(
 
     sprache = SPRACHEN_3_ZU_2.get((_t(wurzel, "cbc:NoticeLanguageCode") or "DEU").upper(), "de")
     versand = zeitpunkt(_t(wurzel, "cbc:IssueDate"), _t(wurzel, "cbc:IssueTime")) or zeitpunkt(_t(wurzel, "cbc:RequestedPublicationDate"))  # BT-05 / BT-738
-    buyer_land = (_adresse(buyer_adresse_el) or Adresse()).land or "DE"
+    buyer_land = (auftraggeber_adresse or Adresse()).land or "DE"
     volltext = volltext_aus_eforms(wurzel)
     volltext_html = volltext_html_aus_eforms(wurzel) if volltext else None
 
@@ -760,7 +787,7 @@ def bekanntmachung_aus_eforms(
         aufhebung=aus_ergebniscodes(wurzel.xpath(".//efac:NoticeResult/efac:LotResult/cbc:TenderResultCode/text()", namespaces=NS)),
         verfahrenskennung=verfahrenskennung,
         vorgaenger_bekanntmachungen=vorgaenger,
-        auftraggeber=_adresse(buyer_adresse_el),
+        auftraggeber=auftraggeber_adresse,
         kontakt=_kontakt(buyer),
         verfahrensart=verfahrensart,
         verfahrensart_eforms=verfahren_eforms,

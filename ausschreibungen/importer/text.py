@@ -70,16 +70,13 @@ DOPPELLABEL = re.compile(r"^(.{2,80}?)\s*:\s*\1\s*:?\s+", re.IGNORECASE)  # „L
 LEERRAUM = re.compile(r"[ \t\r\f\v   ]+")
 WIEDERHOLUNG_MINDESTLAENGE = 10
 WIEDERHOLUNG_AB = 3
-# Volltext-Stichprobe 10.12.2026: weiche Trennstriche (U+00AD) und Zeichen ohne Breite trennen Wörter für die Suche
-# („Ma­ler­ar­bei­ten“, service.bund 9.177 Einträge, Bekanntmachungs-PDFs u. a. meinauftrag-rib 174); sie fallen weg, ein
-# weicher Trennstrich am Zeilenende eines PDFs verbindet die Silben
-UNSICHTBAR = re.compile("[­​‌‍⁠﻿]")
-WEICH_UMBRUCH = re.compile("­[ \t]*\n[ \t]*(?=[a-zäöüß])")
+# Weiche Trennstriche (U+00AD) und Zeichen ohne Breite: seit 11.12.2026 in ``model/schema.py`` (für alle Quellen; eForms- und
+# PDF-Texte, die U+00AD als Bindestrich verwenden, behalten „-“, siehe ``schema.WEICH_ALS_BINDESTRICH``)
+from ausschreibungen.model.schema import UNSICHTBAR, WEICH_UMBRUCH, ohne_unsichtbare, trennstriche_aufgeloest, weich_als_bindestrich  # noqa: E402,F401
 
-
-def ohne_unsichtbare(text: str) -> str:
-    """Text ohne weiche Trennstriche und Zeichen ohne Breite (Silben über einen weichen Zeilenumbruch verbunden)."""
-    return UNSICHTBAR.sub("", WEICH_UMBRUCH.sub("", text)) if text else text
+# Silbentrennung am Zeilenende eines PDFs („Ausschrei-\nbung“) – nicht vor „und/oder/bzw./sowie“: dort ist es ein Ergänzungsstrich
+# („Hoch-\nund Tiefbau“, „Bau-\nund Liegenschaftsbetrieb“), der stehen bleibt (Befund 11.12.2026)
+ERGAENZUNG_FOLGT = re.compile(r"(?:und|oder|bzw|sowie|bis|u)\b")
 
 
 def aufbereiten(rohdaten: bytes, zugangsart: str) -> str:
@@ -334,7 +331,10 @@ def pdf_inhalt(rohdaten: bytes) -> tuple[str, str | None]:
     nur auf eine andere Seite verweist (bayvebe: „Bitte folgen Sie folgendem Link: https://plattform.aumass.de/…“),
     ist kein Volltext: dann ("", None)."""
     text, html = _pdf_inhalt(rohdaten)
-    text = ohne_unsichtbare(text)
+    # eForms-PDFs (meinauftrag-rib, vergabeplattform-berlin) schreiben Bindestriche als U+00AD (11.12.2026): dann „-“
+    bindestrich = weich_als_bindestrich(text)
+    text = trennstriche_aufgeloest(text, bindestrich)
+    html = trennstriche_aufgeloest(html, bindestrich) if html else html
     if NUR_VERWEIS.fullmatch(text.strip()):
         return "", None
     return text, html
@@ -405,7 +405,7 @@ def seiten_bereinigen(seiten: list[str]) -> str:
             continue
         verbunden: list[str] = []
         for z in inhalt:
-            if verbunden and SILBENTRENNUNG.search(verbunden[-1]) and z[:1].islower():
+            if verbunden and SILBENTRENNUNG.search(verbunden[-1]) and z[:1].islower() and not ERGAENZUNG_FOLGT.match(z):
                 verbunden[-1] = verbunden[-1][:-1] + z
             else:
                 verbunden.append(z)

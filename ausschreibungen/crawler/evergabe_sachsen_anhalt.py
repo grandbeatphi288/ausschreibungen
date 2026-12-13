@@ -270,6 +270,13 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_id: s
     mit_teilnahme = bool(verfahren and re.search(r"teilnahmewettbewerb|nicht\s*offen|nichtoffen", verfahren, re.I))
     ort = h.text(f.get("AREA"))
     weiter = h.erstes(f["URL"], ".//a/@href") if f.get("URL") is not None else None
+    # Befund 11.12.2026: 26 Einzelansichten seit 14.10. (zuletzt 115342922/115342923 im Nachtlauf 10./11.12.) haben kein Feld
+    # „Vergabestelle“ (tsaid_MANDANT); alle verweisen auf ausschreibung.halle.de (Stadt Halle, eigener Adapter ausschreibung-halle,
+    # dort mit Auftraggeber). Der Portalbetreiber ist nicht der Auftraggeber – kein Datensatz, aber als Mangel der Quelle benannt
+    # (der Import zählt das als Quellenfehler, nicht als Parser-Fehler)
+    if not h.text(f.get("MANDANT")):
+        ziel = urlsplit(weiter).hostname if weiter and weiter.startswith("http") else None
+        raise ValueError(f"{quell_id}: Einzelansicht ohne „Vergabestelle“, kein Auftraggeber in der Quelle" + (f" (Verfahren auf {ziel})" if ziel else ""))
     # Befund 14.11.2026: Vorinformationen stehen in derselben Liste, die Verfahrensart lautet dann „Vorinformation“
     vorinformation = (verfahren or "").strip().lower() == "vorinformation"
     return h.bekanntmachung(

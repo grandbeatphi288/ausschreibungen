@@ -81,11 +81,18 @@ def parser_fuer(kennung: str) -> Dateiparser:
         raise KeyError(f"Kein Parser für Plattform {kennung!r}; Rohdateien bleiben im Eingang") from None
 
 
-def parsen(kennung: str, rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None, dateiname: str | None = None) -> Bekanntmachung:
+# Parser, die den Auftraggeber einer Änderungsmeldung ohne Organisations-Liste aus der geänderten Bekanntmachung
+# übernehmen können (``auftraggeber_des_originals``, Befund 11.12.2026; der Import schlägt ihn in der Datenbank nach)
+MIT_AUFTRAGGEBER_DES_ORIGINALS = frozenset({doe.KENNUNG})
+
+
+def parsen(kennung: str, rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None, dateiname: str | None = None,
+           auftraggeber_des_originals=None) -> Bekanntmachung:
     parser = parser_fuer(kennung)
+    zusatz = {"auftraggeber_des_originals": auftraggeber_des_originals} if auftraggeber_des_originals is not None and kennung in MIT_AUFTRAGGEBER_DES_ORIGINALS else {}
     if _PARSER[kennung][1]:
-        return parser(rohdaten, abgerufen_am, veroeffentlicht_am, dateiname=dateiname)
-    return parser(rohdaten, abgerufen_am, veroeffentlicht_am)
+        return parser(rohdaten, abgerufen_am, veroeffentlicht_am, dateiname=dateiname, **zusatz)
+    return parser(rohdaten, abgerufen_am, veroeffentlicht_am, **zusatz)
 
 
 def bekannte_quellen() -> frozenset[str]:

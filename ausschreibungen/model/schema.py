@@ -270,18 +270,66 @@ _AN_NICHT_NAME = re.compile(
     r"|(?:am|an\s+der|an\s+den|auf\s+dem|auf\s+der|im|in\s+der|in\s+den|zum|zur)\s+[\wäöüß\-]+\s+\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4})?)$"
     r"|anonymis|natürliche\s+person|privatperson|einwilligung\s+(?:einholen|einzuholen|des)"
     # Bedienhinweis statt Name (vergabe-tk: „Unter dem unten genannten Link bitte „Weitere“ auswählen …“)
-    r"|\bbitte\b.{0,80}\b(?:auswählen|eingeben|beachten|klicken)")
+    r"|\bbitte\b.{0,80}\b(?:auswählen|eingeben|beachten|klicken)"
+    # Probelauf Nachzug 11.12.2026: Tabellenspalten verschränkt (kommunal-dvv-dokumente: „Lieferung und Montage von LED‐ Netze BW GmbH
+    # Straßenleuchten Hahnweide 44“) und mehrere Firmen mit Losen in einem Namen („ASS … GmbH – Los 1 & Los 5 Firma FLS … GmbH – Los 3 …“,
+    # „Holz & Raum (Innentüren) Los 11 – Benter Maler GmbH …“): der Leser teilt Lose auf (``felder``), was übrig bleibt, ist kein Name
+    r"|^(?:lieferung|montage|ausführung|erneuerung|sanierung|herstellung)\s+(?:und|von|der|des|eines?)\s"
+    r"|\S\s+[–-]\s*lose?\s+\d|\S\s+lose?\s+\d{1,3}(?:\.\d+)?\s*[–-]\s+\S"
+    # Betrag statt Name („Los 2 - 28.812,07 € Brutto“, Gemeinde Mulda)
+    r"|€|\d,\d{2}\s*(?:eur|euro)\b")
 _RECHTSFORM = r"(?:GmbH|mbH|AG|KG|SE|e\.\s?K\.?|GbR|OHG|UG|eG|e\.\s?V\.|Inc\.|Ltd\.?)"
 # je Durchgang eine Vorsilbe: „6. Los 1 Firma Mercedes Benz AG“, „1. Gewerk Holzbauarbeiten Holzbau Hafner“, „4. Die Wüstenrot … GmbH“,
 # „1. Preis: …“ (Wettbewerbe), „Los 18.1 - Marlower Möbel GmbH“, „Angeben für Gewinner: Siemens …“ (Datenservice)
-_AN_DAVOR = re.compile(r"^(?:(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
+# Probelauf Nachzug 11.12.2026 (kommunal-dvv-dokumente, Tabelle mit Nummer, Leistung und Auftragnehmer ineinander): „1 Kanalisations-,
+# Georg Moll Tief- + Straßenbau GmbH & Co.KG“, „1 Kanal-, Wasserleitungs- u. Georg Moll …“, „1 Straßen- u. Galabauarbeiten Hans Prengel
+# GmbH“ – vor dem Namen nur Bruchstücke der Leistung (Wort mit Bindestrich, „…arbeiten“), nur hinter einer Nummer
+_AN_DAVOR = re.compile(r"^(?:\d{1,2}\s+(?:[A-ZÄÖÜ][\wäöüß]*-,?\s+(?:(?:u\.|und|\+)\s+)?)+(?:[A-ZÄÖÜ][\wäöüß]*arbeiten\s+)?(?=[A-ZÄÖÜ])"
+                       r"|\d{1,2}\s+[A-ZÄÖÜ][\wäöüß]*arbeiten\s+(?=[A-ZÄÖÜ])|(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
                        r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*)")
 _MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
 # Folgefeld dahinter: „… GmbH Keine Angabe“, „… GmbH August“, „… Zuschlagserteilung am“ (NOLIS), „BaBaTec GmbH Datum“, Telefon
 # „Ferrovac AG +41 44 273 16 38“
 _AN_DAHINTER = re.compile(
     r"\s+(?:(?i:keine(?:\s+Angaben?)?|nicht\s+(?:bekannt|vorhanden)|liegt\s+nicht\s+vor|k\.\s?A\.?)(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?|" + _MONATE
-    + r"|\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+|Zuschlag(?:s)?erteilung(?:\s+am)?|Datum|\+\d[\d\s/\-]{6,})$")
+    + r"|\d{5}\s*[A-ZÄÖÜ][\wäöüß\-]+|Zuschlag(?:s)?erteilung(?:\s+am)?|Datum|\+\d[\d\s/\-]{6,}"
+    # Probelauf Nachzug 11.12.2026: Folgefeld „Veröffentlicht am“ (kommunal-hirsch-woelfl, 8 Namen), „Voraussichtlicher Beginn“
+    # (kommunal-sonstige), Ortsteil der Anschrift („Forstdienstleistung D. Esins OT Vogtshagen“, „… GmbH OT Mühlengeez Tarnower“)
+    r"|Veröffentlicht(?:\s+am)?|Voraussichtliche[rnms]?|(?:OT|Ortsteil)\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?)$")
+# Anschrift ohne Hausnummer bzw. nur die Hausnummer hinter einem Komma: „EAB Barth, W.-Rathenau-Straße“, „Lahner Forst GmbH, 2“; an die
+# Rechtsform geklebt: „AVS Abrechnungs- und Verwaltungs-Systeme GmbHAn der“ (Probelauf Nachzug 11.12.2026)
+_AN_ANSCHRIFT_REST = re.compile(
+    r"\s*,\s*(?:[\wäöüß.\-]*(?i:straße|strasse|str\.)|\d{1,3}\s?[a-z]?\.?)$|(?<=GmbH)[A-ZÄÖÜ][a-zäöüß].*$|\s*\^+$|\s+\.$")
+# Straße und Hausnummer am Ende, wenn der Leser dahinter PLZ und Ort fand (``auftragnehmer_bereinigt`` mit PLZ): „Harald Hiller
+# Verkehrseinrichtungen Ritzenweiler 40“, „Bertram Packersweide 19“, „Vermessungsunternehmen u. Zeh Blaue Wiese 28“, „Norbert Bloß,
+# Industrie und Gewerbegebiet 23“, „OTTE ARCHITEKTUR GMBH von-Galen-Platz 1A“ (Probelauf Nachzug 11.12.2026: 13 Namen aus Kommunalseiten).
+# Höchstens dreistellige Hausnummer („Bau 2000“ bleibt), ein Wort bzw. Beiwort und Wort, hinter einem Komma auch mehrere Wörter
+_STRASSE_BEIWORT_ADJ = r"(?:Blaue|Breite|Grüne|Hohe|Krumme|Kurze|Lange|Rote|Schwarze|Weiße|Tiefe|Alte|Neue|Obere|Untere|Große|Kleine|Hintere|Vordere|Mittlere)"
+# Ort mit „Bad“ hinter der Rechtsform ohne Komma (kommunal-hirsch-woelfl: „Bauunternehmen Schmid GmbH Bad Säckingen“, „Beul + Weis GbR Bad
+# Säckingen“, 6 Namen): nur „Bad …“, ein anderes Wort hinter der Rechtsform ist oft ein Zusatz („… GmbH & Co. KG Blitzschutzbau“)
+_AN_BAD_HINTEN = re.compile(r"^(?P<n>.*\b(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE|e\.\s?K\.)\)?)\s+(?P<o>Bad\s+[A-ZÄÖÜ][\wäöüß\-]+)$")
+_HAUSNUMMER = r"\s+\d{1,3}\s?[a-zA-Z]?\.?$"
+# Vorwort zweiwortiger Straßen („Aufm Brauke 1“, „Beim Breitenstein 30“, „Überm Meeschen 3“); ein beliebiges erstes Wort („Waller See 104“,
+# „Grube Weiß 22“) nur hinter einer Rechtsform (sonst wäre „Elektro Müller Lindenhof 5“ nur „Elektro“; ein Zusatz wie „Eckle GmbH
+# Bauunternehmen Kiesgräble 16“ fällt dabei mit weg)
+_STRASSE_PRAEP = r"(?:Am|An|Im|In|Zum|Zur|Auf|Aufm|Beim|Bei|Überm|Unterm|Hinterm|Vorm|Hinter|Unter|Vor)(?:\s+(?:der|den|dem))?"
+_AN_STRASSE_HINTEN = (
+    re.compile(r"^(?P<n>.*[\wäöüß.)])\s*,\s*[^,&+]{3,60}?" + _HAUSNUMMER),  # hinter dem letzten Komma
+    re.compile(r"^(?P<n>.*?[\wäöüß.)])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+)?[\wäöüß.\-]+" + _HAUSNUMMER),
+)
+_AN_STRASSE_HINTEN_RF = re.compile(
+    r"^(?P<n>.*?\b" + _RECHTSFORM + r"(?:\b.*?[\wäöüß.)])?)\s+[A-ZÄÖÜ][\wäöüß\-]*\s+[\wäöüß.\-]+" + _HAUSNUMMER)
+# Straßenwort im letzten Wort: nur dieses Wort ist die Straße („Fiedler GmbH & Co. KG Garten- und Landschaftsbau Niebelungenstraße 57“)
+_AN_STRASSE_HINTEN_WORT = re.compile(
+    r"^(?P<n>.*?[\wäöüß.)])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + _HAUSNUMMER)
+
+
+def _ohne_strasse(name: str) -> str:
+    for muster in (_AN_STRASSE_HINTEN_WORT, _AN_STRASSE_HINTEN[0], _AN_STRASSE_HINTEN_RF, _AN_STRASSE_HINTEN[1]):
+        if ((m := muster.match(name)) and len(n := m.group("n").strip(" ,;:-–/")) >= 4 and re.search(r"[A-Za-zÄÖÜäöüß]{2}", n)
+                and not re.search(r"(?:-|\bund|\bu\.|&|\+)$", n)):  # kein halber Name („… Garten- und“)
+            return n
+    return name
 # Anschrift bzw. Kennnummer hinter der Rechtsform: „… GmbH,Siemensstr. 20“, „… Co.KG Melitta-Bentz-Str. 5“, „Elektro Schnurr GmbH
 # Steinhof 4“; cosinex (nationale Identifikationsnummer): „KLEUSBERG GmbH & Co. KG 3206 Montabaur“, „Lausitzer Grün GmbH Cottbus 7886“,
 # „Iveco Magirus AG DE144“
@@ -291,10 +339,12 @@ _STRASSE_VORWORT = (r"(?:Am|An|Im|In|Zum|Zur|Auf|Hinter|Unter|Vor|Bei|Lange|Lang
                     r"Gewerbegebiet|Gewerbepark|Industriegebiet|Industriepark|[A-ZÄÖÜ][\wäöüß\-]*er)(?:\s+(?:der|den|dem))?")
 _AN_RF_REST = re.compile(
     r"^(?P<n>.*\b" + _RECHTSFORM + r")(?:\s*,\s*|\s+)(?:(?:" + _STRASSE_VORWORT + r"\s+)?[A-ZÄÖÜ][\wäöüß.\-]*\s+\d{1,4}\s?[a-zA-Z]?(?:\s*[-–/]\s*\d{1,4})?"
-    r"|(?:[A-ZÄÖÜ][\wäöüß\-]+\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d{1,4}\s?[a-zA-Z]?|\d{3,6}\s+[A-ZÄÖÜ][\wäöüß\-]+|(?:DE|AT|CH)-?\d[\d.\-]{2,}|HR\s?[AB]\s*\d+.*)$")
+    r"|(?:[A-ZÄÖÜ][\wäöüß\-]+\s+)?[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d{1,4}\s?[a-zA-Z]?|\d{3,6}\s+[A-ZÄÖÜ][\wäöüß\-]+|(?:DE|AT|CH)-?\d[\d.\-]{2,}|HR\s?[AB]\s*\d+.*"
+    # Leistung hinter der Rechtsform (kommunal-dvv-dokumente: „Georg Moll Tief- u. Straßenbau GmbH & Co. KG Straßenbauarbeiten“, 11.12.2026)
+    r"|[A-ZÄÖÜ][\wäöüß\-]*arbeiten)\.?$")
 _AN_SATZ = re.compile(
     r"\s+(?:(?:Die|Diese|Das|Der)\s+[A-ZÄÖÜ]\w+\s+(?:wird|wurde|erfolgte)\b|(?:hat|wird|wurde)\s+(?:den\s+)?(?:Auftrag|Zuschlag)\b"
-    r"|Es\s+handelt\s+sich\b|Formular\(e\)|eingetragen\s+im\s+Handelsregister|BLZ\b|IBAN\b|Kto\.|(?:Nationale\s+|Wirtschafts)?[Ii]dentifikationsnummer\b"
+    r"|Es\s+handelt\s+sich\b|Formular\(e\)|Name\s+des\s+(?:beauftragten\s+)?Unternehmens\b|eingetragen\s+im\s+Handelsregister|BLZ\b|IBAN\b|Kto\.|(?:Nationale\s+|Wirtschafts)?[Ii]dentifikationsnummer\b"
     r"|,?\s*\d{2,6}\s?[A-Z][\w .]*?\b(?:Road|Street|Avenue|Ave\.|Drive|Blvd\.?|Boulevard)\b|[A-Z]\w*(?: [A-Z]\w*)* (?:Road|Street|Avenue|Drive|Boulevard)\s+\d).*$")
 _KAESTCHEN = re.compile(r"[☐☑☒□■✓✔✗✘]")
 _PLZ_PLATZHALTER = frozenset({"00000", "11111", "12345", "99999"})
@@ -314,6 +364,7 @@ def auftragnehmer_name(name: str | None) -> str | None:
         name = _AN_DAVOR.sub("", name, count=1).strip(" ,;:-–/")
         name = _AN_DAHINTER.sub("", name).strip(" ,;:-–/")
         name = _AN_RF_REST.sub(r"\g<n>", name).strip(" ,;:-–/")
+        name = _AN_ANSCHRIFT_REST.sub("", name).strip(" ,;:-–/")
     if re.search(r"[&+]$", name):  # abgeschnitten („Zimmer Architekten &“): der Rest trägt noch, „B &“ nicht
         name = name[:-1].strip(" ,;:-–/")
         if len(name) < 6:
@@ -332,7 +383,13 @@ def auftragnehmer_bereinigt(a: Auftragnehmer) -> Auftragnehmer | None:
     plz = m.group(0) if a.plz and (m := re.search(r"\d{4,5}", a.plz)) else a.plz
     if plz in _PLZ_PLATZHALTER:
         plz = None
+    if plz and (ohne := _ohne_strasse(name)) != name:
+        name = auftragnehmer_name(ohne)  # Straße und Hausnummer vor PLZ und Ort (siehe ``_AN_STRASSE_HINTEN``)
+        if name is None:
+            return None
     ort = a.ort if a.ort and auftragnehmer_name(a.ort) is not None else None
+    if (bad := _AN_BAD_HINTEN.match(name)) is not None:
+        name, ort = bad.group("n"), ort or bad.group("o")  # „Ecovent GmbH Bad Säckingen“ (kommunal-hirsch-woelfl, 11.12.2026)
     if ort and name.endswith(", " + ort) and len(name) - len(ort) > 5:
         name = name[: -len(ort)].strip(" ,;:-–/")  # „Steinberg-Elektroanlagen, Grabow“ (nicht „Stadtwerke Unna“)
     wert = a.wert if a.wert is not None and a.wert >= 100 else None
@@ -447,11 +504,66 @@ BEDIENVORSPANN = re.compile(r"^(?:Sie finden hier den Bekanntmachungstext (?:des
                             r"(?: Unterlagen & Nachrichten)? Drucken |Bitte warten\s*(?:\.{3}|…) )", re.I)
 BSR_BEDIENUNG = re.compile(r"(?m)^Details\nAusschreibungsunterlagen\nLogin\nRegistrierung$\n?")
 
+# Volltext-Stichprobe 10.12.2026: weiche Trennstriche (U+00AD) und Zeichen ohne Breite trennen Wörter für die Suche
+# („Ma­ler­ar­bei­ten“, service.bund 9.177 Einträge); sie fallen weg, ein weicher Trennstrich am Zeilenende verbindet die Silben.
+# Seit 11.12.2026 hier (vorher ``importer/text.py``), damit das Modell sie für alle Quellen anwenden kann.
+UNSICHTBAR = re.compile("[\u00ad\u200b\u200c\u200d\u2060\ufeff]")
+WEICH_UMBRUCH = re.compile("\u00ad[ \t]*\n[ \t]*(?=[a-zäöüß])")
+# ein unsichtbares Zeichen zwischen zwei Leerzeichen („hiervon \u200b Betriebs-“, doe): ein Leerzeichen bleibt
+UNSICHTBAR_ZWISCHEN_LEER = re.compile("(?<=[ \u00a0])[\u00ad\u200b\u200c\u200d\u2060\ufeff]+[ \u00a0]")
+# Befund 11.12.2026: Manche Vergabeplattformen schreiben in ihren eForms-Texten JEDEN Bindestrich als U+00AD. Stichprobe
+# Datenservice (doe) 02.–10.12.2026: 20 von 5.844 Volltexten mit 1.374 Zeichen, fast alle sichtbare Bindestriche („PAK­Belastungen“,
+# „Sanktions­VO“, „E­Mail“, „Mehr­ und Minderkosten“, „Teilnahme­bzw. Angebotsfrist“, „2­4 Wochen“, Aufzählungen „ ­ die
+# Überprüfung“), nur 6 Silbentrennungen („Vergabever­fahren“); eForms-PDFs von meinauftrag-rib und vergabeplattform-berlin (51 von
+# 243 jüngsten): „zentrale­vergabestelle@stadt.wuppertal.de“, „www.rheda­wiedenbrueck.de“, „Rheda­Wiedenbrück“, GUIDs
+# „464b1bb7­2388­44c4…“, „MfN­41­2026“, „Bewerber­\nbzw.“. Wegnehmen machte daraus Müll („RhedaWiedenbrück“, falsche E-Mail-Adressen
+# und Links, „Bewerberbzw.“). Ein Text, in dem U+00AD an einer dieser eindeutigen Stellen steht, behält deshalb überall „-“; eine
+# echte Silbentrennung darin wird dann ebenfalls „-“ („er-forderlich“, doe 8927cc81: höchstens 6 von 1.374 Zeichen der Stichprobe) – lesbar,
+# nur dieses eine Wort fehlt der Suche; zusammengezogene Adressen, Kennungen und Links wären dagegen falsche Angaben.
+# In HTML-Seiten (158 Fixtures mit ``&shy;``) kommt keine Ziffer, kein „E­Mail“-Muster und kein Ergänzungsstrich vor, wohl aber
+# „Ki­Ta“, „Ga­La­Bau“ (klein → groß): für Seitentexte gilt die Erkennung deshalb nicht (``ohne_unsichtbare``).
+_KLEIN, _GROSS = "a-zäöüß", "A-ZÄÖÜ"
+WEICH_ALS_BINDESTRICH = re.compile(
+    "\\d\u00ad|\u00ad\\d"  # Ziffern: „2­4 Wochen“, „F­0296­26“, GUIDs
+    f"|[{_KLEIN}]\u00ad[{_GROSS}]"  # „Rheda­Wiedenbrück“, „Sanktions­VO“
+    f"|[{_GROSS}]\u00ad[{_GROSS}][{_KLEIN}]"  # „E­Mail“, „IT­Sicherheit“, „PAK­Belastungen“
+    "|-\u00ad|\u00ad-"  # „Martin­Luther-­Straße“
+    "|[^\\W\\d_]\u00ad\\s*(?:und|oder|bzw|sowie)\\b"  # Ergänzungsstrich „Mehr­ und Minderkosten“, „Bewerber­\nbzw.“
+    f"|\\b(?:und|oder|bzw\\.|sowie)\\s+\u00ad[{_KLEIN}]"  # „und ­reinigung“
+)
+
+
+def ohne_unsichtbare(text: str) -> str:
+    """Text ohne weiche Trennstriche und Zeichen ohne Breite (Silben über einen weichen Zeilenumbruch verbunden)."""
+    if not text:
+        return text
+    return UNSICHTBAR.sub("", UNSICHTBAR_ZWISCHEN_LEER.sub("", WEICH_UMBRUCH.sub("", text)))
+
+
+def weich_als_bindestrich(text: str | None) -> bool:
+    """True, wenn der Text U+00AD als sichtbaren Bindestrich verwendet (``WEICH_ALS_BINDESTRICH``)."""
+    if not text or "\u00ad" not in text:
+        return False
+    return bool(WEICH_ALS_BINDESTRICH.search(text))
+
+
+def trennstriche_aufgeloest(text: str, als_bindestrich: bool | None = None) -> str:
+    """Weiche Trennstriche eines eForms- oder PDF-Texts: als „-“, wenn der Text sie als Bindestrich verwendet (``als_bindestrich``,
+    sonst aus dem Text selbst erkannt), sonst wie ``ohne_unsichtbare``; Zeichen ohne Breite fallen immer weg."""
+    if not text:
+        return text
+    if als_bindestrich is None:
+        als_bindestrich = weich_als_bindestrich(text)
+    if als_bindestrich and "\u00ad" in text:
+        text = re.sub("-\u00ad|\u00ad-", "-", text).replace("\u00ad", "-")
+    return ohne_unsichtbare(text)
+
 
 def volltext_bereinigt(text: str) -> str:
     """Volltext ohne Bedienwörter der Quellseite und mit aufgelösten HTML-Entitäten (``&amp;`` bei evergabe-online)."""
     if ENTITAET.search(text):
         text = html_modul.unescape(text)
+    text = ohne_unsichtbare(text)  # 11.12.2026: auch für Seitentexte, die nicht über ``html_hilfen.bekanntmachung`` kommen
     text = BSR_BEDIENUNG.sub("", text)
     zeilen = [BEDIENVORSPANN.sub("", z) for z in text.split("\n") if not BEDIENZEILE.match(z.strip())]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(zeilen)).strip()
@@ -588,6 +700,20 @@ class Bekanntmachung(BaseModel):
             self.volltext = volltext_bereinigt(self.volltext) or None
             if not self.volltext:
                 self.volltext_quelle = None
+        elif self.volltext:
+            # eForms (doe) und PDF (11.12.2026): weiche Trennstriche je nach Verwendung im Text (``trennstriche_aufgeloest``); die
+            # Anzeigefassung und bei eForms die Beschreibungen derselben Bekanntmachung folgen der Entscheidung für den Volltext
+            bindestrich = weich_als_bindestrich(self.volltext)
+            self.volltext = trennstriche_aufgeloest(self.volltext, bindestrich).strip() or None
+            if self.volltext_html:
+                self.volltext_html = trennstriche_aufgeloest(self.volltext_html, bindestrich)
+            if self.volltext_quelle == "eforms":
+                for name in ("kurzbeschreibung", "langbeschreibung", "leistungstext"):
+                    wert = getattr(self, name)
+                    if wert and UNSICHTBAR.search(wert):
+                        setattr(self, name, trennstriche_aufgeloest(wert, bindestrich).strip() or None)
+            if not self.volltext:
+                self.volltext_quelle, self.volltext_html = None, None
         if self.auftraggeber is not None:
             for name in ("strasse", "ort"):
                 wert = getattr(self.auftraggeber, name)

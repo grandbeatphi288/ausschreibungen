@@ -199,7 +199,9 @@ _AN_STOPP = re.compile(
     r"Publikationsdatum|Ort der Ausführung|Auftragswert|Wert des|Telefon|Tel\.|E-Mail|www\.|Auftragsgegenstand|Leistungsart|Firmensitz|zurück|nach oben|"
     r"Klicken Sie|\d{1,2}\.\d{1,2}\.\d{2,4}|[A-ZÄÖÜ][\wäöüß\-]+,\s+den\b|Auftrag erteilt|Auftragserteilung|Vertragsbeginn|"
     # 10.12.2026: NOLIS „MaBo GmbH, Neustrelitz Zuschlagserteilung am …“, RIB „… GmbH Formular(e) V_341F …“, service.bund „… Es handelt sich um …“
-    r"Zuschlag(?:s)?erteilung|Zuschlag für|Formular\(e\)|Es handelt sich)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
+    r"Zuschlag(?:s)?erteilung|Zuschlag für|Formular\(e\)|Es handelt sich|"
+    # 11.12.2026 (Probelauf Nachzug): hirsch-woelfl „… GmbH Veröffentlicht am …“, kommunal-sonstige „… GmbH Voraussichtlicher Beginn …“
+    r"Veröffentlicht\b|Voraussichtliche[rnms]?\b)|\s*;\s*(?=Firmensitz|Gewerk)", re.I)
 _STRASSE = r"(?i:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|markt)"
 # Ende der Namenszeile (cosinex-Seite, siehe ``_COSINEX_NAME``); kein Leerraum, damit das Zusammenfassen der Leerzeichen es nicht schluckt
 _ZEILENENDE = "⁣"
@@ -221,7 +223,7 @@ _AN_ANSCHRIFT = re.compile(
     r"\s[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?\s\d{1,4}[a-z]?\b)"
     r"|\s*,?\s*(?=(?:D-)?\d{5}\s+[A-ZÄÖÜ])")
 _AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:D-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
-                         r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/[A-ZÄÖÜ][\w\-]+)?)")
+                         r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/(?!OT\b)[A-ZÄÖÜ][\w\-]+)?)")  # nicht „Laage/OT“
 # Beiwort einer Straße aus Beiwort und Straßenwort („Vogel-Bau GmbH Dinglinger Hauptstraße 5“, „Georg Völz GmbH Hastedter Heerstraße“,
 # „… Fußbodentechnik, Alte Landstraße 3“, „… Knierim Hinterer Mühlweg 2“): nur hinter Rechtsform oder Komma bzw. als typisches
 # Beiwort, damit „Metallbau Dräger Sterkenhofweg 24“ den Namen behält (Probelauf Bestand 10.12.2026, rund 80 Namen)
@@ -238,14 +240,24 @@ _RECHTSFORM = re.compile(r"\b(?:GmbH|mbH|AG|KG|e\.\s?K\.|GbR|OHG|UG|eG|e\.\s?V\.
 _AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?)$")
 
 
+def _ort_bekannt(name: str) -> bool:
+    from ausschreibungen.geo import lade_verzeichnis
+
+    return bool(lade_verzeichnis().kandidaten(name))
+
+
 def _an_name_ort(name: str) -> tuple[str, str | None]:
     """„S-F Straßenbau GmbH, Mühbrook“, „Lambach & Haase GmbH; Mielkendorf“: Ort hinter Komma bzw. Semikolon ohne PLZ."""
     if ";" in name:
         name, rest = (t.strip() for t in name.split(";", 1))
         if re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?", rest) and rest not in _KEIN_ORT:
             return name, rest
-    if (m := _AN_ORT_HINTEN.match(name)) and not _RECHTSFORM.search(m.group("o")) and _RECHTSFORM.search(m.group("n")) and m.group("o") not in _KEIN_ORT:
-        return m.group("n").strip(" ,;"), m.group("o")
+    if (m := _AN_ORT_HINTEN.match(name)) and not _RECHTSFORM.search(m.group("o")) and m.group("o") not in _KEIN_ORT:
+        # ohne Rechtsform nur ein bekannter Ort hinter zwei Wörtern bzw. einem längeren („Mezger Bau, Hüttlingen“, „Bortolazzi,
+        # Bopfingen“, „Brandt&Brandt, Munkbrarup“; Probelauf Nachzug 11.12.2026), nicht „Agrarservice Lohnunternehmen, Mario Tschaut“
+        n = m.group("n")
+        if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 6) and "," not in n and _ort_bekannt(m.group("o"))):
+            return m.group("n").strip(" ,;"), m.group("o")
     hälfte = name.split()
     if len(hälfte) % 2 == 0 and hälfte[: len(hälfte) // 2] == hälfte[len(hälfte) // 2:]:
         name = " ".join(hälfte[: len(hälfte) // 2])  # „Eurofins … GmbH Eurofins … GmbH“
@@ -338,28 +350,69 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
             abschnitt = abschnitt[: s.start()]
         abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–"))
         abschnitt = re.split(r"\sName\s*:?\s+(?=[A-ZÄÖÜ0-9])", abschnitt)[-1]  # „Planungsleistungen nach § 34 HOAI Name Lemke-Uphaus GmbH“
-        if re.match(r"(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*\d", abschnitt):
-            continue  # nur die Anschrift, der Name stand vor der Beschriftung („Leipp Tief- und Straßenbau / Beauftragtes Unternehmen Robert-Bosch-Straße 5“)
-        a = _AN_ANSCHRIFT.search(abschnitt)
-        name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
-        if re.match(r"\s*,?\s*(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d", rest):
-            name = _AN_STRASSE_BEIWORT.sub("", name.rstrip())
-        name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
-        name = auftragnehmer_name(name) or ""
-        if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
-                or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name))):
-            continue
-        kern = re.sub(r"[^a-z0-9äöüß]", "", name.lower())
-        if kern in gesehen:
-            continue
-        gesehen.add(kern)
-        po = next((p for p in _AN_PLZ_ORT.finditer(rest) if re.search(r"[a-zäöüß]", p.group(2)) and p.group(2) not in _KEIN_ORT), None)
-        ort = po.group(2) if po else ort_hinten
-        los = (m.group("los") or "").strip(" ,") or None
-        aus.append(Auftragnehmer(name=name, plz=po.group(1) if po else None, ort=ort, los_nr=los))
+        # Thüringer Vordruck (kommunal-verwaltungsportal, 11.12.2026): „AIT – Ingenieurbau Thüringen GmbH Name des Unternehmens …“
+        abschnitt = re.sub(r"\s*\bName des (?:beauftragten )?Unternehmens\b", "", abschnitt)
+        los_label = (m.group("los") or "").strip(" ,") or None
+        for teil, los in an_lose_teilen(abschnitt) or [(abschnitt, los_label)]:
+            if (a := _an_eintrag(teil, los, gesehen)) is not None:
+                aus.append(a)
         if len(aus) >= 20:
             break
     return auftragnehmer_liste(aus)
+
+
+# Mehrere Unternehmen mit Losen in einem Feld (Probelauf Nachzug 11.12.2026): hinter dem Namen („ASS Einrichtungssysteme GmbH – Los 1 &
+# Los 5 Firma FLS Lernräume GmbH – Los 3 & Los 7“, kommunal-hirsch-woelfl) bzw. davor („Los 10 – Holz & Raum (Innentüren) Los 11 – Benter
+# Maler GmbH (Maler- und Bodenbelagsarbeiten) Los 12 – TILES ART (Fliesenarbeiten)“, kommunal-sonstige). Zusammengezogen war das ein Name.
+_LOS_NR = r"\d{1,3}(?:\.\d{1,2})?"
+_LOS_NACH = re.compile(r"\s+[–-]\s*(Lose?\s+" + _LOS_NR + r"(?:\s*(?:&|,|und|u\.)\s*(?:Los\s+)?" + _LOS_NR + r")*)(?=\s|$)")
+_LOS_VOR = re.compile(r"(?:^|\s)Lose?\s+(" + _LOS_NR + r"(?:\s*(?:&|,|und|u\.)\s*(?:Los\s+)?" + _LOS_NR + r")*)\s*[–:-]\s+")
+_GEWERK_KLAMMER = re.compile(r"\s*\((?![^)]*\b(?:GmbH|mbH|AG|KG|GbR)\b)[^()]*\)\s*$")
+
+
+def an_lose_teilen(abschnitt: str) -> list[tuple[str, str]] | None:
+    """(Teil, Los) je Unternehmen, wenn ein Feld mehrere Unternehmen mit Losen nennt (mindestens zwei Losmarken, siehe oben); sonst None.
+    Was hinter der letzten Marke „Name – Los n“ steht, gehört zu keinem Los und fällt weg."""
+    nach = list(_LOS_NACH.finditer(abschnitt))
+    if len(nach) >= 2:
+        teile, start = [], 0
+        for m in nach:
+            for nr in re.findall(_LOS_NR, m.group(1)):
+                teile.append((abschnitt[start: m.start()], nr))
+            start = m.end()
+        return teile
+    vor = list(_LOS_VOR.finditer(abschnitt))
+    if len(vor) >= 2:
+        teile = [(abschnitt[: vor[0].start()], None)] if abschnitt[: vor[0].start()].strip() else []
+        for i, m in enumerate(vor):
+            for nr in re.findall(_LOS_NR, m.group(1)):  # „Los 2 und Los 3: Tecpoles GmbH“ (hhva.de)
+                teile.append((abschnitt[m.end(): vor[i + 1].start() if i + 1 < len(vor) else len(abschnitt)], nr))
+        return teile
+    return None
+
+
+def _an_eintrag(abschnitt: str, los: str | None, gesehen: set) -> Auftragnehmer | None:
+    """Ein Unternehmen aus dem Text hinter der Beschriftung: Name bis zur Anschrift, PLZ und Ort dahinter."""
+    abschnitt = _AN_VORSPANN.sub("", abschnitt.strip(" :;-–&,"))
+    if re.match(r"(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*\d", abschnitt):
+        return None  # nur die Anschrift, der Name stand vor der Beschriftung („Leipp Tief- und Straßenbau / Beauftragtes Unternehmen Robert-Bosch-Straße 5“)
+    a = _AN_ANSCHRIFT.search(abschnitt)
+    name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
+    if re.match(r"\s*,?\s*(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d", rest):
+        name = _AN_STRASSE_BEIWORT.sub("", name.rstrip())
+    if los is not None:
+        name = _GEWERK_KLAMMER.sub("", name)  # „Benter Maler GmbH (Maler- und Bodenbelagsarbeiten)“
+    name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
+    name = auftragnehmer_name(name) or ""
+    if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
+            or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name))):
+        return None
+    kern = (re.sub(r"[^a-z0-9äöüß]", "", name.lower()), los)
+    if kern in gesehen:
+        return None
+    gesehen.add(kern)
+    po = next((p for p in _AN_PLZ_ORT.finditer(rest) if re.search(r"[a-zäöüß]", p.group(2)) and p.group(2) not in _KEIN_ORT), None)
+    return Auftragnehmer(name=name, plz=po.group(1) if po else None, ort=po.group(2) if po else ort_hinten, los_nr=los)
 
 
 # Auftragswert (07.12.2026; 10.12.2026 neu gefasst nach der Stichprobe von 1.253 Vergaben ohne und 292 mit Wert, je Quelle bis 25).
@@ -597,10 +650,41 @@ def bestand_fuellen(url: str, probe: bool = False, melden=lambda _: None) -> dic
     return dict(zaehler)
 
 
+def an_quellfelder_mit_text() -> frozenset[str]:
+    """Quellen, deren Parser die Auftragnehmer aus eigenen Feldern setzt und deren alter Textleser sie ergänzt haben kann: doe
+    (eForms-Gewinner), cosinex (Verfahrensangaben, 10.12.2026). Fällt bei der Bereinigung ein Eintrag weg, liest der Bestand den Text neu."""
+    from ausschreibungen.importer.volltext import COSINEX
+
+    return frozenset({"doe"} | COSINEX)
+
+
+def an_quellfelder_ohne_text() -> frozenset[str]:
+    """Quellen, deren Auftragnehmer nur aus Feldern stammen, nie aus dem Text (11.12.2026): die eva-Bieterportale (``awardedSuppliers`` der
+    Zuschlagsantwort, ``crawler/eva_bieterportal.py``). Ihr Text nennt keinen Gewinner; der Bestand bereinigt nur."""
+    from ausschreibungen.crawler.instanzen import EVA
+
+    return frozenset(EVA)
+
+
+def _kern(text: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]", "", html.unescape(text).lower())
+
+
+def an_ohne_textbeleg(liste: list[Auftragnehmer], text: str | None) -> bool:
+    """True, wenn ein Name im Text nicht vorkommt: dann stammt er nicht vom Textleser, sondern aus Feldern der Quelle bzw. aus einem
+    Zuschlag derselben GUID (Schutz für Quellen, die ``an_quellfelder_*`` nicht kennt; 11.12.2026)."""
+    kern_text = _kern(text or "")
+    return any(_kern(a.name) not in kern_text for a in liste)
+
+
 def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: None) -> dict[str, int]:
     """Auftragnehmer im Bestand neu bestimmen (07.12.2026, nach der Bereinigung): doe behält die eForms-Gewinner, die cosinex-Quellen
     (10.12.2026) die der Verfahrensangaben, jeweils bereinigt (ohne verbliebene → aus dem Text); die übrigen Quellen lesen ihren Text neu. Jede Änderung als ``AENDERUNG {json}`` mit
-    altem und neuem Wert (Grundlage einer Rücknahme). ``probe`` schreibt nichts."""
+    altem und neuem Wert (Grundlage einer Rücknahme). ``probe`` schreibt nichts.
+
+    11.12.2026 (Probelauf: 587 Gewinner der eva-Bieterportale geleert): Auftragnehmer, die nicht aus dem Text stammen, werden nur bereinigt,
+    nie aus dem Text ersetzt oder geleert – die eva-Bieterportale (``an_quellfelder_ohne_text``), die per Deeplink übernommenen Gewinner der
+    Zuschlagsmeldungen (``zuschlag.ist_ziel``) und jeder Eintrag, dessen Name im Text nicht vorkommt (``an_ohne_textbeleg``)."""
     import json
     from collections import Counter
 
@@ -612,11 +696,9 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     from ausschreibungen.model.tabellen import BekanntmachungZeile as B
     from ausschreibungen.model.tabellen import modell_aus_zeile, zeile_aus_modell
     from ausschreibungen.importer import zuschlag
-    from ausschreibungen.importer.volltext import COSINEX
 
-    # Auftragnehmer aus Feldern der Quelle (eForms-Gewinner bzw. seit 10.12.2026 die cosinex-Verfahrensangaben, gesetzt beim
-    # Import/Reparse) bleiben, nur bereinigt; die übrigen Quellen haben sie aus dem Text und lesen ihn neu
-    eigene_felder = {"doe"} | COSINEX
+    mit_text = an_quellfelder_mit_text()
+    ohne_text = an_quellfelder_ohne_text()
     zaehler: Counter = Counter()
     engine = db.engine_fuer(url)
     try:
@@ -630,14 +712,19 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                         with sitzung.no_autoflush:
                             modell = modell_aus_zeile(zeile)
                             text = echter_text(modell.volltext_html) if MARKE in (modell.volltext_html or "") else modell.volltext
-                            # 11.12.2026: Zuschlagsmeldungen mit Deeplink tragen die Unternehmen aus dem Zuschlag derselben GUID
-                            # (``zuschlag.py``), nicht aus ihrem Text: bleiben wie doe/cosinex
-                            eigen = zeile.quelle in eigene_felder or zuschlag.ist_ziel(zeile.quelle, zeile.bekanntmachungsart, zeile.vergabeunterlagen_url)
-                            bisher = modell.auftragnehmer if eigen else []
-                            liste = auftragnehmer_liste(bisher)
-                            if text and (not liste or len(liste) < len(bisher)):
-                                # doe/cosinex: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
-                                liste = auftragnehmer_aus_text(text) or liste
+                            bisher = modell.auftragnehmer
+                            if zeile.quelle in mit_text:
+                                liste = auftragnehmer_liste(bisher)
+                                if text and (not liste or len(liste) < len(bisher)):
+                                    # doe/cosinex: fiel ein Eintrag weg, stammte er meist aus dem Text (alter Leser) → Text neu lesen
+                                    liste = auftragnehmer_aus_text(text) or liste
+                            elif bisher and (zeile.quelle in ohne_text or an_ohne_textbeleg(bisher, text)
+                                             # Zuschlagsmeldungen mit Deeplink: Unternehmen aus dem Zuschlag derselben GUID (``zuschlag.py``)
+                                             or zuschlag.ist_ziel(zeile.quelle, zeile.bekanntmachungsart, zeile.vergabeunterlagen_url)):
+                                liste = auftragnehmer_liste(bisher)  # nicht aus dem Text: nur bereinigen
+                                zaehler["aus_feldern_behalten"] += 1
+                            else:
+                                liste = auftragnehmer_aus_text(text) if text else []
                             neu = [a.model_dump(mode="json") for a in liste] or None
                             if neu == alt:
                                 continue
