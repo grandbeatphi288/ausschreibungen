@@ -262,9 +262,20 @@ _AN_FELD = (r"größe\s+des\s+wirtschaftsteilnehmers|nationale\s+identifikations
 _AN_ROLLE = r"(?:auftragnehmer(?:in)?|firma|bieter(?:in)?|unternehmen|name|bezeichnung|anschrift|ort|land|plz|straße|zuschlagsempfänger)"
 _AN_GROESSE = r"(?:kleinst|kleines|kleine|mittleres|mittlere|großes|große|groß)[\s-]*unternehmen|kleinstunternehmen|großunternehmen|kmu"
 _STRASSE_WORT = r"(?i:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad)"
+# Feldbezeichnungen der Formulare und Tabellenköpfe, die nie ein Firmenname sind (Befund 14.12.2026): leeres Feld „Name des beauftragten
+# Unternehmens:“, dahinter gleich „Verfahrensart: Verhandlungsvergabe …“ (DLR über doe 96199/96200 und service-bund 127224/127225, § 30
+# UVgO), der Vordruck selbst („c) Verfahrensart,“, kommunal-ikiss 139386), Tabellenkopf „Gewerk Firma Auftragssumme (brutto)“ bzw.
+# „… Summe“ (ratssysteme-allris 152456, ratssysteme-sessionnet 152726). ``felder.auftragnehmer_aus_text`` überspringt ein Feld, das mit
+# einer dieser Bezeichnungen und Doppelpunkt beginnt; hier fällt ein Name weg, der nur aus einer Bezeichnung besteht
+AN_FELDNAME = (r"(?:verfahrensart|vergabeverfahren|verfahren|vergabeart|ausschreibungsart|art\s+(?:des\s+auftrags|der\s+(?:vergabe|leistung|auftragsvergabe)"
+               r"|und\s+umfang(?:\s+der\s+leistung(?:en)?)?)|auftragsart|vergabeordnung|ausschreibungsweite|angebots(?:end)?summe|auftragssumme|gesamtsumme"
+               r"|endsumme|summe|auftragswert|wert|betrag|preis|auftraggeber(?:in)?|vergabestelle|beschaffungsstelle|ausschreibende\s+stelle|telefon|"
+               r"telefax|e-?mail(?:-adresse)?|kontakt|ansprechpartner(?:in)?|datum|zeitraum(?:\s+der\s+(?:leistungserbringung|ausführung))?"
+               r"|leistungszeitraum|ausführungszeitraum|ort\s+der\s+(?:ausführung|leistungserbringung)|erfüllungsort|leistung|gewerk|los|cpv(?:-code)?"
+               r"|nuts(?:-code)?|vergabenummer|aktenzeichen|auftragsgegenstand|kurzbeschreibung|beschreibung|status|bemerkung(?:en)?|hinweis(?:e)?)")
 _AN_NICHT_NAME = re.compile(
-    r"(?i)^(?:\(?\s*(?:" + _AN_FELD + r")\b.*|" + _AN_ROLLE + r"(?:\s*[,/]\s*" + _AN_ROLLE + r")*|(?:" + _AN_GROESSE + r")"
-    r"|\(\s*(?:name|firma|bezeichnung)\b[^)]*\)?|gebr|joh|fa|dipl"
+    r"(?i)^(?:\(?\s*(?:" + _AN_FELD + r")\b.*|" + _AN_ROLLE + r"(?:\s*[,/]\s*" + _AN_ROLLE + r")*|(?:" + _AN_GROESSE + r")|" + AN_FELDNAME
+    + r"|\(\s*(?:name|firma|bezeichnung)\b[^)]*\)?|gebr|joh|fa|dipl"
     r"|(?:de|at|ch)[\s\-]?\d[\s\d.\-]*|hr\s?[ab]\s*\d.*|[\wäöüß.\-]*" + _STRASSE_WORT + r"\s*\d+\s*[a-z]?"
     # nur Anschrift mit Vorwort („Am Spargelacker 9-10“, 10.12.2026)
     r"|(?:am|an\s+der|an\s+den|auf\s+dem|auf\s+der|im|in\s+der|in\s+den|zum|zur)\s+[\wäöüß\-]+\s+\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4})?)$"
@@ -286,7 +297,10 @@ _RECHTSFORM = r"(?:GmbH|mbH|AG|KG|SE|e\.\s?K\.?|GbR|OHG|UG|eG|e\.\s?V\.|Inc\.|Lt
 # GmbH“ – vor dem Namen nur Bruchstücke der Leistung (Wort mit Bindestrich, „…arbeiten“), nur hinter einer Nummer
 _AN_DAVOR = re.compile(r"^(?:\d{1,2}\s+(?:[A-ZÄÖÜ][\wäöüß]*-,?\s+(?:(?:u\.|und|\+)\s+)?)+(?:[A-ZÄÖÜ][\wäöüß]*arbeiten\s+)?(?=[A-ZÄÖÜ])"
                        r"|\d{1,2}\s+[A-ZÄÖÜ][\wäöüß]*arbeiten\s+(?=[A-ZÄÖÜ])|(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
-                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*)")
+                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*"
+                       # Befund 14.12.2026: Bieternummer der Quelle („Bieter 2 - VS Vereinigte Spezialmöbelfabriken GmbH …“, „Bieter 10 Fliesenbau24GmbH“,
+                       # doe, 6 Namen) und Tabellenkopf „Firma, Ort“ vor dem Namen („Ort Henkel GmbH“, ratssysteme-sessionnet 155532/156833, 4 Namen)
+                       r"|Bieter\s+\d{1,3}\s*[-–:]?\s*(?=\S)|Ort\s+(?=[A-ZÄÖÜ].*\b" + _RECHTSFORM + r"(?![\wäöü])))")
 _MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
 # Folgefeld dahinter: „… GmbH Keine Angabe“, „… GmbH August“, „… Zuschlagserteilung am“ (NOLIS), „BaBaTec GmbH Datum“, Telefon
 # „Ferrovac AG +41 44 273 16 38“
@@ -559,14 +573,38 @@ def _an_kern(text: str) -> str:
     return re.sub(r"[^a-z0-9äöüß]", "", html_modul.unescape(text or "").lower())
 
 
+def _rollen_vertauscht(a: Auftragnehmer, auftraggeber_name: str) -> bool:
+    """Behörde als Gewinner, weil die Quelle Auftraggeber und Gewinner vertauscht (siehe ``_AN_BEHOERDE_ALS_AG``)."""
+    if _AN_RF_WORT.search(a.name):
+        return False
+    if _AG_PRUEFSTELLE.search(auftraggeber_name):
+        return bool(_AN_OEFFENTLICH.search(a.name))
+    return bool(_AG_RECHTSFORM.search(auftraggeber_name) and _AN_BEHOERDE_ALS_AG.search(a.name))
+
+
+# Vertauschte Rollen in eForms (Befund 14.12.2026): doe 159424 nennt als Beschaffer die „Vergabekammer Südbayern bei der Regierung von
+# Oberbayern“ und als Bieter die „Gemeinde Kochel a.See“ (Gigabit-Konzession der Gemeinde); doe 32540 (Auftragsänderung) als Beschaffer
+# „Linkamp Gmbh“ und als Bieter „Kreis Recklinghausen, der Landrat“ (Schadstoffsanierung des Kreises). Der Gewinner ist dann in Wahrheit der
+# Auftraggeber; er fällt weg (der wahre Gewinner steht nirgends bzw. ist der falsche Auftraggeber, der bleibt, wie die Quelle ihn nennt).
+# Nur in zwei engen Fällen: Auftraggeber ist eine Prüfstelle (``_AG_PRUEFSTELLE``; ein Ministerium vergibt zu Recht an eine Hochschule) und
+# der Gewinner eine Behörde ohne Rechtsform;
+# Auftraggeber mit Rechtsform und der Gewinner in der Amtsbezeichnung eines Auftraggebers („…, der Landrat“, „Landratsamt …“). Eine
+# Hochschule bzw. ein Klinikum als Gewinner einer GmbH bleibt (doe 27324 „Universitätsklinikum Ulm“, service-bund 131072).
+_AN_BEHOERDE_ALS_AG = re.compile(r"(?i)\bder\s+(?:landrat|landrätin|oberbürgermeister(?:in)?|bürgermeister(?:in)?|oberkreisdirektor)\b"
+                                 r"|^(?:landratsamt|kreisverwaltung|stadtverwaltung|gemeindeverwaltung|kreisausschuss|magistrat\s+der)\b")
+_AG_PRUEFSTELLE = re.compile(r"(?i)\bvergabekammer\b|\bvergabesenat\b|vergabeprüfstelle|nachprüfungs(?:stelle|behörde)|überprüfungsstelle|\bbundeskartellamt\b")
+_AG_RECHTSFORM = re.compile(r"\b(?:(?i:gmbh|mbh|ggmbh)|AG|KG|SE|GbR|OHG|UG)(?![\wäöü])")
+
+
 def ohne_auftraggeber(liste: list[Auftragnehmer], auftraggeber_name: str | None) -> list[Auftragnehmer]:
     """Liste ohne Einträge, die der Auftraggeber selbst sind (``_AN_OEFFENTLICH``, siehe oben): Name gleich dem Auftraggeber oder ihn
-    enthaltend, eine Behörde bzw. Körperschaft, keine Rechtsform."""
+    enthaltend, eine Behörde bzw. Körperschaft, keine Rechtsform; ohne Behörden bei vertauschten Rollen (``_rollen_vertauscht``, 14.12.2026)."""
     ag = _an_kern(auftraggeber_name)
     if len(ag) < 6:
         return liste
     return [a for a in liste
-            if not (ag in _an_kern(a.name) and _AN_OEFFENTLICH.search(a.name) and not _AN_RF_WORT.search(a.name))]
+            if not (ag in _an_kern(a.name) and _AN_OEFFENTLICH.search(a.name) and not _AN_RF_WORT.search(a.name))
+            and not _rollen_vertauscht(a, html_modul.unescape(auftraggeber_name))]
 
 
 class Los(BaseModel):

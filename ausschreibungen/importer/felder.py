@@ -16,6 +16,7 @@ from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
 from ausschreibungen.model.schema import (
     _AN_AUS_ORT,
+    AN_FELDNAME,
     AUFTRAGSWERT_MINDEST,
     CPV_ABTEILUNGEN,
     Adresse,
@@ -189,6 +190,7 @@ def adresse_aus_text(text: str, auftraggeber_name: str, gueltig=None) -> tuple[s
 
 _AN_LABEL = re.compile(
     r"(?i:name\s+und\s+anschrift\s+des\s+(?:haupt)?auftragnehmers(?:\s+bezeichnung)?|name\s+des\s+(?:beauftragten\s+unternehmens|auftragnehmers|erfolgreichen\s+bieters)"
+    r"(?:\s+mit\s+anschrift)?"  # kommunal-ikiss 139386: „Name des beauftragten Unternehmens mit Anschrift: Firstcom Europe AG, Damme“ (14.12.2026)
     # „Beauftragtes Unternehmen (Name und Firmensitz):“ (Amt Schenefeld, 10.12.2026: 31 Vergaben hießen „(Name und“)
     r"|(?:beauftragte[sn]?|beauftr\.)\s+unternehmen(?:s)?(?:\s*\((?:name|firma|bezeichnung)[^)]{0,40}\))?(?:\s+name)?|zuschlagsempfänger|firmenname(?=\s*:)"
     # TED-Formular (deutsche-evergabe, 21 Vergaben ohne Auftragnehmer, 13.12.2026): „V.2.3) Name und Anschrift des Wirtschaftsteilnehmers,
@@ -241,6 +243,10 @@ _AN_STRASSE_BEIWORT = re.compile(
 _AN_STRASSE_BEIWORT_ZUSATZ = re.compile(
     r"^(?P<n>.*\b(?:Direktion|Niederlassung|Zweigniederlassung|Filiale|Bereich|Region|NL)\s+[A-ZÄÖÜ][\wäöüß\-]*)\s+[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)$")
 _AN_VORSPANN = re.compile(r"^(?:(?:Bezeichnung|Name|Firma(?:/Bezeichnung)?|Fa\.)\s*:?\s+)+", re.I)
+# Leeres Feld: hinter der Beschriftung folgt gleich die nächste („Name des beauftragten Unternehmens: Verfahrensart: Verhandlungsvergabe
+# ohne Teilnahmewettbewerb nach UVgO Art und Umfang …“, DLR über doe und service-bund, Befund 14.12.2026: Gewinner „Verfahrensart“)
+# Nicht „Gewerk:“, „Los:“, „Leistung:“, „Preis:“: dahinter kann der Name noch folgen („1. Preis: …“ bei Wettbewerben)
+_AN_FELD_LEER = re.compile(r"^[\s:;,–-]*(?:[a-h]\)\s*)?(?!(?:gewerk|los|leistung|preis)\s*:)" + AN_FELDNAME + r"\s*:", re.I)
 _AN_KEIN_NAME = re.compile(r"^(?:keine|kein|siehe|entfällt|n\.\s?a\.|nicht|wird|wurde|ist|sind|der|die|das|den|dem|des|ein|eine|vergabe|auftrag|los\s+\d|"
                            r"\(nur|datum|gemeinde|stadt|landkreis|kreis|amt|samtgemeinde|verbandsgemeinde|gewerk)\b|_{3,}|\.{4,}|…|:", re.I)
 _KEIN_ORT = frozenset({"Ort", "Straße", "Strasse", "Hausnummer", "PLZ", "Deutschland", "Telefon", "Name", "Land", "Größe", "Amtsgericht", "Registergericht",
@@ -418,6 +424,8 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
         if (weiter := _AN_LABEL.search(abschnitt, 1)) is not None:
             abschnitt = abschnitt[: weiter.start()]
         abschnitt = _AN_HINWEIS.sub("", abschnitt, count=1)
+        if _AN_FELD_LEER.match(abschnitt):
+            continue  # das Feld ist leer, die nächste Beschriftung folgt (14.12.2026)
         # Formularfeld „Bezeichnung“ (Datenservice-PDF, 13.12.2026: „Bezeichnung elektro-ahrens Postanschrift …“, „win gGmbH“, „rasterclean“):
         # dort darf der Name klein beginnen
         feld = (re.match(r"\s*:?\s*Bezeichnung\s+\S", abschnitt) is not None
@@ -787,7 +795,7 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     from collections import Counter
 
     from sqlalchemy import null as sa_null
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
     from sqlalchemy.orm import Session
 
     from ausschreibungen.model import db
@@ -802,11 +810,16 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
     engine = db.engine_fuer(url)
     try:
         with Session(engine) as sitzung:
-            ids = list(sitzung.scalars(select(B.id).where(B.bekanntmachungsart == "vergabebekanntmachung").order_by(B.id)))
+            # 14.12.2026: auch übrige Bekanntmachungen, die schon Auftragnehmer tragen (doe-Auftragsänderungen „berichtigung“, 2.670 Zeilen,
+            # darunter 5 mit der Vergabestelle „SIB Fachverwaltung E-Vergabe“ als Gewinner); ohne Auftragnehmer bleiben sie unberührt
+            ids = list(sitzung.scalars(select(B.id).where(or_(B.bekanntmachungsart == "vergabebekanntmachung", B.auftragnehmer.is_not(None)))
+                                       .order_by(B.id)))
             for beginn in range(0, len(ids), STAPEL):
                 for zeile in sitzung.scalars(select(B).where(B.id.in_(ids[beginn : beginn + STAPEL]))):
                     zaehler["geprueft"] += 1
                     alt = zeile.auftragnehmer or None
+                    if zeile.bekanntmachungsart != "vergabebekanntmachung" and alt is None:
+                        continue  # JSON-null
                     try:
                         with sitzung.no_autoflush:
                             modell = modell_aus_zeile(zeile)

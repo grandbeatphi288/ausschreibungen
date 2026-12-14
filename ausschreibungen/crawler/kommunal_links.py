@@ -3510,7 +3510,11 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
         titel_vorspann=r"Beschraenkte Ausschreibung ohne Teilnehmerwettbewerb Stadt Neudenau\s*"),)),
 ))
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
-    Stelle("stadt-bad-harzburg.de", "Stadt Bad Harzburg", "NI", (_ik18("/B%C3%BCrgerservice/Ver%C3%B6ffentlichung-von-Auftr%C3%A4gen/", art="vergabebekanntmachung"),)),
+    # Bad Harzburg (Befund 14.12.2026): die Liste steht jetzt nur noch unter „…-nach-der-VOB-A-UVgO-VgV/“; die alte Adresse
+    # „/Bürgerservice/Veröffentlichung-von-Aufträgen/“ zeigt die Übersicht „Bürgerservice“ (HTTP 200, 0 Einträge), deshalb seit dem
+    # Einspielen der Welle 46 keine einzige Zeile. Einträge = VHB-Formblatt 341 als ``/media/custom/….PDF`` (Quell-ID = Datei)
+    Stelle("stadt-bad-harzburg.de", "Stadt Bad Harzburg", "NI", (_ik18("/B%C3%BCrgerservice/Ver%C3%B6ffentlichung-von-Auftr%C3%A4gen-nach-der-VOB-A-UVgO-VgV/",
+                                                                       art="vergabebekanntmachung"),)),
 ))
 
 # --- Welle 48 (02.12.2026): weitere kleine Kommunen ---

@@ -54,6 +54,7 @@ from ausschreibungen.model.schema import (
     VerfahrensartEforms,
     auftragnehmer_liste,
     auftragswert_aus_auftragnehmern,
+    ohne_auftraggeber,
 )
 
 NS = {
@@ -747,7 +748,8 @@ def bekanntmachung_aus_eforms(
     # Auftragswert bei Vergabebekanntmachungen: BT-161 (Gesamtwert, ``TotalAmount``), sonst die Summe der Gewinner (BT-720 je Los).
     # Befund 10.12.2026: bisher nahm der Leser bei fehlendem oder 0-Gesamtwert das erste Angebot (bei mehreren Losen nur ein Los) und
     # brach bei TotalAmount 0 ganz ab; Platzhalter 0,01/1,00 EUR blieben stehen (734 doe-Vergaben unter 100 EUR, siehe schema).
-    an_liste = auftragnehmer_aus_eforms(wurzel, firmen, echte_lose > 1)
+    # 14.12.2026: Auftraggeber selbst bzw. vertauschte Rollen (doe 159424, 32540) wie im Bestand (``felder.bestand_auftragnehmer_neu``)
+    an_liste = ohne_auftraggeber(auftragnehmer_aus_eforms(wurzel, firmen, echte_lose > 1), auftraggeber_name)
     wert: float | None = None
     for el in wurzel.xpath(".//efac:NoticeResult/cbc:TotalAmount", namespaces=NS):
         wert = _betrag(el)  # negativer bzw. 0-Wert in der Quelle (Befund 10.11.2026): zählt nicht

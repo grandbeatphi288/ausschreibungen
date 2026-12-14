@@ -1,0 +1,26 @@
+# ratssysteme-oparl: Vergabebeschlüsse aus Ratsinformationssystemen mit OParl-Schnittstelle (JSON, OParl 1.0/1.1), Welle 14.12.2026
+# (crawler/ratssysteme_oparl.py). Grundlage: Recherche-Sitzung vom 13.12.2026 (rund 100 lebende OParl-Systeme; Stichproben der
+# Vorlagen 2026 mit den festen Regeln: 254 Vergaben mit Auftragnehmer, vor allem more!rubin bei RLP-Verbandsgemeinden, Dresden,
+# SD.NET RIM bei ekom21). Angebunden: 17 Systeme mit Vergaben in der Stichprobe und im Probelauf; keines davon liest schon ein
+# anderer Ratssystem-Baustein (Konfiguration und Datenbank am 14.12.2026 geprüft). Je System die Bodies, je Body die Vorlagenliste
+# (älteste zuerst: von hinten gelesen), je Vorlage ab 2026 (vier Wochen nach ihrem Datum) mit Vergabe-Betreff der Text im Objekt
+# bzw. das Vorlage-PDF; Bekanntmachung nur mit Auftragnehmer im Beschluss(vorschlag). Hosts desselben Servers (alle *.gremien.info)
+# nur nacheinander, 5 s Abstand. Probelauf 14.12.2026 (Vorlagen 01.01.–16.11.2026): 381 Vergaben, Erstlauf rund 100 min (rund 1.300
+# Anfragen), danach rund 17 min je Nacht (rund 210 Anfragen, fast alle more!rubin). robots.txt sperrt bei Kronberg alles und bei
+# Sögel die PDFs (Testphasen-Freigabe, vermerkt in docs/sperren.md).
+kennung: ratssysteme-oparl
+name: Ratsinformationssysteme (OParl), Vergabebeschlüsse
+basis_url: https://ris.kirchberg-hunsrueck.de/oparl/system
+land: DE
+region: bundesweit (Verbandsgemeinden, Städte, Gemeinden, Landkreise)
+zugangsart: api
+produktfamilie: OParl (more!rubin, SessionNet, SD.NET RIM)
+rate_limit_sekunden: 5.0
+prioritaet: 3
+welle: 64
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: teilweise  # 14.12.2026 je Host abgerufen: more!rubin sperrt nur /config/ und /documents.php, Dresden, Münster, Pirmasens und rim.ekom21.de ohne robots.txt (404); kronberg.ratsinfomanagement.net „Disallow: /“, soegel.ratsinfomanagement.net „Disallow: /*.pdf$“ – Testphasen-Freigabe (robots im Test nicht beachtet, Nutzer 21.11.2026), Abstand 5 s
+befund_datum: 2026-12-14
+befund_quelle: https://ris.kirchberg-hunsrueck.de/oparl/system
+freigabe: testphase
