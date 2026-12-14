@@ -492,7 +492,14 @@ def _an_eintrag(abschnitt: str, los: str | None, gesehen: set, feld: bool = Fals
     name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
     ort_hinten = ort_hinten or ort_aus
     name = auftragnehmer_name(name) or ""
-    if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
+    # Befund 14.12.2026 (fehler1412c, evergabe 108529 „1. Auftragnehmer: Die Glaser GmbH“ wurde leer): seit der Artikel am Namensanfang
+    # bleibt (``schema._AN_DAVOR``), traf ``_AN_KEIN_NAME`` („die …“) den ganzen Namen. Groß geschriebener Artikel mit Rechtsform und ohne
+    # Satzverb ist ein Firmenname
+    firma_mit_artikel = bool(re.match(r"(?:Der|Die|Das)\s+[A-ZÄÖÜ]", name) and _RECHTSFORM.search(name)
+                             and not re.search(r"\s(?:wird|wurde|werden|wurden|ist|sind|hat|haben|erfolgt\w*|erhält|erhielt|an|mit)\s", name))
+    if not firma_mit_artikel and re.match(r"(?:Der|Die|Das)\s+[A-ZÄÖÜ]", name):
+        name = re.sub(r"^(?:Der|Die|Das)\s+", "", name)  # sonst wie bis 1412b ohne Artikel, nie ganz leer
+    if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or (_AN_KEIN_NAME.search(name) and not firma_mit_artikel)
             or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name) or (feld and re.match(r"[a-zäöü]", name)))):
         return None
     kern = (re.sub(r"[^a-z0-9äöüß]", "", name.lower()), los)

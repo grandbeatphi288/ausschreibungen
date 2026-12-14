@@ -8,6 +8,10 @@
 # Pausiert (Nutzerentscheidung 02.12.2026): der Host nimmt seit dem 27.11. jede Nacht nach 20–25 Abrufen keine Verbindung
 # mehr an, am 02.12. auch nicht im Browser des Nutzers; der nächtliche Abruf hielt die Sperre am Leben (docs/sperren.md). Bestand und
 # Adapter bleiben; zurück auf „aktiv“ nur auf Wunsch des Nutzers und nicht aus einer neuen IP-Adresse ohne Zustimmung des Betreibers.
+# Wieder aktiv (Nutzerauftrag 14.12.2026): Der Betreiber ist telefonisch mit dem Crawlen einverstanden, ändert aber nichts an
+# Seite und Vorgehen (die Sperre nach 20–25 Abrufen bleibt). Neuer Sparweg nach der Vorlage des Nutzers, ohne Browser: je
+# Nacht die Suchseite, die Abfrage ohne Filter wie der Browser und ein Gewerk im täglichen Wechsel, höchstens 12
+# Detailseiten (nur Unbekanntes), 45 s Abstand, der erste Fehler beendet den Lauf (crawler/aumass_websuche.py, docs/sperren.md).
 # robots.txt „Disallow: /“: Testphasen-Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), Daten nur im Heimnetz.
 kennung: aumass-websuche
 name: aumass – öffentliche Suche www.aumass.de
@@ -16,10 +20,10 @@ land: DE
 region: Bayern
 zugangsart: html
 produktfamilie: aumass
-rate_limit_sekunden: 30.0
+rate_limit_sekunden: 45.0
 prioritaet: 2
 welle: 19
-status: pausiert
+status: aktiv
 befund_nutzung: eingeschraenkt
 befund_robots: verbot
 befund_datum: 2026-11-21

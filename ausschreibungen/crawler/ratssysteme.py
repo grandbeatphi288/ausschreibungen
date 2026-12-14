@@ -632,7 +632,9 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
         return None  # „Planungsbüro zwei neue Vergabeverfahren durchzuführen“
     name = re.sub(r"^\d{1,2}\.\d{1,2}\.\d{2,4}\s+", "", name)  # „12.11.2026 der GovConnect GmbH“
     # „Bietergemeinschaft“ vor „Bieter“ (10.12.2026: aus „Bietergemeinschaft Omnibus Fischinger GmbH“ wurde „gemeinschaft Omnibus …“)
-    name = re.sub(r"^(?:(?:an|der|die|den|das|dem)\s+)*(?:(?:günstigste[nr]?|wirtschaftlichste[nr]?)\s+)?(?:Bietergemeinschaft|Bieter(?:in)?\b|Firma\b|Fa\.)?\s*",
+    # fehler1412c (ratssysteme-allris 160625): auch „an die Mindestbietende Firma Diaplan GmbH“
+    name = re.sub(r"^(?:(?:an|der|die|den|das|dem)\s+)*(?:(?:günstigste[nr]?|wirtschaftlichste[nr]?|mindestbietende[nr]?|mindestfordernde[nr]?)\s+)?"
+                  r"(?:Bietergemeinschaft|Bieter(?:in)?\b|Firma\b|Fa\.)?\s*",
                   "", name, flags=re.I)
     name = re.sub(r"^(?:Anbieter(?:in)?|Auftragnehmer(?:in)?|Unternehmen)\s+", "", name)  # Welle 61: „an das Unternehmen AWO SPI GmbH“
     if re.match(r"(?:Planungs)?[Bb]üros?\s+", name) and re.search(r"Ingenieur|Architekt|GmbH|mbH|\bAG\b|\bKG\b|Partner", name):
@@ -647,7 +649,11 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     # Befund 14.12.2026: Tabellenkopf statt Name („Gewerk Firma Auftragssumme (brutto)“ ratssysteme-allris 152456, „… Summe“
     # ratssysteme-sessionnet 152726; Kopf „Firma, Ort“ vor dem Namen: „Ort Henkel GmbH“ 155532/156833) – bisher erst in
     # ``schema.auftragnehmer_name`` gefiltert
-    name = re.sub(r"^(?:Ort|Sitz|Anschrift|Auftragssumme|Angebotssumme|Summe)\s+(?=[A-ZÄÖÜ].*\b" + _RF + r"(?![\wäöü]))", "", name)
+    # fehler1412c (ratssysteme-allris 160625, Bietertabelle „Bieter Ungeprüfte Brutto- Angebotssumme Geprüfte Brutto Angebotssumme
+    # Bemerkungen Diaplan GmbH, …“): mehrere Kopfwörter hintereinander. Bis 1412b fiel der Name als „Angebotssumme …“ ganz weg
+    # (``schema._AN_PLATZHALTER``), seit dem Streichen von „Angebotssumme“ blieb „Geprüfte Brutto Angebotssumme Bemerkungen Diaplan GmbH“
+    name = re.sub(r"^(?:(?:Ort|Sitz|Anschrift|Auftragssumme|Angebots(?:end)?summe|Summe|(?:Un)?[Gg]eprüfte|Brutto-?|Netto-?|Bemerkung(?:en)?|Rang|Platz)\s+)+"
+                  r"(?=[A-ZÄÖÜ].*\b" + _RF + r"(?![\wäöü]))", "", name)
     if re.fullmatch(r"(?i)" + AN_FELDNAME + r"\s*(?:\(\s*(?:brutto|netto)\s*\)?)?", name):
         return None
     abgeschnitten = ""
@@ -677,6 +683,9 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     ort = o.group("o").rstrip(".") if o else None
     if o and (_STRASSE.search(ort) or (o.group("danach") and _STRASSE.search(o.group("danach").strip(" ,.")))):
         ort = None  # „…, Viktoriastraße 12“ bzw. „Todtmooser Straße“: Anschrift, kein Ort
+        # fehler1412c: dahinter PLZ und Ort („Diaplan GmbH, Görlitzer Str. 21, 83395 Freilassing“)
+        if (po := re.match(r"\s*,\s*[^,;]{3,60}?\s\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4}\s?[a-z]?)?\s*,\s*(?P<o>\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+)", rest)):
+            ort = po.group("o")
     return name, ort
 
 
