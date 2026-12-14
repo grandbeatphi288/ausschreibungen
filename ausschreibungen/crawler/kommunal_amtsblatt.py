@@ -368,6 +368,7 @@ class Treffer:
     satz: str
     nummer: str | None  # Beschluss-Nr.
     jahr: int | None  # jüngstes Jahr im Umfeld (Sammelseiten mit allen Jahrgängen)
+    beschluss: str | None = None  # Beschluss-Kennung auch in weiteren Formen (``KENNUNG_WEITER``): nur zum Vergleich, nicht im Anker
 
 
 # 10.12.2026 (Stützengrün): „Beschluss Nr. GR 8/116/2026“, „Beschluss GR 8/112/2026“ – Kürzel, Leerzeichen, Nummer; ohne diese Form fielen zwei
@@ -376,6 +377,18 @@ NUMMER = re.compile(r"\bBeschluss(?:\s*Nr\.?)?\s+(?P<k>[A-Z]{1,5}\s\d{1,3}/\d{1,
                     r"(?i:Beschluss(?:-|\s)?(?:Nr\.?|Nummer)|BV-Nr\.?|Vorlage(?:-Nr\.?)?)\s*:?\s*(?P<n>[A-Z0-9][\w./\-]*\d[\w./\-]*)|"
                     r"\bBeschluss\s+(?P<m>[A-Z][\wÄÖÜ]*/[\wÄÖÜ./\-]*\d)")  # Peitz „Beschluss Hei/BA/055/2026:“, Riesa „Beschluss BV/139/2025“
 NUMMER_ZEILE = re.compile(r"(?:^|\s)(?P<n>\d{3}/\d{2})\s+(?:Zustimmung|Beschluss|Vergabe|Auftragsvergabe)")  # Kolkwitz „019/26 Zustimmung zur Vergabe …“
+# Befund 13.12.2026: weitere Formen der Beschluss-Nr., die ``NUMMER`` nicht kennt. Sie zählen nur beim Vergleich zweier Treffer
+# (``dieselbe_vergabe``), nicht im Anker: Bestandszeilen ohne Nummer (Anker „b<Betrag>-…“, Vergabe-Schlüssel „/v/…“) bekämen sonst
+# beim Neulesen einen neuen Anker und kämen ein zweites Mal (Probe an den Rohdateien: im Anker-Muster änderten sich 42 Quell-IDs des
+# Bestands in Freiberg, Oelsnitz/Bösenbrunn und Treffurt, allein mit „Beschluss 2026/…“ 10, z. B. „#b57104-utrgmbh“).
+# - Freiberg „Beschluss-Nr. 1/BBA vom 19.03.2026:“ (Bau- und Betriebsausschuss; der Stadtrat „Beschluss-Nr. 4-18/2026“)
+# - Treffurt „147-16/2026 Umbau Gebäude Markt 1 in Treffurt - … Inhalt: Der Stadtrat beschließt …“ (Nummer ohne „Beschluss“)
+# - Bösenbrunn im Stadtanzeiger Oelsnitz „Beschluss 2026/110 Der Gemeinderat beschließt …“ (Nummer ohne Kürzel, Jahr vorn);
+#   nur mit Beschlussanfang danach, damit „Beschluss 2026/110“ in einem Verweis („gemäß Beschluss 2026/98 vom …“) nicht zählt.
+#   Kein Datum (Punkte), kein Betrag (Komma bzw. Tausenderpunkt), keine Jahreszahl allein (Schrägstrich nötig)
+KENNUNG_WEITER = re.compile(r"(?i:Beschluss(?:-|\s)?(?:Nr\.?|Nummer))\s*:?\s*(?P<n>\d{1,4}/[A-ZÄÖÜ]{2,6})\b|"
+                            r"(?:^|(?<=\s))(?P<t>\d{1,3}-\d{1,2}/20\d\d)(?=\s+[^:]{3,300}?\bInhalt\s*:)|"
+                            r"\bBeschluss\s+(?P<j>20\d\d/\d{1,4})(?=\s*:|\s+(?:Der|Die|Das)\s)")
 
 
 def _vor_dem_namen(satz: str, name: str) -> int:
@@ -389,10 +402,26 @@ def _nummer(satz: str, vor: str, name: str) -> str | None:
     for text in (satz[:bis], vor[-400:]):
         treffer = list(NUMMER.finditer(text)) or list(NUMMER_ZEILE.finditer(text))
         if treffer:
-            m = treffer[-1]
-            if m.re is NUMMER and m.group("k"):
-                return m.group("k")
-            return (m.group("m") if "m" in m.re.groupindex and m.group("m") else m.group("n")).rstrip(".,;:/-")
+            return _nummer_aus(treffer[-1])
+    return None
+
+
+def _nummer_aus(m: re.Match) -> str:
+    if m.re is NUMMER and m.group("k"):
+        return m.group("k")
+    if m.re is KENNUNG_WEITER:
+        return next(g for g in m.groups() if g)
+    return (m.group("m") if "m" in m.re.groupindex and m.group("m") else m.group("n")).rstrip(".,;:/-")
+
+
+def _kennung(satz: str, vor: str, name: str) -> str | None:
+    """Beschluss-Kennung zum Vergleich (``dieselbe_vergabe``): wie ``_nummer``, aber auch mit den Formen aus ``KENNUNG_WEITER``; die
+    letzte vor dem Auftragnehmer im Satz, sonst die letzte davor."""
+    bis = _vor_dem_namen(satz, name)
+    for text in (satz[:bis], vor[-400:]):
+        treffer = sorted([*NUMMER.finditer(text), *KENNUNG_WEITER.finditer(text)], key=lambda m: m.start()) or list(NUMMER_ZEILE.finditer(text))
+        if treffer:
+            return _nummer_aus(treffer[-1])
     return None
 
 
@@ -411,7 +440,7 @@ def _ergebnisse(s: str, je_satz: bool, trenner: re.Pattern | None = None) -> lis
     kern = lambda x: re.sub(r"[\s\-]+", "", x.lower())  # noqa: E731
     gefunden = rs._in_saetzen(s, satz_ok, je_satz, trenner)
     for satz in rs._saetze(s, trenner):
-        if not satz_ok(satz) or rs.KEINE_VERGABE.search(satz):
+        if not satz_ok(satz) or rs.keine_vergabe(satz):
             continue
         for muster in (BIETER, ERHAELT, HANDWERK, ANGEBOT_BUERO):
             for m in muster.finditer(satz):
@@ -451,18 +480,21 @@ def _treffer(e: rs.Ergebnis, s: str, nr: int) -> Treffer | None:
     # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
     aus_nummer = re.search(r"(?<!\d)(20[12]\d)(?!\d)|[/\-](2\d)$", nummer or "")
     jahr = (int(aus_nummer.group(1)) if aus_nummer.group(1) else 2000 + int(aus_nummer.group(2))) if aus_nummer else (max(jahre) if jahre else None)
-    return Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, beschluss_satz(e.satz)[:1500], nummer, jahr)
+    return Treffer(nr, name, _ort(e.ort, e.satz), e.betrag, beschluss_satz(e.satz)[:1500], nummer, jahr, _kennung(e.satz, vor, e.auftragnehmer))
 
 
 def dieselbe_vergabe(a: Treffer, b: Treffer) -> bool:
     """Derselbe Beschluss an dieselbe Firma (ein Name steckt im anderen): gleiche Beschluss-Nr.; fehlt sie bei einem, kein
     abweichender Betrag und kein abweichender Gegenstand (``_anderer_gegenstand``). Verschiedene Nummern, Beträge bzw. Gegenstände
-    sind verschiedene Vergaben (Befund 13.12.2026)."""
+    sind verschiedene Vergaben (Befund 13.12.2026). Fehlt die Nummer, gilt die Beschluss-Kennung in weiteren Formen (``KENNUNG_WEITER``;
+    Freiberg „1/BBA“ neben „4-18/2026“ an Andreas Adam GmbH, Treffurt „147-16/2026“ neben einem anderen Beschluss an Elektro-Laudenbach)."""
     ka, kb = (re.sub(r"[\s\-]+", "", x.auftragnehmer.lower()) for x in (a, b))
     if not (ka in kb or kb in ka):
         return False
     if a.nummer and b.nummer:
         return _nummer_teil(a) == _nummer_teil(b)  # wie im Anker („037/24/26/BVA“ = „037-24-26-bva“)
+    if a.beschluss and b.beschluss:
+        return _teil(a.beschluss) == _teil(b.beschluss)
     if a.betrag is not None and b.betrag is not None:
         return round(a.betrag) == round(b.betrag)
     return not _anderer_gegenstand(a, b)
@@ -488,7 +520,11 @@ def _anderer_gegenstand(a: Treffer, b: Treffer) -> bool:
 
 
 def _nummer_teil(t: Treffer) -> str:
-    return re.sub(r"[^\w]+", "-", t.nummer or "").strip("-").lower()
+    return _teil(t.nummer or "")
+
+
+def _teil(nummer: str) -> str:
+    return re.sub(r"[^\w]+", "-", nummer).strip("-").lower()
 
 
 # Befund 13.12.2026: Beschlüsse ohne Doppelpunkt nach der Nummer bzw. Beschlusslisten ohne Satzende liefen zu einem „Satz“ zusammen;
@@ -597,6 +633,19 @@ def ohne_nummer_schluessel(host: str, url: str, t: Treffer) -> str:
     („#b0-…“), weil der Vergabe-Schlüssel die Nummer enthält (Gemeindeanzeiger August, September, November). Steht dieser Schlüssel
     fest, wird dieselbe Vergabe aus demselben Dokument mit Nummer nicht noch einmal angelegt."""
     return f"{host}/d/{url.split('://', 1)[-1].split('#')[0]}|{kern(t.auftragnehmer)}"
+
+
+def betrag_schon_fertig(host: str, t: Treffer, fertig: set[str]) -> bool:
+    """Dieselbe Vergabe stand schon ohne Beschluss-Nr. mit demselben Betrag (auf den Euro) und einem Namen da, der im jetzigen steckt
+    bzw. umgekehrt. Befund 13.12.2026 (Freiberg, Stadtblatt April): „Tief- und Wasserbau GmbH“ (946.253,19 €, Bestand, Schlüssel
+    „/v/tiefundwasserbaugmbh|946253“) heißt heute „Landschaftsgestaltung Straßen-, Tief- und Wasserbau GmbH“ – beim Neulesen des
+    Dokuments (für den zweiten Beschluss an Andreas Adam GmbH) käme dieselbe Vergabe sonst ein zweites Mal."""
+    if t.betrag is None or round(t.betrag) < 1000:
+        return False
+    voll, k = re.sub(r"[^a-z0-9äöüß]", "", t.auftragnehmer.lower()), kern(t.auftragnehmer)
+    vorn, hinten = f"{host}/v/", f"|{round(t.betrag)}"
+    return any(len(alt) >= 6 and (alt in voll or k in alt)
+               for alt in (x[len(vorn):-len(hinten)] for x in fertig if x.startswith(vorn) and x.endswith(hinten)))
 
 
 def quell_id(url: str, t: Treffer) -> str:
@@ -827,11 +876,13 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         raise ValueError(f"{KENNUNG}: {meta['stelle']} ist keine angebundene Stelle")
     text = seitentext(html_text(seite) if html else "\n".join(pdf_seiten(seite)))
     # 09.12.2026: ``beschluss_satz`` auch hier, damit ein Reparse die vor dem Tag gespeicherten Sätze berichtigt
-    t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), beschluss_satz(meta["satz"]), meta.get("nummer"), meta.get("jahr"))
+    t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), beschluss_satz(meta["satz"]), meta.get("nummer"), meta.get("jahr"),
+                meta.get("beschluss"))
     # Volltext: Kopf und der Beschluss selbst (``beschluss_fenster``); ohne erkennbares Fenster wie bisher die ganze Seite
     rumpf = beschluss_fenster(text, t.satz) or text.strip()
+    nr = t.nummer or t.beschluss  # Befund 13.12.2026 (Bösenbrunn „Beschluss 2026/110“): auch die Kennung in weiterer Form
     kopf = [f"Beauftragtes Unternehmen: {t.auftragnehmer}" + (f", {t.ort}" if t.ort else ""), f"Beschluss: {t.satz}",
-            f"Fundstelle: {meta['linktext'] or 'Amtsblatt'}, Seite {t.seite}" + (f", Beschluss-Nr. {t.nummer}" if t.nummer else "")]
+            f"Fundstelle: {meta['linktext'] or 'Amtsblatt'}, Seite {t.seite}" + (f", Beschluss-Nr. {nr}" if nr else "")]
     if NACHTRAG.search(t.satz):
         kopf.insert(0, "Nachtrag zu einem bestehenden Auftrag")
     datum = date.fromisoformat(meta["ausgabe"]) if meta.get("ausgabe") else None
@@ -915,13 +966,16 @@ class AmtsblattAdapter(h.ListenAdapter):
             if t.jahr is not None and (t.jahr < JAHR_AB - 1 or (html and t.jahr < JAHR_AB)):
                 continue  # Sammelseiten mit allen Jahrgängen: nur Beschlüsse ab dem Vorjahr (HTML: ab JAHR_AB)
             v = vergabe_schluessel(stelle.host, t)  # je Stelle (Leubsdorf: News auf der Website, PDF bei verwaltungsportal.de)
-            if v in doppelt or (t.nummer and ohne_nummer_schluessel(stelle.host, d["url"], t) in doppelt):
-                continue  # schon geladen; mit Nummer: dieselbe Vergabe stand aus diesem Dokument schon ohne Nummer da
+            if (v in doppelt or (t.nummer and ohne_nummer_schluessel(stelle.host, d["url"], t) in doppelt)
+                    or betrag_schon_fertig(stelle.host, t, doppelt)):
+                continue  # schon geladen; mit Nummer: dieselbe Vergabe stand aus diesem Dokument schon ohne Nummer da; gleicher Betrag
             doppelt.add(v)
             qid = quell_id(d["url"], t)
             meta = {"quell_id": qid, "stelle": stelle.name, "url": d["url"], "linktext": d["linktext"], "seite": t.seite,
                     "auftragnehmer": t.auftragnehmer, "ort": t.ort, "betrag": t.betrag, "satz": t.satz, "nummer": t.nummer, "jahr": t.jahr,
                     "ausgabe": ausgabe.isoformat() if ausgabe else None, "vergabe": v}
+            if t.beschluss and not t.nummer:
+                meta["beschluss"] = t.beschluss  # Kennung in weiterer Form (Volltext „Beschluss-Nr.“), nicht im Anker
             inhalt = buendel(meta, roh if html else pdf_seite(roh, t.seite), html)
             veroeffentlicht = datetime(ausgabe.year, ausgabe.month, ausgabe.day, tzinfo=h.BERLIN) if ausgabe else None
             aus.append(Rohdatei(quell_id=qid, version=1, inhalt=inhalt, dateiname=self.dateiname(qid), quell_url=d["url"],

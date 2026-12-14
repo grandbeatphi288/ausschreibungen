@@ -500,7 +500,8 @@ def _cmd_trennstriche(args: argparse.Namespace) -> int:
 
 def _cmd_service_bund_alt(args: argparse.Namespace) -> int:
     """service.bund.de: Zeilen des alten Portals mit ihrer neuen Seite ``tender/<Nr>`` zusammenführen (13.12.2026); ohne --schreiben
-    nur Probelauf. Gibt jedes Paar aus (``PAAR`` alt, neu, Art, Titel, gemeinsame Link-Schlüssel)."""
+    nur Probelauf. Gibt jedes Paar aus (``PAAR`` alt, neu, Art, Titel, gemeinsame Link-Schlüssel, Regel: link, los, frist oder
+    ohne_link)."""
     from sqlalchemy.orm import Session
 
     from ausschreibungen.crawler.ablage import datenverzeichnis
@@ -530,7 +531,7 @@ def _cmd_service_bund_alt(args: argparse.Namespace) -> int:
     finally:
         engine.dispose()
     for p in paare:
-        print("\t".join(("PAAR", p.alt, p.neu, p.art, p.titel, " ".join(p.schluessel))))
+        print("\t".join(("PAAR", p.alt, p.neu, p.art, p.titel, " ".join(p.schluessel), p.regel)))
     for schluessel, n in sorted(zahlen.items()):
         print(f"{schluessel}\t{n}")
     print(f"{len(paare)} Paare {'zusammengeführt' if args.schreiben else 'zusammenzuführen (Probelauf, --schreiben zum Eintragen)'}"

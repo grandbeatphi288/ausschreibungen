@@ -132,8 +132,11 @@ class Verzeichnis:
             else:
                 grosskunden[plz].append(eintrag)
         self._plz: dict[str, Ort] = {}
+        # alle Ortsnamen je PLZ (13.12.2026: Ort eines Auftragnehmers nur aus einer eindeutigen PLZ, ``ort_der_plz``)
+        self._plz_namen: dict[str, frozenset[str]] = {}
         for plz in set(regulaer) | set(grosskunden):
             eintraege = regulaer.get(plz) or grosskunden[plz]
+            self._plz_namen[plz] = frozenset(e[0] for e in eintraege)
             name, land, kreis = Counter((e[0], e[1], e[2]) for e in eintraege).most_common(1)[0][0]
             breite, laenge = _mittel([(e[3], e[4]) for e in eintraege])
             self._plz[plz] = Ort(name, land, kreis, (plz,), breite, laenge)
@@ -150,6 +153,15 @@ class Verzeichnis:
 
     def plz(self, plz: str) -> Ort | None:
         return self._plz.get(plz.strip())
+
+    def ort_der_plz(self, plz: str) -> str | None:
+        """Ortsname der PLZ, wenn sie genau einen Ort hat; sonst None (nichts raten)."""
+        namen = self._plz_namen.get(plz.strip(), frozenset())
+        if len(namen) == 1:
+            return next(iter(namen))
+        # Stadtteile derselben Stadt („Stuttgart“, „Stuttgart Süd“): die Stadt, wenn sie selbst darunter ist
+        kurz = {re.split(r"[\s\-(,/]", n, maxsplit=1)[0] for n in namen}
+        return next(iter(kurz)) if len(kurz) == 1 and next(iter(kurz)) in namen else None
 
     def kandidaten(self, name: str, land: str | None = None, bindestrich: bool = False) -> list[Ort]:
         """Orte zum Namen aus der ersten Anfragestufe mit Treffern (``_anfragestufen``), mit ``land`` nur

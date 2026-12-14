@@ -15,6 +15,7 @@ import re
 from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
 from ausschreibungen.model.schema import (
+    _AN_AUS_ORT,
     AUFTRAGSWERT_MINDEST,
     CPV_ABTEILUNGEN,
     Adresse,
@@ -23,6 +24,7 @@ from ausschreibungen.model.schema import (
     auftragnehmer_liste,
     auftragnehmer_name,
     auftragswert_aus_auftragnehmern,
+    ohne_auftraggeber,
 )
 
 # --- Referenznummer ---------------------------------------------------------------------------
@@ -226,7 +228,7 @@ _AN_ANSCHRIFT = re.compile(
     r"|\s*,?\s(?=(?:Am|An\s+der|An\s+den|Auf\s+dem|Auf\s+der|Im|In\s+der|In\s+den|Zum|Zur|Hinter\s+der|Unter\s+den|Alte|Alter|Obere|Untere|Große|Kleine)"
     r"\s[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?\s\d{1,4}[a-z]?\b)"
     r"|\s*,?\s*(?=(?:D-)?\d{5}\s+[A-ZÄÖÜ])")
-_AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:D-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
+_AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:DE?-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt|Markt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
                          r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/(?!OT\b)[A-ZÄÖÜ][\w\-]+)?)")  # nicht „Laage/OT“
 # Beiwort einer Straße aus Beiwort und Straßenwort („Vogel-Bau GmbH Dinglinger Hauptstraße 5“, „Georg Völz GmbH Hastedter Heerstraße“,
 # „… Fußbodentechnik, Alte Landstraße 3“, „… Knierim Hinterer Mühlweg 2“): nur hinter Rechtsform oder Komma bzw. als typisches
@@ -235,6 +237,9 @@ _AN_STRASSE_BEIWORT = re.compile(
     r"(?:(?<=\bGmbH)|(?<=\bmbH)|(?<=\bAG)|(?<=\bKG)|(?<=KG\))|(?<=\bSE)|(?<=\beG)|(?<=\bUG)|(?<=\bOHG)|(?<=\bGbR)|(?<=\bK\.)|(?<=\bCo\.)|\s*,)"
     r"\s+[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)$"
     r"|\s+(?:Obere|Oberer|Untere|Unterer|Mittlere|Mittlerer|Hintere|Hinterer|Vordere|Vorderer|Alte|Alter|Große|Großer|Kleine|Kleiner|Neue|Neuer|Hohe|Hoher)$")
+# dasselbe hinter einem Firmenzusatz („STRABAG AG Direktion Nord Segeberger Landstr. 54-58“, kommunal-typo3 110919; 13.12.2026)
+_AN_STRASSE_BEIWORT_ZUSATZ = re.compile(
+    r"^(?P<n>.*\b(?:Direktion|Niederlassung|Zweigniederlassung|Filiale|Bereich|Region|NL)\s+[A-ZÄÖÜ][\wäöüß\-]*)\s+[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)$")
 _AN_VORSPANN = re.compile(r"^(?:(?:Bezeichnung|Name|Firma(?:/Bezeichnung)?|Fa\.)\s*:?\s+)+", re.I)
 _AN_KEIN_NAME = re.compile(r"^(?:keine|kein|siehe|entfällt|n\.\s?a\.|nicht|wird|wurde|ist|sind|der|die|das|den|dem|des|ein|eine|vergabe|auftrag|los\s+\d|"
                            r"\(nur|datum|gemeinde|stadt|landkreis|kreis|amt|samtgemeinde|verbandsgemeinde|gewerk)\b|_{3,}|\.{4,}|…|:", re.I)
@@ -347,7 +352,15 @@ def auftragnehmer_healy_hudson(text: str) -> list[Auftragnehmer]:
 #   Schnecke & Anja Schüßler GbR
 #   Unternehmensgröße : micro … Ort : Merseburg  Postleitzahl : 6217 (führende Null fehlt)  Land : Deutschland …
 #   Rollen dieser Organisation : Bieter  Gewinner dieser Lose : LOT-0002 LOT-0003
-_EF_ORG = re.compile(r"\bORG-\d{3,4}\s+Offizielle Bezeichnung\s*:")
+#
+# Blockgrenze ist jeder Organisationskopf, nicht nur einer mit „Offizielle Bezeichnung“ (Befund 13.12.2026, kommunal-sonstige 150372):
+# „8.1. ORG-9000 Größe des Wirtschaftsteilnehmers: Großunternehmen … Rollen dieser Organisation: Bieter Wirtschaftlicher Eigentümer:
+# Offizielle Bezeichnung: Simacek GmbH … Gewinner dieser Lose: LOT-0000“ hing sonst an der Überprüfungsstelle davor („Vergabekammer
+# Südbayern“ wurde Gewinner). Ein Gewinner ohne eigene „Offizielle Bezeichnung“ am Blockanfang bleibt ohne Namen (der Name unter
+# „Wirtschaftlicher Eigentümer“ ist der des Eigentümers, oft eine Person); dann liest der übrige Textleser.
+# Nicht als Wert eines Feldes („Registrierungsnummer: ORG-0003 Postanschrift: …“, staatsanzeiger-eservices)
+_EF_ORG = re.compile(r"(?<!:)(?<!:\s)\bORG-\d{3,4}\s+(?=[A-ZÄÖÜ][\wäöüß\-]*(?:\s+[\wäöüß\-()]+){0,5}?\s*:)")
+_EF_NAME = re.compile(r"Offizielle Bezeichnung\s*:\s*")
 # zweite Fassung der Darstellung (had, staatsanzeiger-eservices): „… GmbH Größe des Wirtschaftsteilnehmers: Mittleres Unternehmen
 # Registrierungsnummer: DE131187182 Stadt: Taucha“
 _EF_NAME_ENDE = re.compile(r"\s(?:Unternehmensgröße|Größe des Wirtschaftsteilnehmers|Identifikationsnummer|Registrierungsnummer|Abteilung|Postanschrift|"
@@ -365,10 +378,10 @@ def auftragnehmer_eforms_organisationen(text: str) -> list[Auftragnehmer]:
     gewinner: list[tuple[str, str | None, str | None, list[str]]] = []
     for i, beginn in enumerate(starts):
         block = flach[beginn: starts[i + 1] if i + 1 < len(starts) else len(flach)]
-        if (g := _EF_GEWINNER.search(block)) is None:
+        if (g := _EF_GEWINNER.search(block)) is None or (nm := _EF_NAME.match(block)) is None:
             continue
-        ende = _EF_NAME_ENDE.search(block)
-        name = block[: ende.start() if ende else 150].strip(" []")
+        ende = _EF_NAME_ENDE.search(block, nm.end())
+        name = block[nm.end(): ende.start() if ende else nm.end() + 150].strip(" []")
         ort = (m.group(1).strip() if (m := re.search(r"\s(?:Ort|Stadt)\s*:\s*(.+?)\s+(?:Postleitzahl|NUTS-3-Code|NUTS|Land|E-Mail|Telefon|Rollen|Postanschrift)\b", block))
                else None)
         plz = m.group(1) if (m := re.search(r"\sPostleitzahl\s*:\s*(\d{4,5})\b", block)) else None
@@ -462,10 +475,14 @@ def _an_eintrag(abschnitt: str, los: str | None, gesehen: set, feld: bool = Fals
     a = _AN_ANSCHRIFT.search(abschnitt)
     name, rest = (abschnitt[: a.start()], abschnitt[a.start():]) if a else (abschnitt, "")
     if re.match(r"\s*,?\s*(?:[A-ZÄÖÜ][\wäöüß\-]*)?" + _STRASSE + r"\s*,?\s*\d", rest):
-        name = _AN_STRASSE_BEIWORT.sub("", name.rstrip())
+        name = _AN_STRASSE_BEIWORT_ZUSATZ.sub(r"\g<n>", _AN_STRASSE_BEIWORT.sub("", name.rstrip()))
     if los is not None:
         name = _GEWERK_KLAMMER.sub("", name)  # „Benter Maler GmbH (Maler- und Bodenbelagsarbeiten)“
+    ort_aus = None
+    if (ao := _AN_AUS_ORT.match(name.strip())) is not None:  # „A.R.T. GmbH aus Magdeburg Vergaben im April …“ (13.12.2026)
+        name, ort_aus = ao.group("n"), ao.group("o")
     name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
+    ort_hinten = ort_hinten or ort_aus
     name = auftragnehmer_name(name) or ""
     if (not 3 <= len(name) <= 150 or not re.search(r"[a-zäöüß]", name, re.I) or _AN_KEIN_NAME.search(name)
             or not (re.match(r"[A-ZÄÖÜ0-9„\"(]", name) or _RECHTSFORM.search(name) or (feld and re.match(r"[a-zäöü]", name)))):
@@ -630,7 +647,7 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
         if fund:
             neu["auftraggeber"] = ((adresse or Adresse()).model_dump() | {"plz": fund[0], "ort": fund[1]})
     if modell.bekanntmachungsart == "vergabebekanntmachung":
-        if not modell.auftragnehmer and (liste := auftragnehmer_aus_text(text)):
+        if not modell.auftragnehmer and (liste := ohne_auftraggeber(auftragnehmer_aus_text(text), modell.auftraggeber_name)):
             neu["auftragnehmer"] = [a.model_dump() for a in liste]
         if modell.auftragswert is None:
             # beschrifteter Wert, sonst die Summe der Werte je Auftragnehmer (eForms, cosinex-Verfahrensangaben; 10.12.2026). Nicht aus
@@ -810,6 +827,7 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
                                 zaehler["aus_feldern_behalten"] += 1
                             else:
                                 liste = auftragnehmer_aus_text(text) if text else []
+                            liste = ohne_auftraggeber(liste, zeile.auftraggeber_name)  # 13.12.2026: Auftraggeber selbst nie als Auftragnehmer
                             neu = [a.model_dump(mode="json") for a in liste] or None
                             if neu == alt:
                                 continue

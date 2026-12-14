@@ -528,14 +528,38 @@ TITEL_VERGABE = re.compile(r"\bvergabe\s+(?:der|von|des|für|eines|einer|zur|zum
                            r"erfolgte[nr]?\s+vergabe|nachträgliche\s+(?:unterrichtung|benachrichtigung|information)|\bneuvergabe\b|"
                            r"\bbeschaffung\s+(?:eines|einer|von|der|des)\b|\bauftragserteilung\b|\bvergabe\b\s*[-–:]|\bvergabe\s+auftrag\b|"
                            r"\bvergabe\s+rahmenvertrag\b", re.I)
+# 13.12.2026: „Schülerbeförderung“ ist keine Förderung, „Gewerbeförderung“ schon (wie ``KEINE_VERGABE``)
 AUS_TITEL = re.compile(r"ermächtig|vollmacht|einleitung|vergabeverfahren(?:s)?\s+(?:für|zur|zum)|durchführung des vergabeverfahrens|"
-                       r"freigabe der ausschreibung|fördermittel|förderung|zuschuss|zuwendung|vorbereitung\s+(?:der\s+)?vergabe|aufhebung|"
+                       r"freigabe der ausschreibung|fördermittel|(?:(?<!be)|(?<=gewerbe))förderung|zuschuss|zuwendung|vorbereitung\s+(?:der\s+)?vergabe|aufhebung|"
                        r"stimmbindung", re.I)  # Welle 57 (Lüdenscheid): Stimmbindungsvertrag zur Direktvergabe ist keine Vergabe
 # Außerhalb des Beschlusses (Bekanntgabe, Information) nur mit eindeutiger Entscheidung im selben Satz
 ENTSCHEIDUNG = re.compile(r"Zuschlag\b.{0,120}?\berteilt|\bwurde[n]?\b.{0,160}?\b(?:vergeben|beauftragt)|\bwird\b.{0,160}?\b(?:vergeben|beauftragt)|"
                           r"\bhat\b.{0,160}?\bden\s+(?:Auftrag|Zuschlag)\b|erhielt\s+den\s+(?:Auftrag|Zuschlag)", re.I)
 # 09.12.2026 (Lößnitz): Entlastung von Geschäftsführung/Aufsichtsrat ist keine Vergabe
-KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|Förder(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter|\bentlast(?:en|ung)\b", re.I)
+# Befund 13.12.2026: „Beförderung“ ist keine Förderung (Bruckberg „… den Auftrag zur Nachrüstung einer Pumpe für die Beförderung des
+# Mischwassers …“ an Fa. Hoelscher Technik; Schülerbeförderung), „Gewerbeförderung“ schon
+_FOERDER = r"(?:(?<!be)|(?<=gewerbe))Förder"
+KEINE_VERGABE = re.compile(r"Zuschuss|Zuwendung|" + _FOERDER + r"(?:ung|mittel)|bezuschuss|Spende|Mitgliedschaft|Gesellschafter|\bentlast(?:en|ung)\b", re.I)
+# Befund 13.12.2026 (Amtsblatt Schleiz 115-14/2026): „… beschließt die Vergabe der Planungsleistungen für die Straßenbaumaßnahme … an das
+# Planungsbüro Prof. Dr.-Ing. H. Bechert + Partner … als Stufenvertrag nach Vorlage des Fördermittelbescheides“ fiel unter
+# ``KEINE_VERGABE`` („Fördermittel“). Eine Vergabe unter dem Vorbehalt der Förderung ist trotzdem eine Vergabe: der Vorbehalt zählt
+# nicht als Ausschlusswort. Fördermittelanträge und -bescheide ohne Auftragsvergabe bleiben ausgeschlossen (dort steht „Fördermittel“
+# auch außerhalb eines solchen Vorbehalts). Ebenso der Name einer Förderrichtlinie als Hinweis zur Finanzierung (Eisleben 14/359/26
+# „… Planungsleistungen für das Teilvorhaben …, das gemäß der Richtlinie über die Gewährung von Zuwendungen zur Förderung von Vorhaben
+# … gefördert wird und erteilt dem Bieter Nummer 1 (EnergieWerkStadt eG …) den Zuschlag …“); „Vergabe einer Zuwendung … an das
+# Unternehmen …“ bleibt ausgeschlossen
+FOERDER_VORBEHALT = re.compile(
+    r"(?:vorbehaltlich|unter\s+(?:dem\s+)?Vorbehalt|nach\s+(?:Vorlage|Erhalt|Eingang|Zugang|Bewilligung|Zusage|Bestandskraft)|"
+    r"bei\s+(?:Vorlage|Erhalt|Eingang|Bewilligung))\s+(?:[\wäöüß\-]+\s+){0,4}?"
+    r"(?:(?:Förder(?:mittel)?|Zuwendungs?)[\wäöüß]*?(?:bescheid|zusage|bewilligung|mittel)[\wäöüß]*|Förderung|Zuwendung)\b|"
+    r"Richtlinie\s+(?:über\s+die\s+Gewährung\s+von\s+Zuwendungen|zur\s+Förderung)(?:\s+zur\s+Förderung)?\b", re.I)
+
+
+def keine_vergabe(satz: str) -> bool:
+    """Ausschlusswort im Satz (``KEINE_VERGABE``); ein Fördermittel-Vorbehalt der Vergabe zählt nicht (``FOERDER_VORBEHALT``)."""
+    return bool(KEINE_VERGABE.search(FOERDER_VORBEHALT.sub(" ", satz)))
+
+
 # 10.12.2026 (Pfinztal „Daimler, Los 1“): kein Ort „Los“, „Gewerk“ …
 ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
                  r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
@@ -561,7 +585,8 @@ _ABK_GROSS_DANACH = re.compile(r"[A-ZÄÖÜ]\.")
 _NEUER_BESCHLUSS = re.compile(r"\s+(?=Beschluss(?:\s*Nr\.?)?\s+[A-Za-zÄÖÜ]{0,6}[/\s]?[A-Z0-9][\w./\-]*\d[\w./\-]*\s*:)")
 # Betrag hinter dem Namen in Bietertabellen („1. Firma Gebr. Demirbas 183.631,28 € 2. Bieter B …“, Eberbach 10.12.2026)
 _BETRAG_NACH_NAME = re.compile(r"\s+\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?(?:\s*(?:€|EUR\b|Euro\b).*)?$|\s+\d{1,3}(?:\.\d{3})*,\d{2}\b.*$")
-_ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)|\d{5})\b.*$|"
+# 13.12.2026 (Bruckberg „an die Firma Ascher Catering GmbH“): ein Wort auf „-ring“, „-weg“ … direkt vor der Rechtsform ist keine Straße
+_ANSCHRIFT = re.compile(r"\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|str\.|weg|platz|allee|gasse|ring|damm|ufer|steig|pfad)\b(?!\s*" + _RF + r"(?![\wäöü]))|\d{5}\b).*$|"
                         # „Stützengrüner Str. 3“, mit Beiwort „Äußere Oybiner Straße 16“ (Amtsblatt Zittau)
                         r"\s+(?:(?:Äußere|Innere|Obere|Untere|Mittlere|Hintere|Vordere|Alte|Neue|Große|Kleine|Hohe)[rns]?\s+)?"
                         r"[A-ZÄÖÜ][\wäöüß\-]*\s+(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse|Ring|Damm)\s*\d.*$|"
@@ -642,7 +667,7 @@ def _in_saetzen(bereich: str, satz_ok, je_satz: bool = False, trenner: re.Patter
     aus: list[Ergebnis] = []
     kern = lambda x: re.sub(r"[\s\-]+", "", x.lower())  # noqa: E731 - „AS Geo- Umwelt-Technik“ = „AS Geo-Umwelt-Technik“
     for satz in _saetze(bereich, trenner):
-        if not satz_ok(satz) or KEINE_VERGABE.search(satz):
+        if not satz_ok(satz) or keine_vergabe(satz):
             continue
         for muster in (FIRMA, BUERO, RECHTSFORM, AN_ORT):
             for m in muster.finditer(satz):

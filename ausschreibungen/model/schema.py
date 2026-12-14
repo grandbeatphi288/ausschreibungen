@@ -250,7 +250,7 @@ class Auftragnehmer(BaseModel):
 # vorgehalten“) und US-Anschriften („10X Genomics, Inc. 6230 Stoneridge Mall Road …“).
 _AN_PLATZHALTER = re.compile(
     r"(?i)^(?:keine?\b.*|k\.\s?a\.?|n\.?\s?/?\s?a\.?|-+|siehe\b.*|nicht\b.*|entfällt|unbekannt|anonym\w*|einwilligung\b.*|(?:die\s+)?ausschreibung\s+(?:wurde\s+|ist\s+)?aufgehoben\b.*|"
-    r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu|aufgrund\b.*)$")
+    r"aufgehoben\b.*|es wurde\b.*|kein zuschlag\b.*|xxx+|test|neu|aufgrund\b.*|(?:geprüfte\s+)?angebotssumme\b.*)$")
 # Nicht-Namen (Stichprobe 10.12.2026, je Quelle gezählt): Feldbezeichnungen aus eForms-Formularen und Vordrucken („Größe des
 # Wirtschaftsteilnehmers Kleines Unternehmen“ bei cosinex, „Offizielle Bezeichnung“, „Auftragnehmer, Firma“), die Größenklasse allein
 # („Kleines Unternehmen“ – „Kleines Unternehmen GmbH“ bleibt), Datenschutzhinweise der Vordrucke („(Name und“, „(Falls AN eine
@@ -295,11 +295,19 @@ _AN_DAHINTER = re.compile(
     + r"|\d{5}\s*[A-ZÄÖÜ][\wäöüß\-]+|Zuschlag(?:s)?erteilung(?:\s+am)?|Datum|\+\d[\d\s/\-]{6,}"
     # Probelauf Nachzug 11.12.2026: Folgefeld „Veröffentlicht am“ (kommunal-hirsch-woelfl, 8 Namen), „Voraussichtlicher Beginn“
     # (kommunal-sonstige), Ortsteil der Anschrift („Forstdienstleistung D. Esins OT Vogtshagen“, „… GmbH OT Mühlengeez Tarnower“)
-    r"|Veröffentlicht(?:\s+am)?|Voraussichtliche[rnms]?|Übersteigt\s+der|(?:OT|Ortsteil)\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?)$")
+    r"|Veröffentlicht(?:\s+am)?|Voraussichtliche[rnms]?|Übersteigt\s+der|(?:OT|Ortsteil)\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?"
+    # Bestand 13.12.2026: Folgespalte bzw. Beschriftung („Landratsamt Oberallgäu Angebotssumme“, „Rudolf Schrader GmbH Auftraggeber“),
+    # Satzrest („Safe T Service von der Verwaltung“ aus „… wurde die Firma Safe T Service von der Verwaltung … beauftragt“), Abteilung des
+    # Auftraggebers („Ausbau Mügeln GmbH, Mügeln Team Zentrale Vergabeangelegenheiten“, Region Hannover), Länderkürzel („RWTH Aachen
+    # University DE“)
+    r"|Angebotssumme|Auftraggeber(?:in)?|von\s+der\s+Verwaltung|Team\s+Zentrale\s+Vergabe\w*|DE)$")
 # Anschrift ohne Hausnummer bzw. nur die Hausnummer hinter einem Komma: „EAB Barth, W.-Rathenau-Straße“, „Lahner Forst GmbH, 2“; an die
 # Rechtsform geklebt: „AVS Abrechnungs- und Verwaltungs-Systeme GmbHAn der“ (Probelauf Nachzug 11.12.2026)
 _AN_ANSCHRIFT_REST = re.compile(
-    r"\s*,\s*(?:[\wäöüß.\-]*(?i:straße|strasse|str\.)|\d{1,3}\s?[a-z]?\.?)$|(?<=GmbH)[A-ZÄÖÜ][a-zäöüß].*$|\s*\^+$|\s+\.$")
+    r"\s*,\s*(?:[\wäöüß.\-]*(?i:straße|strasse|str\.)|\d{1,3}\s?[a-z]?\.?)$|(?<=GmbH)[A-ZÄÖÜ][a-zäöüß].*$|\s*\^+$|\s+\.$"
+    # spanische Anschrift („IMPETUX OPTICS S.L. c/Mallorca 93“, „C/ Mayor“ = calle; „c/o“ bleibt) und Bestellnummer an der Rechtsform
+    # („VAT Deutschland GmbH(4500172906/0273#0360/Z.841ha)“, 13.12.2026)
+    r"|\s+[cC]/\s?(?![oO]\b)[A-ZÄÖÜ].*$|\s*\(\d[\w/#.\-]*\)$")
 # Straße und Hausnummer am Ende, wenn der Leser dahinter PLZ und Ort fand (``auftragnehmer_bereinigt`` mit PLZ): „Harald Hiller
 # Verkehrseinrichtungen Ritzenweiler 40“, „Bertram Packersweide 19“, „Vermessungsunternehmen u. Zeh Blaue Wiese 28“, „Norbert Bloß,
 # Industrie und Gewerbegebiet 23“, „OTTE ARCHITEKTUR GMBH von-Galen-Platz 1A“ (Probelauf Nachzug 11.12.2026: 13 Namen aus Kommunalseiten).
@@ -344,8 +352,16 @@ _AN_STRASSE_HINTEN_PRAEP = re.compile(r"^(?P<n>.*?[\wäöüß.)])\s*,?\s+" + _ST
 _AN_HALB = re.compile(r"(?:-|\bund|\bu\.|&|\+|\b(?:der|den|dem|des|die|das|Dr\.|Prof\.|St\.|Am|Im|An|In|Auf|Aufm|Beim|Bei|Zum|Zur|Unter|Hinter|Vor))$")
 
 
+# Beiwort auf -er bzw. -e vor einem zusammengesetzten Straßenwort („STRABAG AG Direktion Nord Segeberger Landstr. 54-58“ hieß „… Direktion Nord
+# Segeberger“, 13.12.2026): nur direkt hinter einer Rechtsform bzw. einem Firmenzusatz („Direktion Nord“, „Niederlassung Hamburg“), damit
+# Familiennamen bleiben („Elektro Müller Lindenstraße 5“ → „Elektro Müller“)
+_AN_ZUSATZ = r"(?:Direktion|Niederlassung|Zweigniederlassung|Filiale|Bereich|Region|NL)\s+[A-ZÄÖÜ][\wäöüß\-]*"
+_AN_STRASSE_HINTEN_ZUSATZ = re.compile(
+    r"^(?P<n>.*\b(?:" + _RECHTSFORM + r"\)?|" + _AN_ZUSATZ + r"))\s*,?\s+[A-ZÄÖÜ][\wäöüß\-]*(?:er|e)\s+[\wäöüß.\-]*" + _STRASSE_WORT + _HAUSNUMMER)
+
+
 def _ohne_strasse(name: str) -> str:
-    for muster in (_AN_STRASSE_HINTEN_WORT, _AN_STRASSE_HINTEN[0], _AN_STRASSE_HINTEN_PRAEP, _AN_STRASSE_HINTEN_RF, _AN_STRASSE_HINTEN[1]):
+    for muster in (_AN_STRASSE_HINTEN_ZUSATZ, _AN_STRASSE_HINTEN_WORT,_AN_STRASSE_HINTEN[0], _AN_STRASSE_HINTEN_PRAEP, _AN_STRASSE_HINTEN_RF, _AN_STRASSE_HINTEN[1]):
         if ((m := muster.match(name)) and (len(n := m.group("n").strip(" ,;:-–/")) >= 4 or re.fullmatch(r"[A-ZÄÖÜ0-9&+]{3}", n))
                 and re.search(r"[A-Za-zÄÖÜäöüß]{2}", n) and not _AN_HALB.search(n)):
             return n
@@ -369,10 +385,35 @@ _AN_RF_HALB = re.compile(
     r"|(?:Platz|Straße|Strasse|Str\.|Boulevard|Allee)\s+(?:der|des|d\.|vor\s+dem)|Übersteigt\s+der)$")
 _AN_SATZ = re.compile(
     r"\s+(?:(?:Die|Diese|Das|Der)\s+[A-ZÄÖÜ]\w+\s+(?:wird|wurde|erfolgte)\b|(?:hat|wird|wurde)\s+(?:den\s+)?(?:Auftrag|Zuschlag)\b"
+    # Folgespalte Vergabeart bzw. Überschrift (Bestand 13.12.2026): „Arnold Baugesellschaft mbH 1 Vergabe- und Vertragsordnung für
+    # Bauleistungen – Teil A“ (kommunal-ikiss), „Barthel HF Technik GmbH Verhandlungsvergabe ohne Teilnahmewettbewerbnach § 8 …“
+    # (service-bund, doe), „TK Aufzüge GmbH Berlin Vergaben im April und Mai 2023“ (kommunal-textbloecke)
+    r"|\d{0,2}\s*Vergabe-\s*und\s+Vertragsordnung\b|(?:Verhandlungsvergabe|Freihändige\s+Vergabe|Beschränkte\s+Ausschreibung|Öffentliche\s+Ausschreibung)\s+(?:ohne|mit|nach)\b"
+    r"|(?:aus\s+[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?\s+)?Vergaben?\s+(?:im\s+|vom\s+)?(?:" + _MONATE + r")\b"
     r"|Es\s+handelt\s+sich\b|Formular\(e\)|Name\s+des\s+(?:beauftragten\s+)?Unternehmens\b|eingetragen\s+im\s+Handelsregister|BLZ\b|IBAN\b|Kto\.|(?:Nationale\s+|Wirtschafts)?[Ii]dentifikationsnummer\b"
     r"|,?\s*\d{2,6}\s?[A-Z][\w .]*?\b(?:Road|Street|Avenue|Ave\.|Drive|Blvd\.?|Boulevard)\b|[A-Z]\w*(?: [A-Z]\w*)* (?:Road|Street|Avenue|Drive|Boulevard)\s+\d).*$")
 _KAESTCHEN = re.compile(r"[☐☑☒□■✓✔✗✘]")
 _PLZ_PLATZHALTER = frozenset({"00000", "11111", "12345", "99999"})
+# Prüf- und Vergabestellen, Ministerien: nie Auftragnehmer (Befund 13.12.2026, Durchsicht aller 67.920 Namen der DB): „Vergabekammer
+# Südbayern“ (kommunal-sonstige 150372: eine Organisation ohne „Offizielle Bezeichnung“ verschob die Blockgrenze der eForms-Darstellung,
+# siehe ``felder.auftragnehmer_eforms_organisationen``), „SIB Fachverwaltung E-Vergabe“ (doe 12002, Vergabestelle des Auftraggebers),
+# „Bundesministerium des Inneren“ (kommunal-sonstige 114852, im Text so beschriftet), „Stadtbauamt“ (kommunal-dvv-dokumente)
+_AN_STELLE = re.compile(
+    r"(?i)\bvergabekammer\b|\bvergabesenat\b|vergabeprüfstelle|nachprüfungs(?:stelle|behörde)|überprüfungsstelle|\bbundeskartellamt\b"
+    r"|^(?:zentrale\s+)?(?:vergabe|submissions)stelle\b|fachverwaltung\s+e-?vergabe|^(?:stadt|gemeinde|kreis|hoch|tief)?bauamt$"
+    r"|^(?:bundes|landes|staats)?ministerium\b|^[a-zäöüß]+(?:isches|es)\s+staatsministerium\b|^senatsverwaltung\b|^rechnungsprüfungsamt\b")
+# Bietergemeinschaft hinter dem Namen (Bestand 13.12.2026, deutsche-evergabe 37461: „BüchnerBarella Versicherungsdienst GmbH im Rahmen der
+# Bietergemeinschaft: Signal Iduna Allgemeine Versicherung AG und AXA Versicherung AG“; doe: „Carl Zeiss Microscopy GmbH (Bietergemeinschaft
+# Molecular Machines & Industries GmbH)“): der Eintrag trägt Anschrift und Kennung des führenden Unternehmens (eForms: dessen Organisation),
+# die übrigen Mitglieder stehen ohne Anschrift nur im Namen; aufgeteilt bekämen sie die Anschrift des führenden. Deshalb auf das führende
+# Unternehmen gekürzt. Namen, die mit „Bietergemeinschaft …“/„ARGE …“ beginnen, bleiben: das ist die Bezeichnung des Auftragnehmers selbst
+_AN_BIEGE_HINTEN = re.compile(
+    r"^(?P<n>.*?\b" + _RECHTSFORM + r"(?![\wäöü])[^()]*?)\s*,?\s*(?:\bim\s+Rahmen\s+(?:der|einer)\s+Bietergemeinschaft\b.*|\([^()]*\bBietergemeinschaft\b[^()]*\))$")
+
+
+def auftragnehmer_ist_stelle(name: str) -> bool:
+    """True für Prüf- und Vergabestellen, Ministerien (``_AN_STELLE``): nie ein Auftragnehmer."""
+    return bool(_AN_STELLE.search(name))
 
 
 def auftragnehmer_name(name: str | None) -> str | None:
@@ -380,8 +421,10 @@ def auftragnehmer_name(name: str | None) -> str | None:
     if not name:
         return None
     name = re.sub(r"\s+", " ", _KAESTCHEN.sub(" ", html_modul.unescape(name))).strip(" ,;:-–/")
-    if _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name):
+    name = re.sub(r"(?i)\b(Co)\s?:\s?(KG)\b", r"\1.\2", name)  # „Heiko Andresen GmbH&CO:KG“, „Raulf GmbH & Co:KG“ (13.12.2026)
+    if _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name) or _AN_STELLE.search(name):
         return None
+    name = _AN_BIEGE_HINTEN.sub(r"\g<n>", name)
     name = _AN_SATZ.sub("", name)
     vorher = None
     while vorher != name:
@@ -395,25 +438,73 @@ def auftragnehmer_name(name: str | None) -> str | None:
         name = name[:-1].strip(" ,;:-–/")
         if len(name) < 6:
             return None
-    if len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name):
+    if (len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name)
+            or _AN_STELLE.search(name)):
         return None
     return name
+
+
+# Straße im Ortsfeld (Befund 13.12.2026, 227 Einträge mit Ziffer bzw. Straßenwort im Ort): eForms „Ort: Boxberger Straße 19 Postleitzahl:
+# 12681“ (bi-medien 132165, doe 40845), „Hörvelsinger Weg 23“, „Rodewisch August-Bebel-Straße“, „Koenigsteiner Str. 98 65812 Bad Soden …“.
+# Straßenwort mit Hausnummer ist nie ein Ort; ein Straßenname ohne Nummer nur, wenn das Ortsverzeichnis ihn nicht kennt („Neustadt an der
+# Weinstraße“, „Ilmtal-Weinstraße“ bleiben). Ersatz ist der Ort der PLZ, nur wenn sie genau einen Ort hat, sonst leer
+_ORT_STRASSE_NR = re.compile(r"(?i)(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee)\s*\d")
+_ORT_STRASSE_NAME = re.compile(r"(?i)(?:^|\s)[\wäöüß\-]*(?:straße|strasse|str\.|platz|allee|gasse|chaussee)$")
+# PLZ vor dem Ort („67069 Ludwigshafen am Rhein“, „72414, Rangendingen, Deutschland“), Land dahinter
+_ORT_PLZ_VORN = re.compile(r"^(?:D-)?(\d{5})\s*,?\s+(?=\S)")
+_ORT_LAND_HINTEN = re.compile(r"\s*[,/]\s*(?:Deutschland|Germany)$", re.I)
+# Ort hinter „aus“ vor der Überschrift („A.R.T. GmbH aus Magdeburg Vergaben im April bis Juni 2026“, kommunal-textbloecke, 13.12.2026)
+_AN_AUS_ORT = re.compile(r"^(?P<n>.+?)\s+aus\s+(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s+[A-ZÄÖÜ][\wäöüß\-]+)?)\s+Vergaben?\s+(?:im\s+|vom\s+)?(?:" + _MONATE + r")\b.*$")
+# Ort hinter Rechtsform und Komma („Ausbau Mügeln GmbH, Mügeln“), nur ein bekannter Ort
+_AN_RF_KOMMA_ORT = re.compile(r"^(?P<n>.*\b(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE|e\.\s?K\.)\)?)\s*,\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+)$")
+
+
+def _verzeichnis():
+    from ausschreibungen.geo import lade_verzeichnis
+
+    return lade_verzeichnis()
+
+
+def auftragnehmer_ort(plz: str | None, ort: str | None, land: str | None) -> str | None:
+    """Ort eines Auftragnehmers ohne PLZ davor, Land dahinter und ohne Straße (siehe ``_ORT_STRASSE_NR``); None, wenn nur eine Straße
+    dastand und die PLZ keinen eindeutigen Ort hat."""
+    if not ort:
+        return ort
+    o = _ORT_LAND_HINTEN.sub("", _ORT_PLZ_VORN.sub("", ort.strip())).strip(" ,;")
+    deutsch = land in (None, "DE") and plz is not None and re.fullmatch(r"\d{5}", plz) is not None
+    if _ORT_STRASSE_NR.search(o):
+        return _verzeichnis().ort_der_plz(plz) if deutsch else None
+    if _ORT_STRASSE_NAME.search(o) and not _verzeichnis().kandidaten(o):
+        # ohne Hausnummer nur mit eindeutiger PLZ ersetzt („Schindler-Platz“ 12105 → Berlin); sonst bleibt der Ort („Ilmtal-Weinstraße“, 99510)
+        return (_verzeichnis().ort_der_plz(plz) if deutsch else None) or o
+    return o or None
 
 
 def auftragnehmer_bereinigt(a: Auftragnehmer) -> Auftragnehmer | None:
     """Name bereinigen, Platzhalter in PLZ und Ort leeren, angehängten Ort aus dem Namen nehmen, Wert unter 100 EUR (Zählung,
     Platzhalter 1,00) weglassen; None, wenn kein Name bleibt."""
-    name = auftragnehmer_name(a.name)
+    roh, ort_aus = a.name, None
+    if (m := _AN_AUS_ORT.match(roh or "")) is not None:
+        roh, ort_aus = m.group("n"), m.group("o")
+    name = auftragnehmer_name(roh)
     if name is None:
         return None
-    plz = m.group(0) if a.plz and (m := re.search(r"\d{4,5}", a.plz)) else a.plz
+    plz_roh, ort_roh = a.plz, a.ort
+    if plz_roh and ort_roh and not re.search(r"\d", plz_roh) and re.fullmatch(r"\d{4,5}", ort_roh.strip()):
+        plz_roh, ort_roh = ort_roh.strip(), plz_roh  # vertauscht („Herford“ / „32051“, doe; 13.12.2026)
+    plz = m.group(0) if plz_roh and (m := re.search(r"\d{4,5}", plz_roh)) else plz_roh
     if plz in _PLZ_PLATZHALTER:
         plz = None
     if plz and (ohne := _ohne_strasse(name)) != name:
         name = auftragnehmer_name(ohne)  # Straße und Hausnummer vor PLZ und Ort (siehe ``_AN_STRASSE_HINTEN``)
         if name is None:
             return None
-    ort = a.ort if a.ort and auftragnehmer_name(a.ort) is not None else None
+    ort = auftragnehmer_ort(plz, ort_roh, a.land) if ort_roh else None
+    if ort and auftragnehmer_name(ort) is None:
+        ort = None
+    ort = ort or ort_aus
+    if ort is None and (rk := _AN_RF_KOMMA_ORT.match(name)) is not None and _verzeichnis().kandidaten(rk.group("o")):
+        name, ort = rk.group("n"), rk.group("o")
     bad = _AN_BAD_HINTEN.match(name)
     if (bad is None and (b2 := _AN_BAD_HINTEN_2.match(name)) is not None and not _AN_BAD_KEIN_NAME.search(b2.group("n"))
             and ort in (None, b2.group("o"))):  # „Gauß Heizung Bad Klima“ mit Ort Altensteig bleibt
@@ -453,6 +544,29 @@ def auftragnehmer_liste(liste: list[Auftragnehmer]) -> list[Auftragnehmer]:
         gesehen.add((b.name.casefold(), b.los_nr))
         aus.append(b)
     return aus
+
+
+# Auftraggeber selbst als Auftragnehmer (Bestand 13.12.2026): „Landratsamt Oberallgäu“ bei Landratsamt Oberallgäu (meinauftrag-rib, bayvebe),
+# „RWTH Aachen University DE“ bei RWTH Aachen University (evergabe-nrw, 2), „J Stadt Barth Forstbetrieb …“ bei Stadt Barth. Nur Namen einer
+# Behörde bzw. Körperschaft ohne Rechtsform: „Osel Bohr GmbH“ bei „Osel Bohr GmbH“ (staatsanzeiger 89968) ist der richtige Gewinner, dort
+# ist der Auftraggeber falsch gelesen; „Mobil ISC GmbH“ (doe, Inhouse-Zusammenarbeit) steht so in der Quelle
+_AN_OEFFENTLICH = re.compile(r"(?i)amt\b|ämter|\bstadt\b|gemeinde|landkreis|\bkreis\b|universit|hochschule|ministeri|verwaltung|behörde|regierung|"
+                             r"\bbezirk|freistaat|zweckverband|landesbetrieb|staatsbetrieb")
+_AN_RF_WORT = re.compile(r"\b(?:GmbH|mbH|AG|KG|SE|GbR|OHG|UG|eG|gGmbH|e\.\s?K\.?|e\.\s?V\.|Inc\.|Ltd\.?)(?![\wäöü])")
+
+
+def _an_kern(text: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]", "", html_modul.unescape(text or "").lower())
+
+
+def ohne_auftraggeber(liste: list[Auftragnehmer], auftraggeber_name: str | None) -> list[Auftragnehmer]:
+    """Liste ohne Einträge, die der Auftraggeber selbst sind (``_AN_OEFFENTLICH``, siehe oben): Name gleich dem Auftraggeber oder ihn
+    enthaltend, eine Behörde bzw. Körperschaft, keine Rechtsform."""
+    ag = _an_kern(auftraggeber_name)
+    if len(ag) < 6:
+        return liste
+    return [a for a in liste
+            if not (ag in _an_kern(a.name) and _AN_OEFFENTLICH.search(a.name) and not _AN_RF_WORT.search(a.name))]
 
 
 class Los(BaseModel):
