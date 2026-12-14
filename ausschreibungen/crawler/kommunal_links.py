@@ -112,6 +112,8 @@ OHNE_TITELDATUM = frozenset({
     "schneverdingen.de", "nordenham.de", "erzgebirgskreis.de", "amnf.de", "stadt-schenefeld.de", "kuenzelsau.de", "wetzlar.de",
     "eichstetten.de", "bad-kreuznach.de", "kupferzell.de", "stadtfehmarn.de",
     "freilassing.de",  # Welle 53: „TT.MM.JJJJ[:] Maßnahme – VE …“ im Linktext ohne Erklärung
+    "moenchweiler.de",  # 14.12.2026: „23.07.2026 Freihändige Vergabe - …“ im Linktext ohne Erklärung
+    "amt-schafflund.de",  # 14.12.2026: Linktext = Dateiname „2026-06-15_GM-Lindewitt_…“ (Datum ohne Erklärung, keine Detailseiten)
 })
 
 
@@ -4116,6 +4118,88 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
         _hwd("/rathaus-service/aktuelles-bekanntmachungen/bauausschreibungen"), art=_V, kontext="ueberschrift", titel_nachspann=_W18R_MEHR,
         bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
         titel_quelle="//div[contains(@class,'hwnews__show_wrapper')]//p[contains(@class,'hw_fe_parsed_text') and not(span)]"),)),
+))
+
+# === Kommunen ohne Spur in der Datenbank (Befund 14.12.2026) ===
+# Auftraggeber-Abgleich vom 13.12.2026: 96 Klasse-A-Kommunen mit Eintrag aus 2026 auf der eigenen Vergabeseite und keiner einzigen
+# Zeile in der Datenbank (35 in BW). Jede Seite am 14.12.2026 einmal abgerufen (Komm.ONE-Netz 194.59.x ausgelassen: Lauda-Königshofen,
+# Zell am Harmersbach, Hambrücken); angebunden die Listen, die eine bestehende Familie mit Dateilinks bzw. Detailseiten liest
+# (Proben in tests/fixtures/kommunal-*/k1412_*, Test tests/test_kommunen1412.py). Keine der Adressen kommt in der Datenbank vor.
+_K1412_HW = (r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end")
+HIRSCH_WOELFL = replace(HIRSCH_WOELFL, stellen=HIRSCH_WOELFL.stellen + (
+    # Remshalden: je Verfahren „Ausschreibung …pdf“ (Langtext) und „Bekanntmachung Ausschreibung …pdf“; nur die Bekanntmachung
+    Stelle("remshalden.de", "Gemeinde Remshalden", "BW", (_hw18("/rathaus-politik/ausschreibungen-vergaben/vob-/-vol-ausschreibungen",
+        linktext_ohne_endung=True, ausschluss=r"^Ausschreibung "),)),
+    # Hemmingen: „Öffentliche Bekanntmachungen“ aller Art (leitet auf das laufende Jahr weiter), nur Titel mit Vergabebezug
+    Stelle("hemmingen.de", "Gemeinde Hemmingen", "BW", (_hw18("/oeffentliche-bekanntmachungen-buergerservice/oeffentliche-bekanntmachungen",
+        nur_vergaben=True),)),
+    # Bad Teinach-Zavelstein: Ordner „Ex-ante“ (beabsichtigt) und „Ex-post“ (vergeben); die Überschrift nennt beide, deshalb die
+    # Ordner zuerst. Ohne die Datei des Wasserwerksverbands Liebelsberg III (Linktext nur „VOB/A“)
+    Stelle("bad-teinach-zavelstein.de", "Stadt Bad Teinach-Zavelstein", "BW", (_hw18("/leben-wohnen/bauen/ausschreibungen",
+        art_muster=((r"/Ex-ante/", _P), (r"/Ex-post/", _V)), ausschluss=r"Wasserwerksverband_Liebelsberg"),)),
+    # Gruibingen: „Amtliche Bekanntmachungen“ aller Art; Titel aus der Überschrift (Linktext nur „Ausschreibung“)
+    Stelle("gruibingen.de", "Gemeinde Gruibingen", "BW", (_hw18("/rathaus-service/amtliche-bekanntmachungen", nur_vergaben=True,
+        kontext="ueberschrift"),)),
+    Stelle("rosenberg-baden.de", "Gemeinde Rosenberg", "BW", (_hw18("/rathaus-service/aktuelles/ausschreibungen-vergaben"),)),
+))
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # hw_record-Liste wie Dossenheim. Nicht Hardt: die einzige Vergabe seiner Bekanntmachungen (Retentionsbodenfilter RÜB Bauhof)
+    # steht schon über staatsanzeiger-evoportal in der Datenbank (Auftraggeber dort das Ingenieurbüro)
+    Stelle("westhausen.de", "Gemeinde Westhausen", "BW", (_so18(
+        "/rathaus-service/bekanntmachungen-oeffentliche-ausschreibungen/seite-1/suche-none", _hwd("/rathaus-service/bekanntmachungen-oeffentliche-ausschreibungen"),
+        kontext="ueberschrift", titel_nachspann=_W18R_MEHR, bereich=_K1412_HW, ausschluss=r"wasserversorgungsverband-gvwv"),)),
+    Stelle("aichtal.de", "Stadt Aichtal", "BW", (_so18(
+        "/leben-wohnen/bauen-wohnen/bauausschreibungen/seite-1/suche-none", _hwd("/leben-wohnen/bauen-wohnen/bauausschreibungen"),
+        kontext="ueberschrift", titel_nachspann=_W18R_MEHR, bereich=_K1412_HW),)),
+    # Brühl „Bauamtsmitteilungen“: Meldungen aller Art, nur die mit Vergabebezug (öffentliche Ausschreibungen nach VOB/A)
+    Stelle("bruehl-baden.de", "Gemeinde Brühl", "BW", (_so18("/bauamtsmitteilungen/", r"^/bauamtsmitteilungen/[^/]+-id_\d+/$",
+        ausschluss=r"^(?!.*(?:[Aa]usschreibung|[Vv]ergabe|[Aa]uftrag))|Bebauungsplan"),)),
+    # VG Pleißenaue, Seite der Mitgliedsgemeinde Fockendorf: Satzungen, Pläne und Auftragsbekanntmachungen als Dateien (Neos)
+    Stelle("vg-pleissenaue.de", "Gemeinde Fockendorf", "TH", (_so18("/mitgliedsgemeinden/fockendorf.html", r"^/_Resources/Persistent/.+\.pdf$",
+        nur_vergaben=True),), www=False),
+    # Warthausen: „Öffentliche Bekanntmachungen“ als Dateiliste, „Bekanntgabe Vergabe …“ = vergeben
+    Stelle("warthausen.de", "Gemeinde Warthausen", "BW", (_so18("/Aktuelles/Oeffentliche-Bekanntmachungen", r"\.pdf$", nur_vergaben=True,
+        art_muster=((r"Bekanntgabe Vergabe", _V),) + _W18_ART),)),
+    # Oberndorf am Neckar: Ausschreibungen (Tiefbau, Hochbau) und „Bekanntmachung Vergabe …“ als Dateien
+    Stelle("oberndorf.de", "Stadt Oberndorf am Neckar", "BW", (_so18("/Aktuelles/Ausschreibungen", r"\.pdf$", linktext_ohne_endung=True),)),
+    # Mönchweiler (WordPress Download Monitor ``/download/<Kurzname>/?tmstv=…``): öffentliche Ausschreibungen und Bekanntmachungen
+    # freihändiger Vergaben bzw. Zuschlagserteilungen (§ 20 Abs. 3 VOB/A, nach dem Zuschlag) mit Datum ohne Erklärung vorn
+    Stelle("moenchweiler.de", "Gemeinde Mönchweiler", "BW", (_so18("/bauen-wohnen/oeffentliche-ausschreibungen/", r"^/download/[^/?]+/?$",
+        abfrage_weg=r"tmstv=\d+", art_muster=((r"Zuschlagserteilung|Freih(?:ä|ae)ndige[ -]Vergabe", _V),) + _W18_ART),), www=False),
+    # Geldern (Drupal): beabsichtigte Vergaben und vergebene Aufträge als Dateien unter /system/files
+    Stelle("geldern.de", "Stadt Geldern", "NW", (_so18("/rathaus-aktuelles/ausschreibungen", r"\.pdf$"),)),
+    # Glandorf: Ex-ante-Veröffentlichungen (beschränkte Ausschreibungen) als Dateien, Linktext = Dateiname
+    Stelle("glandorf.de", "Gemeinde Glandorf", "NI", (_so18("/wohnen-wirtschaft/fuer-unternehmen/vergabe-von-auftraegen", r"\.pdf$", bindestrich=True,
+        titel_vorspann=r"Ex[-_ ]?Ante[._ -]*"),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    Stelle("altshausen.de", "Gemeinde Altshausen", "BW", (_t318("/de/rathaus-gemeinderat/service/ausschreibungen"),)),
+    Stelle("lauchheim.de", "Stadt Lauchheim", "BW", (_t318("/rathaus-service/ausschreibungen-bekanntmachungen/ausschreibungen"),)),
+    # Amt Schafflund: geplante Ausschreibungen und vergebene Aufträge der Gemeinden („…_GM-Lindewitt_Bauhof_Wegehobel.pdf“)
+    Stelle("amt-schafflund.de", "Amt Schafflund", "SH", (_t318("/aktuelles/ausschreibungen", titel_vorspann=r"_", unterstrich=True),)),
+    Stelle("amt-jevenstedt.de", "Amt Jevenstedt", "SH", (_t318("/buergerservice-politik/informationsangebote/vergaben"),)),
+    Stelle("teterow.de", "Stadt Teterow", "MV", (_t318("/stadt/ausschreibungen-und-vergaben"),)),
+    # Bunde: öffentliche (A…) und beabsichtigte beschränkte Ausschreibungen (B…) als Dateien
+    Stelle("gemeinde-bunde.de", "Gemeinde Bunde", "NI", (_t318("/gemeinde/ausschreibungen"),)),
+))
+WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
+    Stelle("samtgemeinde-brome.de", "Samtgemeinde Brome", "NI", (_wp18("/samtgemeinde/ausschreibungen/", ausschluss=r"Auftrags- und Zahlungsbedingungen"),)),
+))
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    Stelle("langenlonsheim-stromberg.de", "Verbandsgemeinde Langenlonsheim-Stromberg", "RP", (_io18(
+        "/verbandsgemeinde-langenlonsheim-stromberg/verwaltung-politik/ausschreibungen-1/", titel_vorspann=r"©\s*Pixabay\s*",
+        titel_nachspann=r"\s+Mehr\s+\d{1,2}\.\d{1,2}\.\d{4}$", ausschluss=r"Angebotsplan hinsichtlich"),)),
+    Stelle("stadt-norderney.de", "Stadt Norderney", "NI", (_io18("/rathaus-politik/ausschreibung-vergabe/oeffentliche-ausschreibungen/"),)),
+))
+NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
+    Stelle("uetze.de", "Gemeinde Uetze", "NI", (_no18("/portal/seiten/vergebene-auftraege-917000391-21300.html?rubrik=917000007", art=_V),)),
+    Stelle("luebtheen.de", "Stadt Lübtheen", "MV", (_no18("/aktuelles-ortsrecht/bekanntmachungen-zu-auftragsvergaben/auftraege-mit-binnenmarktrelevanz/",
+        ausschluss=r"^Aktuelles & Ortsrecht"),)),
+    # Amt Siek: Ausschreibungen und erteilte Aufträge der amtsangehörigen Gemeinden (Rubriken als Überschriften)
+    Stelle("amtsiek.de", "Amt Siek", "SH", (_no18("/bauen-wirtschaft/wirtschaft/ausschreibungen-vergaben/"),)),
+))
+IKISS = replace(IKISS, stellen=IKISS.stellen + (
+    Stelle("rietz-neuendorf.de", "Gemeinde Rietz-Neuendorf", "BB", (_ik18("/Gemeinde/Wichtige-Themen/Ausschreibungen/"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

@@ -32,7 +32,7 @@ from datetime import date, datetime
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
 from ausschreibungen.model.eu_status import aus_verfahrensart
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import Bekanntmachung, ist_pruefstelle
 
 KENNUNG = "evergabe"
 BASIS_URL = "https://www.evergabe.de"
@@ -197,10 +197,16 @@ def _auftraggeber(f: dict[str, list[str]], zeilen: list[str]) -> tuple[str | Non
         strasse = next((z for z in anschrift[1:] if not re.match(r"^\d{5}\s", z) and z != "Deutschland"), None)
         return anschrift[0], h.Adresse(strasse=strasse, plz=plz_ort.group(1), ort=plz_ort.group(2), land="DE") if plz_ort else None
     name = None
-    for i, z in enumerate(zeilen):
+    # Befund 14.12.2026 (evergabe 97131): die eForms-Ansicht nannte zuerst ORG-0005 „Kategorie: andere“ (1. Vergabekammer des Freistaates
+    # Sachsen), dann ORG-0004 „Kategorie: Käufer“ (Landratsamt Erzgebirgskreis) – genommen wurde die Vergabekammer. Der Block mit
+    # „Kategorie: Käufer“ geht vor, eine Prüfstelle kommt nur, wenn sonst keine Organisation genannt ist
+    kandidaten = [i for i, z in enumerate(zeilen) if OFFIZIELL.search(z)]
+    kaeufer = [i for i in kandidaten if any(re.match(r"Kategorie:\s*Käufer\b", x) for x in zeilen[max(0, i - 3):i])]
+    ohne_pruef = [i for i in kandidaten if not ist_pruefstelle(OFFIZIELL.search(zeilen[i]).group(1))]
+    reihenfolge = kaeufer + [i for i in (ohne_pruef or kandidaten) if i not in kaeufer]
+    for i in reihenfolge:
+        z = zeilen[i]
         m = OFFIZIELL.search(z)
-        if not m:
-            continue
         if (p := INLINE_PLZ.search(z)):
             s = INLINE_STRASSE.search(z)
             return m.group(1), h.Adresse(strasse=s.group(1) if s else None, plz=p.group(1), ort=p.group(2), land="DE")

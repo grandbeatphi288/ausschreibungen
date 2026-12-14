@@ -50,6 +50,7 @@ from ausschreibungen.crawler import (
     ratssysteme_allris,
     ratssysteme_oparl,
     kommunal_amtsblatt,
+    kommunal_wittich,
     rib_ansicht,
     rib_informationen,
     service_bund,
@@ -144,6 +145,7 @@ registrieren(ratssysteme.KENNUNG, ratssysteme.bekanntmachung_aus_datei)  # Welle
 registrieren(ratssysteme_allris.KENNUNG, ratssysteme_allris.bekanntmachung_aus_datei)  # Welle 58: Vergabebeschluss aus ALLRIS 4 (ZIP mit Vorlage)
 registrieren(ratssysteme_oparl.KENNUNG, ratssysteme_oparl.bekanntmachung_aus_datei)  # Welle 64: Vergabebeschluss aus OParl (ZIP mit Paper-Objekt)
 registrieren(kommunal_amtsblatt.KENNUNG, kommunal_amtsblatt.bekanntmachung_aus_datei)  # Welle 59: Vergabebeschluss aus einem Amtsblatt (ZIP mit Seite)
+registrieren(kommunal_wittich.KENNUNG, kommunal_wittich.bekanntmachung_aus_datei)  # 14.12.2026: Vergabe aus einem RLP-Amtsblatt (Wittich-ePaper, ZIP mit Seite)
 for _eva in eva_coindms.ADAPTER:  # e-VA-Bieterportale (Welle 9): Rohdatei ist die Tabellenzeile
     registrieren(_eva.kennung, _eva.aus_datei, mit_dateiname=True)  # 24.11.2026: „vergeben-…“ im Dateinamen
 # RIB-Ansichten der Landesportale (Welle 8): RIB-Detailseiten unter der Kennung des Portals, dazu die eigenen

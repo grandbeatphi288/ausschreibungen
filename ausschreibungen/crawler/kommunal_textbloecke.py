@@ -2053,6 +2053,18 @@ STELLEN: tuple[Stelle, ...] = (
         "/unternehmen/ausschreibung/", r"elementor-price-table", bereich=(r">\s*Vergebene Aufträge\s*<", r"beabsichtigte beschr"),
         spalten_bloecke=(r'<div class="elementor-price-table">.*?</ul>', r"__heading[^>]*>(.*?)<", r"<li\b[^>]*>(.*?)</li>"),
         titel=(r"Auftragsgegenstand",), art=_V, auftraggeber=()),)),
+    # === Kommunen ohne Spur in der Datenbank (Befund 14.12.2026) ===
+    # VG Heldburger Unterland „Vergebene Aufträge“: Veröffentlichungsmodul des Verwaltungsportals wie Lühe (Tabelle Ausgabe | Erschienen |
+    # Download; die Dateien nur per Formular). Je Zeile „Mitteilung über erfolgte Auftragsvergabe - <Maßnahme>“, „Erschienen“ ist das Datum
+    Stelle("vg-heldburgerunterland.de", "Verwaltungsgemeinschaft Heldburger Unterland", "TH", (Liste(
+        "/veroeffentlichung/typ/2433", r"Ausgabe", tabelle=True, titel=(r"Ausgabe",), datum_muster=r"^Er\s?schie\s?nen:.*",
+        titel_vorspann=r"Mitteilung über erfolgte Auftragsvergabe\s*-\s*", titel_nachspann=r"\s*\([\d.,]+\s*[kKM]B\).*$", art=_V,
+        auftraggeber=()),)),
+    # Lauterstein „Vergabebekanntmachungen gemäß § 30 UVgO“: TYPO3-Akkordeon wie Schluchsee, je Auftrag eine Tabelle (Auftraggeber,
+    # beauftragtes Unternehmen, Auftragssumme, Datum des Zuschlags, Vergabeart). Das Datum des Zuschlags ist keine Veröffentlichung
+    Stelle("lauterstein.de", "Stadt Lauterstein", "BW", (Liste(
+        "/rathaus-verwaltung/vergabebekanntmachungen-gemaess-30-uvgo", r'<div class="accordion-item card"',
+        bereich=(r'<div class="accordion"', r"TYPO3SEARCH_end"), art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---

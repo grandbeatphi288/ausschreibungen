@@ -41,7 +41,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler.basis import Modus
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import Bekanntmachung, ist_pruefstelle
 
 KENNUNG = "vergabe24-whitelabel"
 BASIS = "https://whitelabel.vergabe24.de/index.php"
@@ -155,11 +155,35 @@ def _datum_mit_uhrzeit(wert: str | None) -> datetime | None:
     return h.zeitpunkt_de(wert) if wert and h.DATUM.search(wert) else None
 
 
+_NACHPRUEFUNG_KOPF = re.compile(r"(?i)nachprüf|rechtsbehelf|schlichtung|überprüfung")
+_BIETER_KOPF = re.compile(r"(?i)bieter|gewinner|auftragnehmer|wirtschaftsteilnehmer|unterauftrag|zuschlagsempf")
+
+
+def _ist_nachpruefung(z: list[str], treffer: tuple[int, str]) -> bool:
+    """Bezeichnung einer Prüfstelle bzw. unter einer Nachprüfungsüberschrift (bis zu drei Zeilen davor)."""
+    i, name = treffer
+    return ist_pruefstelle(name) or any(_NACHPRUEFUNG_KOPF.search(x) for x in z[max(0, i - 3):i])
+
+
 def _auftraggeber(z: list[str]) -> tuple[str | None, h.Adresse | None, list[str]]:
     """Name, Anschrift und Block des Auftraggebers: eForms „Offizielle Bezeichnung“ (erste Organisation, meist der
     Beschaffer) mit „Postanschrift“ und „Postleitzahl / Ort“ (oder je Feld eine Zeile), sonst „Name und Anschrift“ mit
     Straße und „PLZ Ort“ in den Folgezeilen."""
     treffer = _nach(z, "Offizielle Bezeichnung") or _nach(z, "Name und Anschrift")
+    # Befund 14.12.2026 (dab-kommunal 100841 u. a., 6 Zeilen „Vergabekammer Rheinland …“): die erste „Offizielle Bezeichnung“ war die
+    # der „Stelle für Rechtsbehelfs-/Nachprüfungsverfahren“. Eine Prüfstelle bzw. eine Bezeichnung unter einer Nachprüfungs- oder
+    # Schlichtungsüberschrift gilt nur, wenn keine andere Organisation genannt ist
+    if treffer and _ist_nachpruefung(z, treffer):
+        ab = treffer[0] + 1
+        while (t := _nach(z, "Offizielle Bezeichnung", ab=ab)) is not None:
+            # nie der Bieter bzw. Gewinner (dab-kommunal 100841: „Beschaffer / Offizielle Bezeichnung:“ leer, danach Vergabekammer und
+            # „Bieter / Offizielle Bezeichnung: Htec …“) – dann bleibt es bei der ersten Bezeichnung
+            if _BIETER_KOPF.search(" ".join(z[max(0, t[0] - 3):t[0]])):
+                break
+            if not _ist_nachpruefung(z, t):
+                treffer = t
+                break
+            ab = t[0] + 1
     if not treffer:
         return None, None, []
     i, name = treffer

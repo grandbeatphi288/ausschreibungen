@@ -54,6 +54,8 @@ from ausschreibungen.model.schema import (
     VerfahrensartEforms,
     auftragnehmer_liste,
     auftragswert_aus_auftragnehmern,
+    ist_behoerde_ohne_rechtsform,
+    ist_pruefstelle,
     ohne_auftraggeber,
 )
 
@@ -523,6 +525,40 @@ def _eu_weit(wurzel, vergabeordnung: str | None, domaene: str) -> bool | None:
     return False if domaene.startswith("de-") else None
 
 
+# Rollen der Nachprüfung (BT-500 der Organisationen, auf die sie verweisen): Vergabekammer, Schlichtung, Auskunft über Rechtsbehelfe
+_PRUEF_ROLLEN = ("AppealReceiverParty", "AppealInformationParty", "MediationParty")
+
+
+def _org_name(company) -> str:
+    return _t(company, "cac:PartyName/cbc:Name") or _t(company, "cac:PartyLegalEntity/cbc:RegistrationName") or ""
+
+
+def _beschaffer_statt_pruefstelle(wurzel, firmen: dict, buyer):
+    """Befund 14.12.2026: Beschaffer ist die Vergabekammer. doe 59575 (Auftragsänderung Kreis Recklinghausen): ContractingParty verweist
+    auf ORG-0001 „Vergabekammer NRW“, die zugleich Nachprüfungsstelle ist; der Kreis (ORG-0000) steht ohne Verweis in der Liste. doe
+    159424: ORG-0001 heißt „Vergabekammer Südbayern …“ (Ort Kochel a.See), als Bieter steht ORG-0003 „Gemeinde Kochel a.See“ – Namen
+    vertauscht. Nur wenn der Beschaffer wie eine Prüfstelle heißt, und nur eindeutig: ist er zugleich Nachprüfungsstelle, genau eine
+    übrige Organisation (keine Nachprüfungsrolle, kein Bieter, keine Prüfstelle); gibt es keine übrige, genau ein Bieter, der eine
+    Behörde ohne Rechtsform ist – dann nur deren Name, Anschrift und Kontakt bleiben die des Beschaffers (in 159424 sind nur die Namen
+    vertauscht: die Behörde steht in München). Sonst bleibt der Beschaffer, wie die Quelle ihn nennt (Pflichtfeld; kauft eine
+    Vergabekammer selbst ein, steht sie zu Recht da). Rückgabe: (Organisation für den Namen, Organisation für Anschrift und Kontakt)."""
+    if buyer is None or not ist_pruefstelle(_org_name(buyer)):
+        return buyer, buyer
+    pruef_ids = {x.strip() for rolle in _PRUEF_ROLLEN
+                 for x in wurzel.xpath(f".//cac:{rolle}/cac:PartyIdentification/cbc:ID/text()", namespaces=NS)}
+    buyer_id = _t(buyer, "cac:PartyIdentification/cbc:ID")
+    bieter_ids = {x.strip() for x in wurzel.xpath(".//efac:TenderingParty/efac:Tenderer/cbc:ID/text()", namespaces=NS)}
+    andere = [c for k, c in firmen.items() if k != buyer_id and k not in pruef_ids and k not in bieter_ids
+              and _org_name(c) and not ist_pruefstelle(_org_name(c))]
+    if buyer_id in pruef_ids and len(andere) == 1:
+        return andere[0], andere[0]
+    if not andere and buyer_id not in pruef_ids:
+        behoerden = [firmen[k] for k in sorted(bieter_ids) if k in firmen and ist_behoerde_ohne_rechtsform(_org_name(firmen[k]))]
+        if len(behoerden) == 1:
+            return behoerden[0], buyer
+    return buyer, buyer
+
+
 def bekanntmachung_aus_eforms(
     rohdaten: bytes,
     abgerufen_am: datetime,
@@ -560,13 +596,14 @@ def bekanntmachung_aus_eforms(
     buyer = firmen.get(buyer_id or "") if buyer_id else None
     if buyer is None and firmen:
         buyer = next(iter(firmen.values()))
+    buyer_name_el, buyer = _beschaffer_statt_pruefstelle(wurzel, firmen, buyer)
     # Unterschwellige Übernahmen (z. B. service.bund.de) haben keine Organisations-Liste,
     # nur ContractingParty/Party/PartyName.
     # Fehlt der Name (Befund 9.11.2026: 3 von 2.830 Dateien), bleibt der Datensatz ungültig;
     # der Import protokolliert das als Fehler, die Rohdatei wandert trotzdem ins Archiv.
     auftraggeber_name = (
-        _t(buyer, "cac:PartyName/cbc:Name")
-        or _t(buyer, "cac:PartyLegalEntity/cbc:RegistrationName")
+        _t(buyer_name_el, "cac:PartyName/cbc:Name")
+        or _t(buyer_name_el, "cac:PartyLegalEntity/cbc:RegistrationName")
         or _t(wurzel, "cac:ContractingParty/cac:Party/cac:PartyName/cbc:Name")
         or ""
     )

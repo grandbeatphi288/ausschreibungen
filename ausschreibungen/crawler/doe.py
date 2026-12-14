@@ -419,6 +419,7 @@ def _fabriken() -> dict:
         ratssysteme_allris,
         ratssysteme_oparl,
         kommunal_amtsblatt,
+        kommunal_wittich,
         rib_ansicht,
         rib_informationen,
         service_bund,
@@ -467,6 +468,7 @@ def _fabriken() -> dict:
         ratssysteme_allris.KENNUNG: ratssysteme_allris.AllrisAdapter,  # Welle 58
         ratssysteme_oparl.KENNUNG: ratssysteme_oparl.OparlAdapter,  # Welle 64 (14.12.2026)
         kommunal_amtsblatt.KENNUNG: kommunal_amtsblatt.AmtsblattAdapter,  # Welle 59
+        kommunal_wittich.KENNUNG: kommunal_wittich.WittichAdapter,  # 14.12.2026: RLP-Amtsblätter (ePaper LINUS WITTICH)
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,
         rib_ansicht.VergabeplattformBerlinAdapter.kennung: rib_ansicht.VergabeplattformBerlinAdapter,
         plattform_aumass.KENNUNG: plattform_aumass.PlattformAumassAdapter,

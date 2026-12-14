@@ -45,7 +45,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler import kommunal_weblication as wb
 from ausschreibungen.crawler.basis import Auftrag, Modus, Rohdatei
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import AN_FELDNAME, Bekanntmachung
 
 KENNUNG = "ratssysteme-sessionnet"
 _V = "vergabebekanntmachung"
@@ -515,7 +515,11 @@ BUERO = re.compile(r"\b(?P<n>(?:(?:Ingenieur|Planungs|Architektur|Architekten|Ve
 _RF = (r"(?:GmbH\s*&\s*Co\.?\s*KG|GmbH|gGmbH|mbH|Aktiengesellschaft|AG|KGaA|KG|OHG|e\.\s?K\.|eGbR|GbR|UG\s*\(haftungsbeschränkt\)|UG|"
        r"PartG\s*mbB|PartGmbB|eG)")
 # Wörter vor der Rechtsform: groß, Ziffer oder klein mit Großbuchstaben/Ziffer darin („thinkRED GmbH“, „deZem GmbH“, „ahoch4“)
-RECHTSFORM = re.compile(r"(?P<n>(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)\s+(?:(?:und|für|der|von|de|&|\+)\s+)?){1,6}"
+# Befund 14.12.2026 (OParl-Probelauf): „Institut für nachhaltige Energieversorgung GmbH“ wurde „Energieversorgung GmbH“ – nach „für“ ein
+# klein geschriebenes Beiwort, nur hinter einem Wort wie Institut, Gesellschaft, Zentrum (sonst „Auftrag für neue Kita Müller GmbH“)
+_EINRICHTUNG_FUER = (r"(?=[A-ZÄÖÜ])[\wäöüß\-]*(?:[Ii]nstitut|[Zz]entrum|[Gg]esellschaft|[Aa]kademie|[Ss]tiftung|[Aa]gentur|[Vv]erband|[Vv]erein|[Ll]abor|[Bb]üro)"
+                     r"\s+für\s+(?:(?!(?:die|der|das|den|dem|des|eine?[nmrs]?)\b)[a-zäöüß]{3,}\s+){1,2}")
+RECHTSFORM = re.compile(r"(?P<n>(?:" + _EINRICHTUNG_FUER + r")?(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)\s+(?:(?:und|für|der|von|de|&|\+)\s+)?){1,6}"
                         + _RF + r")(?![\wäöü])")
 # „… an das IB Mäder Ingenieure, Engen, …“: Name ohne Rechtsform vor „, Ort“ (Vorschlag der Recherche-Sitzung, hier geprüft)
 AN_ORT = re.compile(r"\ban\s+(?:die|den|das)\s+(?P<n>[A-ZÄÖÜ][\w&.'\-]*(?:\s+[A-ZÄÖÜ&][\w&.'\-]*){0,5})\s*,\s*(?=(?:\d{5}\s+)?[A-ZÄÖÜ][a-zäöüß\-]+\b)")
@@ -561,8 +565,12 @@ def keine_vergabe(satz: str) -> bool:
 
 
 # 10.12.2026 (Pfinztal „Daimler, Los 1“): kein Ort „Los“, „Gewerk“ …
-ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
-                 r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
+# Befund 14.12.2026 (OParl-Probelauf Kirchberg/Montabaur): auch nicht „Inh“ („MPB Bau, Inh. …“), „In“, „Niederlassung“ und kein
+# „… im Rechtssinne“ („Weber Ingenieure GmbH aus Heidelberg im Rechtssinne“); Probe im Bestand (Amtsblätter, Ratssysteme) dazu „Am“, „An“
+# aus einer Anschrift („Scholz Fahrzeugteile GmbH, An …“, „Schmidt & Ullrich GmbH, Am …“)
+ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag|Inh|Inhaber(?:in)?|In|Im|"
+                 r"Am|An|Auf|Zum|Zur|Niederlassung|NL)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
+                 r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+(?!Rechtssinne\b)[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
 _STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
 BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+Höhe\s+von)|Auftragssumme\s+von|Gesamtpreis\s+von|zu(?:m|\s+einem)\s+"
                     r"(?:Brutto|Netto)?-?(?:Angebots)?(?:preis|betrag|summe)\s+von|von)\s*(?P<b>\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)", re.I)
@@ -636,6 +644,12 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
         name = r.group(1)  # „Gauss Ingenieurtechnik GmbH mit den Leistungsphasen 1 bis 4“
     name = _ANSCHRIFT.sub("", name).strip(" ,-–")  # „HEN AG Obere Seewiesen 48 71711 Steinheim“
     name = _BETRAG_NACH_NAME.sub("", name).strip(" ,-–")
+    # Befund 14.12.2026: Tabellenkopf statt Name („Gewerk Firma Auftragssumme (brutto)“ ratssysteme-allris 152456, „… Summe“
+    # ratssysteme-sessionnet 152726; Kopf „Firma, Ort“ vor dem Namen: „Ort Henkel GmbH“ 155532/156833) – bisher erst in
+    # ``schema.auftragnehmer_name`` gefiltert
+    name = re.sub(r"^(?:Ort|Sitz|Anschrift|Auftragssumme|Angebotssumme|Summe)\s+(?=[A-ZÄÖÜ].*\b" + _RF + r"(?![\wäöü]))", "", name)
+    if re.fullmatch(r"(?i)" + AN_FELDNAME + r"\s*(?:\(\s*(?:brutto|netto)\s*\)?)?", name):
+        return None
     abgeschnitten = ""
     if re.search(r"[A-ZÄÖÜ]", name):
         # ab dem ersten klein geschriebenen Wort, das kein Bindewort ist: „Adler + Retzbach erstellt und“, „Dapp … durch den Ausschuss“
@@ -644,11 +658,18 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
         ab = 2 if len(woerter) > 1 and re.fullmatch(r"(?i)\w*büro", woerter[0]) else 1
         for i, w in enumerate(woerter[ab:], start=ab):
             if re.match(r"[a-zäöü]", w) and w not in ("und", "für", "der", "de", "von", "van", "mbH", "gGmbH", "u.", "&") and not re.search(r"[A-Z0-9]", w):
+                # Befund 14.12.2026 (OParl-Probelauf): „Kauer in Farbe GmbH“ wurde „Kauer“ mit Ort „Farbe“, „Institut für nachhaltige
+                # Energieversorgung GmbH“ „Institut für“: ein einzelnes kleines Wort, dahinter nur noch groß geschriebene Wörter und die
+                # Rechtsform, gehört zum Namen („Firma Gebr. Stumpp in Balingen“ ohne Rechtsform wird weiter geteilt)
+                if re.fullmatch(r"(?:\s+[A-ZÄÖÜ][\w&+.'\-]*){1,3}\s+" + _RF, " " + " ".join(woerter[i + 1:])):
+                    break
                 name = " ".join(woerter[:i]).strip(" ,-–")
                 abgeschnitten = " " + " ".join(woerter[i:]) + rest  # 10.12.2026: „Firma Gebr. Stumpp in Balingen zu …“
                 break
+    # Lücke des Formulars („Firma ____“, OParl-Probelauf 14.12.2026): nach „Firma“ zählt auch ein klein geschriebener Name, aber keiner
+    # ohne zwei Buchstaben in Folge
     if (len(name) < 3 or _NICHT_NAME.match(name) or _VERB_STATT_NAME.match(name) or _NUR_RECHTSFORM.match(name)
-            or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name))):
+            or not (ausdruecklich or re.search(r"[A-ZÄÖÜ]", name)) or not re.search(r"[A-Za-zÄÖÜäöüß]{2}", name) or "___" in name):
         return None
     o = ORT.match(rest)
     if o is None and abgeschnitten and re.match(r"\s+(?:in|aus)\s", abgeschnitten):

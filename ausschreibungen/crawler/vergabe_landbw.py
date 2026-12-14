@@ -39,6 +39,7 @@ UEBERSCHRIFT = {"bekanntmachung": "InvitationToTender", "vergebener auftrag": "C
 OID = re.compile(r"^\d+-NetTender-[0-9a-f]+-[0-9a-f]+$")
 MAX_SEITEN = 400
 SICHTBARKEIT_ABGELAUFEN = re.compile(rb"Sichtbarkeitszeitraum dieser Vergabe ist abgelaufen")
+INTERNER_FEHLER = re.compile(rb"Ein interner Fehler ist aufgetreten")
 
 
 def detail_url(oid: str, kategorie: str = "InvitationToTender", basis: str = BASIS_URL) -> str:
@@ -77,9 +78,25 @@ class NetServerAdapter(h.ListenAdapter):
     # --- fetch ---
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
-        url = self.detail_url(eintrag.quell_id, eintrag.daten.get("kategorie") or "InvitationToTender")
+        kategorie = eintrag.daten.get("kategorie") or "InvitationToTender"
+        url = self.detail_url(eintrag.quell_id, kategorie)
         antwort = self.abrufer.get(url)
         h.antwort_pruefen(antwort, f"Detail {eintrag.quell_id}")
+        if (b"contractNoticeHeader" not in antwort.content and b'id="PubDetTab"' not in antwort.content and INTERNER_FEHLER.search(antwort.content)
+                and not eintrag.daten.get("andere_kategorie")):
+            # Befund 14.12.2026 (Nachtlauf 13./14.12., Lauf vergabe-landbw-sbvpbw „fehler“, Kette mit rc=1): die Liste „vergebene
+            # Aufträge“ führt 54321-NetTender-19ede8c053d-66ceeaacdb748b4c, die Detailseite mit Category=ContractAward ist die Fehlerseite
+            # der Plattform („Ein interner Fehler ist aufgetreten. HTTP-Fehler: 500“, mit HTTP 200), mit Category=InvitationToTender kommt
+            # der Hinweis „Sichtbarkeitszeitraum … abgelaufen“ (so geprüft am 14.12.). Deshalb einmal je übrige Kategorie nachsehen:
+            # Bekanntmachung → nehmen, Sichtbarkeit abgelaufen → ``entfallen``; sonst bleibt es ein Fehler
+            for andere in (k for k in KATEGORIEN if k != kategorie):
+                try:
+                    return self.detail(h.Eintrag(schluessel=eintrag.quell_id, daten={"kategorie": andere, "andere_kategorie": True}))
+                except begleit.NichtMehrVorhanden:
+                    raise
+                except RuntimeError:
+                    continue
+            raise RuntimeError(f"Detail {eintrag.quell_id}: Fehlerseite der Plattform (interner Fehler) in allen Kategorien")
         if b"contractNoticeHeader" not in antwort.content and b'id="PubDetTab"' not in antwort.content and SICHTBARKEIT_ABGELAUFEN.search(antwort.content):
             # Befund 13.12.2026 (Nachtläufe 08.–12.12., beide Läufe der Spiegelgruppe landbw/sbvpbw): die Liste führt
             # 54321-NetTender-19ede8c053d-66ceeaacdb748b4c weiter, die Detailseite sagt nur „Der Sichtbarkeitszeitraum dieser

@@ -296,8 +296,12 @@ _RECHTSFORM = r"(?:GmbH|mbH|AG|KG|SE|e\.\s?K\.?|GbR|OHG|UG|eG|e\.\s?V\.|Inc\.|Lt
 # Georg Moll Tief- + Straßenbau GmbH & Co.KG“, „1 Kanal-, Wasserleitungs- u. Georg Moll …“, „1 Straßen- u. Galabauarbeiten Hans Prengel
 # GmbH“ – vor dem Namen nur Bruchstücke der Leistung (Wort mit Bindestrich, „…arbeiten“), nur hinter einer Nummer
 _AN_DAVOR = re.compile(r"^(?:\d{1,2}\s+(?:[A-ZÄÖÜ][\wäöüß]*-,?\s+(?:(?:u\.|und|\+)\s+)?)+(?:[A-ZÄÖÜ][\wäöüß]*arbeiten\s+)?(?=[A-ZÄÖÜ])"
-                       r"|\d{1,2}\s+[A-ZÄÖÜ][\wäöüß]*arbeiten\s+(?=[A-ZÄÖÜ])|(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
-                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ])|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*"
+                       # Befund 14.12.2026: der Artikel fiel auch am Anfang des Namens weg („Die Werkbank GmbH“ doe 22553, „Das Metallwerk GmbH“
+                       # doe 88398 hießen nach ``geo --auftragnehmer-neu`` „Werkbank GmbH“, „Metallwerk GmbH“). Er gehört dort zum Namen; gestrichen
+                       # wird er nur hinter der Aufzählung („4. Die Wüstenrot … GmbH“) und vor „Firma“ („Die Firma Müller GmbH“)
+                       r"|\d{1,2}\s+[A-ZÄÖÜ][\wäöüß]*arbeiten\s+(?=[A-ZÄÖÜ])|(?:Lose?\s+)?\d{1,2}\s+und\s+\d{1,2}\s+(?=[A-ZÄÖÜ])|\d{1,2}\.\s*(?:(?:Die|Der|Das)\s+(?=[A-ZÄÖÜ]))?"
+                       r"|\d{1,2}\s+(?=[A-ZÄÖÜ][a-zäöüß]{2,}\s)|Los\s+\d+(?:\.\d+)?\s*[:\-–]?\s*|(?:Firma|Fa\.)\s*:?\s+|Preis\s*:\s*"
+                       r"|Gewerk\s+[\wäöüß\-]+(?:\s+\([^)]*\))?\s+|(?:Die|Der|Das)\s+(?=(?:Firma|Fa\.)\s)|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*"
                        # Befund 14.12.2026: Bieternummer der Quelle („Bieter 2 - VS Vereinigte Spezialmöbelfabriken GmbH …“, „Bieter 10 Fliesenbau24GmbH“,
                        # doe, 6 Namen) und Tabellenkopf „Firma, Ort“ vor dem Namen („Ort Henkel GmbH“, ratssysteme-sessionnet 155532/156833, 4 Namen)
                        r"|Bieter\s+\d{1,3}\s*[-–:]?\s*(?=\S)|Ort\s+(?=[A-ZÄÖÜ].*\b" + _RECHTSFORM + r"(?![\wäöü])))")
@@ -336,16 +340,19 @@ _AN_BAD_KEIN_NAME = re.compile(r"(?i)\b(?:stadt|gemeinde|stadtwerke|kur\w*|kirch
                                r"|aus|in|im|bei|von|heizung|sanitär|wellness)$")
 # Hausnummer auch als Bereich („Segeberger Landstr. 54-58“, „Industriestraße 40-42“; 13.12.2026)
 _HAUSNUMMER = r"\s+\d{1,3}\s?[a-zA-Z]?(?:\s?[-–/]\s?\d{1,3}\s?[a-zA-Z]?)?\.?$"
+# ohne Straßenwort nur mit kleinem Buchstaben an der Nummer (Befund 14.12.2026: „Amberg Infra 7D“, doe 112769 mit PLZ 8105 Regensdorf,
+# hieß „Amberg“ – „7D“ ist Teil des Namens wie „3D“, „4K“); „Ritzenweiler 40“, „Packersweide 19a“ bleiben Straßen
+_HAUSNUMMER_OHNE_WORT = r"\s+\d{1,3}(?:\s?[a-z]|\s[A-Z])?(?:\s?[-–/]\s?\d{1,3}\s?[a-zA-Z]?)?\.?$"
 # Vorwort zweiwortiger Straßen („Aufm Brauke 1“, „Beim Breitenstein 30“, „Überm Meeschen 3“); ein beliebiges erstes Wort („Waller See 104“,
 # „Grube Weiß 22“) nur hinter einer Rechtsform (sonst wäre „Elektro Müller Lindenhof 5“ nur „Elektro“; ein Zusatz wie „Eckle GmbH
 # Bauunternehmen Kiesgräble 16“ fällt dabei mit weg)
 _STRASSE_PRAEP = r"(?:Am|An|Im|In|Zum|Zur|Auf|Aufm|Beim|Bei|Überm|Unterm|Hinterm|Vorm|Hinter|Unter|Vor)(?:\s+(?:der|den|dem))?"
 _AN_STRASSE_HINTEN = (
     re.compile(r"^(?P<n>.*[\wäöüß.)])\s*,\s*[^,&+]{3,60}?" + _HAUSNUMMER),  # hinter dem letzten Komma
-    re.compile(r"^(?P<n>.*?[\wäöüß.)])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+)?[\wäöüß.\-]+" + _HAUSNUMMER),
+    re.compile(r"^(?P<n>.*?[\wäöüß.)])\s+(?:(?:" + _STRASSE_BEIWORT_ADJ + "|" + _STRASSE_PRAEP + r")\s+)?[\wäöüß.\-]+" + _HAUSNUMMER_OHNE_WORT),
 )
 _AN_STRASSE_HINTEN_RF = re.compile(
-    r"^(?P<n>.*?\b" + _RECHTSFORM + r"(?:\b.*?[\wäöüß.)])?)\s+[A-ZÄÖÜ][\wäöüß\-]*\s+[\wäöüß.\-]+" + _HAUSNUMMER)
+    r"^(?P<n>.*?\b" + _RECHTSFORM + r"(?:\b.*?[\wäöüß.)])?)\s+[A-ZÄÖÜ][\wäöüß\-]*\s+[\wäöüß.\-]+" + _HAUSNUMMER_OHNE_WORT)
 # Straßenwort im letzten Wort: nur dieses Wort ist die Straße („Fiedler GmbH & Co. KG Garten- und Landschaftsbau Niebelungenstraße 57“).
 # Probelauf 13.12.2026: steht das Straßenwort allein, gehört das Beiwort davor dazu („HSP - Hoffmann Seifert Partner, Neundorfer Straße 2“
 # hieß „…, Neundorfer“); Strich-Straßen mit Titel („OCS Dr. -Hans-Wilhelmi-Weg 1“ hieß „OCS Dr.“)
@@ -594,6 +601,31 @@ _AN_BEHOERDE_ALS_AG = re.compile(r"(?i)\bder\s+(?:landrat|landrätin|oberbürger
                                  r"|^(?:landratsamt|kreisverwaltung|stadtverwaltung|gemeindeverwaltung|kreisausschuss|magistrat\s+der)\b")
 _AG_PRUEFSTELLE = re.compile(r"(?i)\bvergabekammer\b|\bvergabesenat\b|vergabeprüfstelle|nachprüfungs(?:stelle|behörde)|überprüfungsstelle|\bbundeskartellamt\b")
 _AG_RECHTSFORM = re.compile(r"\b(?:(?i:gmbh|mbh|ggmbh)|AG|KG|SE|GbR|OHG|UG)(?![\wäöü])")
+
+
+def ist_pruefstelle(name: str | None) -> bool:
+    """Vergabekammer, Vergabesenat, Nachprüfungsstelle … (``_AG_PRUEFSTELLE``): nie Auftraggeber einer Vergabe (Befund 14.12.2026)."""
+    return bool(name and _AG_PRUEFSTELLE.search(name))
+
+
+def ist_behoerde_ohne_rechtsform(name: str | None) -> bool:
+    """Behörde bzw. Körperschaft (``_AN_OEFFENTLICH``) ohne Rechtsform („Gemeinde Kochel a.See“, nicht „Stadtwerke … GmbH“)."""
+    return bool(name and _AN_OEFFENTLICH.search(name) and not _AN_RF_WORT.search(name))
+
+
+_AG_TITEL_BEHOERDE = re.compile(r"(?i)(?:stadt|gemeinde|kreis|amt|verband|bezirk|universität|hochschule)\b")
+
+
+def auftraggeber_aus_titel(titel: str | None) -> str | None:
+    """Behörde vor dem Doppelpunkt des Titels („Bundesstadt Bonn: Ernst-Moritz-Arndt-Gymnasium …“), höchstens acht Wörter, ohne
+    Rechtsform und keine Prüfstelle; sonst None."""
+    if not titel or ":" not in titel:
+        return None
+    kopf = titel.split(":", 1)[0].strip()
+    if (4 <= len(kopf) <= 80 and len(kopf.split()) <= 8 and _AG_TITEL_BEHOERDE.search(kopf) and not _AN_RF_WORT.search(kopf)
+            and not ist_pruefstelle(kopf) and not re.search(r"\d", kopf)):
+        return kopf
+    return None
 
 
 def ohne_auftraggeber(liste: list[Auftragnehmer], auftraggeber_name: str | None) -> list[Auftragnehmer]:
@@ -922,6 +954,11 @@ class Bekanntmachung(BaseModel):
                 if wert and ENTITAET.search(wert):
                     setattr(self.auftraggeber, name, html_modul.unescape(wert).strip())
             plz_normalisieren(self.auftraggeber)
+        # Befund 14.12.2026: die Quelle nennt die Vergabekammer als Auftraggeber (vmp-rheinland 55414–55416: Projektraum und
+        # Verfahrensangaben „Vergabekammer Westfalen“, Titel „Bundesstadt Bonn: Ernst-Moritz-Arndt-Gymnasium …“). Steht vor dem Titel
+        # eine Behörde mit Doppelpunkt, ist sie der Auftraggeber; die Anschrift gehört zur Vergabekammer und fällt weg
+        if ist_pruefstelle(self.auftraggeber_name) and (ag := auftraggeber_aus_titel(self.titel)):
+            self.auftraggeber_name, self.auftraggeber = ag, None
         # Übernahmen von subreport ELViS nennen statt der Vergabeunterlagen das Bekanntmachungs-PDF (2.309 Meldungen des
         # Datenservice, 30.11.2026); die Unterlagen liegen unter derselben Nummer bei subreport.de (so steht es im PDF)
         if self.vergabeunterlagen_url and (m := SUBREPORT_PDF.match(self.vergabeunterlagen_url)):

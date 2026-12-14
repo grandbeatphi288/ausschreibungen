@@ -1,0 +1,23 @@
+# kommunal-wittich: Vergabebeschlüsse aus den Amtsblättern rheinland-pfälzischer Verbandsgemeinden (ePaper LINUS WITTICH), 14.12.2026
+# (crawler/kommunal_wittich.py). Grundlage: Recherche-Sitzung vom 13.12.2026 (6 RLP-VG-Blätter, 4 davon mit Vergaben, 41 in 26 Ausgaben;
+# Hochrechnung RLP 3.000–10.000 Kleinaufträge im Jahr) und Mengenprobe vom 14.12.2026 (31 Abrufe mit 12 s Abstand, kein 403/429;
+# 8 Titel antworten auf die Abkürzung zur neuesten Ausgabe mit HTTP 500). Angebunden: 11 Verbandsgemeinden mit Vergaben in Recherche
+# oder Probe. Je Titel die neueste Ausgabe (Katalogseite), je Ausgabe ab 2026 Katalogseite und ganzes PDF (5–20 MB, Textebene), höchstens
+# 4 Ausgaben je Titel und Lauf (der Rückstand 2026 über rund 12 Nächte). Bekanntmachung nur mit Auftragnehmer im Beschluss.
+# Abstand 12 s: Die Recherche bekam nach rund 150 Abrufen in 20 min (5 s Abstand) einmal HTTP 403 (docs/sperren.md).
+kennung: kommunal-wittich
+name: Amtsblätter rheinland-pfälzischer Verbandsgemeinden (LINUS WITTICH ePaper), Vergabebeschlüsse
+basis_url: https://epaper.wittich.de/
+land: DE
+region: Rheinland-Pfalz (Verbandsgemeinden und ihre Ortsgemeinden)
+zugangsart: html
+produktfamilie: LINUS WITTICH ePaper (Amts- und Mitteilungsblätter)
+rate_limit_sekunden: 12.0
+prioritaet: 3
+welle: 65
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: unbekannt  # robots.txt nicht abgerufen (Testphase: robots nicht beachtet, Nutzer 21.11.2026); kein Login, keine Bezahlschranke für die angebundenen Titel
+befund_datum: 2026-12-14
+befund_quelle: https://epaper.wittich.de/frontend/mvc/catalog/by-name/171/newest
+freigabe: testphase
