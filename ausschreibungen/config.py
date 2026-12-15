@@ -89,6 +89,11 @@ class PlattformKonfiguration(BaseModel):
         description="Weitere Hostnamen derselben Plattform (Zweitnamen, Weiterleitungen), ohne „www.“, z. B. "
         "myorder.rib.de für meinauftrag-rib (26.11.2026); für Abgleiche über Links wie Unterlagen-Adressen",
     )
+    optionen: dict[str, str | int | bool | list[str]] = Field(
+        default_factory=dict,
+        description="Schalter des Adapters (15.12.2026), z. B. aumass-websuche ``suche_bundeslaender``: Liste der Bundesländer "
+        "für die zweite Abfrage mit ``suche=<Land>``; ohne Eintrag aus",
+    )
 
     @field_validator("kennung")
     @classmethod

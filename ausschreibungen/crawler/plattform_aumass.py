@@ -90,6 +90,9 @@ class PlattformAumassAdapter(h.ListenAdapter):
     kennung = KENNUNG
     basis = BASIS_URL
     liste_sortiert = False  # nach Angebotsfrist sortiert, nicht nach Veröffentlichung
+    # Befund 15.12.2026: Sperre nach rund 25 Abrufen je Tag (sperren.TAGESBUDGET); die Validierung prüft das Golden-Set aus den
+    # Rohdateien und ruft nichts ab – auch für die Regionalportale (gleiches Backend)
+    validierung_ohne_abruf = True
 
     def __init__(self, konfiguration, abrufer) -> None:
         super().__init__(konfiguration, abrufer)

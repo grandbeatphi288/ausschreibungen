@@ -66,6 +66,7 @@ class RibAnsichtAdapter(meinauftrag_rib.MeinauftragRibAdapter):
         self._zuordnung: dict[str, str] = {}
         self._abschnitt: str | None = None
         self.nicht_aufloesbar: list[str] = []
+        self.abschnitt_fehler = []  # eigene Liste je Adapter (``_karten_seiten`` trägt einen Blätterabbruch ein)
 
     @property
     def liste_sortiert(self) -> bool:
@@ -509,6 +510,12 @@ class VergabeplattformBerlinAdapter(RibAnsichtAdapter):
     def _karten_seiten(self, vorlage: str, zeilen) -> Iterator:
         for nummer in range(MAX_SEITEN):
             antwort = self.abrufer.get(vorlage.format(start=nummer * BE_SEITE))
+            if nummer and antwort.status_code != 200:
+                # Befund 15.12.2026 (Nachtlauf 14.12.): ?start=110 kam mit HTTP 403 (BunnyCDN Shield), am Vormittag mit 200 und
+                # 10 Einträgen – keine Blättergrenze. Vorher endete der ganze Lauf mit Traceback. Jetzt: nicht weiter blättern, die
+                # schon gelesenen Seiten bleiben, der Abbruch steht als Abschnittsfehler im Lauf (Status ``fehler``), keine Umgehung.
+                self.abschnitt_fehler.append(f"{self._abschnitt or 'bekanntmachungen'}: Liste ab {nummer * BE_SEITE}: HTTP {antwort.status_code} für {antwort.url}, Blättern beendet")
+                return
             h.antwort_pruefen(antwort, f"Liste ab {nummer * BE_SEITE}")
             yield zeilen(antwort.content)
             karten = h.dokument(antwort.content).xpath("//ol[contains(@class,'search-results')]/li/article[@data-id]")

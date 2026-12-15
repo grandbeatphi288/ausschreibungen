@@ -508,7 +508,8 @@ _NICHT_NACH_KUERZEL = "".join(rf"(?<!\b{k})" for k in NAMENSKUERZEL)
 # „Firma Tief-, Straßen- & Pflasterbau Jörg Sube“ (Markkleeberg 10.12.2026): Komma nach Bindestrich endet den Namen nicht
 _ENDE_NAME = (r"(?=\s*(?:(?<!-),|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
               r"\bgemäß\b|\bauf\s+(?:der|Grundlage|Basis)\b|\büber\b|\bvergeben\b|\bbeauftragt\b|\bübertragen\b|\bzu\s+vergeben\b|\bzu\s+beauftragen\b|"
-              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|" + _NICHT_NACH_KUERZEL + r"(?<!\b[A-ZÄÖÜ])\.(?:\s|$)|$))")
+              # 15.12.2026 (OParl Dresden 176842 „Firma tischlerei G. u. T. GmbH“ → „tischlerei G.“ und „T. GmbH“): nicht nach „u.“
+              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|" + _NICHT_NACH_KUERZEL + r"(?<!\b[A-ZÄÖÜ])(?<!\bu)\.(?:\s|$)|$))")
 FIRMA = re.compile(r"\b(?:Firma|Fa\.)\s+(?P<n>(?:[^,;:()]|(?<=-),){2,100}?)" + _ENDE_NAME)
 BUERO = re.compile(r"\b(?P<n>(?:(?:Ingenieur|Planungs|Architektur|Architekten|Vermessungs|Landschaftsarchitektur|Stadtplanungs|Sachverständigen)"
                    r"(?:büro|gesellschaft|gemeinschaft)|Ing\.\s*Büro|(?<=das\s)Büro|(?<=dem\s)Büro)\s+[^,;:()]{2,80}?)" + _ENDE_NAME)
@@ -519,7 +520,9 @@ _RF = (r"(?:GmbH\s*&\s*Co\.?\s*KG|GmbH|gGmbH|mbH|Aktiengesellschaft|AG|KGaA|KG|O
 # klein geschriebenes Beiwort, nur hinter einem Wort wie Institut, Gesellschaft, Zentrum (sonst „Auftrag für neue Kita Müller GmbH“)
 _EINRICHTUNG_FUER = (r"(?=[A-ZÄÖÜ])[\wäöüß\-]*(?:[Ii]nstitut|[Zz]entrum|[Gg]esellschaft|[Aa]kademie|[Ss]tiftung|[Aa]gentur|[Vv]erband|[Vv]erein|[Ll]abor|[Bb]üro)"
                      r"\s+für\s+(?:(?!(?:die|der|das|den|dem|des|eine?[nmrs]?)\b)[a-zäöüß]{3,}\s+){1,2}")
-RECHTSFORM = re.compile(r"(?P<n>(?:" + _EINRICHTUNG_FUER + r")?(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)\s+(?:(?:und|für|der|von|de|&|\+)\s+)?){1,6}"
+# Befund 15.12.2026 (OParl Dresden 176881): „WTU Wasser-, Tiefbau-, Umwelttechnik GmbH“ wurde „Umwelttechnik GmbH“ – Komma nach
+# Bindestrich gehört zum Namen
+RECHTSFORM = re.compile(r"(?P<n>(?:" + _EINRICHTUNG_FUER + r")?(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)(?:(?<=-),)?\s+(?:(?:und|für|der|von|de|&|\+)\s+)?){1,6}"
                         + _RF + r")(?![\wäöü])")
 # „… an das IB Mäder Ingenieure, Engen, …“: Name ohne Rechtsform vor „, Ort“ (Vorschlag der Recherche-Sitzung, hier geprüft)
 AN_ORT = re.compile(r"\ban\s+(?:die|den|das)\s+(?P<n>[A-ZÄÖÜ][\w&.'\-]*(?:\s+[A-ZÄÖÜ&][\w&.'\-]*){0,5})\s*,\s*(?=(?:\d{5}\s+)?[A-ZÄÖÜ][a-zäöüß\-]+\b)")
@@ -568,9 +571,22 @@ def keine_vergabe(satz: str) -> bool:
 # Befund 14.12.2026 (OParl-Probelauf Kirchberg/Montabaur): auch nicht „Inh“ („MPB Bau, Inh. …“), „In“, „Niederlassung“ und kein
 # „… im Rechtssinne“ („Weber Ingenieure GmbH aus Heidelberg im Rechtssinne“); Probe im Bestand (Amtsblätter, Ratssysteme) dazu „Am“, „An“
 # aus einer Anschrift („Scholz Fahrzeugteile GmbH, An …“, „Schmidt & Ullrich GmbH, Am …“)
+# Befund 15.12.2026: mehrteilige Ortsnamen blieben halb („Hako GmbH, Hamburger Straße 209-239, 23843 Bad Oldesloe“ → Ort „23843 Bad“,
+# „… 66606 St. Wendel“ → „66606 St“, „Windmüller GmbH aus 74523 Schwäbisch Hall“ → „74523 Schwäbisch“; ratssysteme-sessionnet 152655,
+# 152724, 155329, 155443, 155541, ratssysteme-allris 164685, 176569/176570): Vorwort („Bad“, „St.“, „Ostseebad“, „Schwäbisch“ …),
+# Zusatz („an der“, „am“, „ob der“, „a. d.“), Schrägstrich und Klammer („Halle (Saale)“) gehören zum Ort
+_ORT_VORWORT = (r"(?:(?:Bad|Sankt|Ostseebad|Nordseebad|Seebad|Ostseeheilbad|Hansestadt|Lutherstadt|Markt|Groß|Klein|Alt|Neu|"
+                r"[A-ZÄÖÜ][a-zäöüß]+isch)\s+|St\.\s*)")
+ORTSNAME = (r"(?:" + _ORT_VORWORT + r"(?=[A-ZÄÖÜ]))?[A-ZÄÖÜ][\wäöüß.\-]+"
+            # kein Satzrest („26169 Friesoythe im Rahmen der Angebotspreise“, OParl Sögel)
+            r"(?:\s+(?:an\s+der|am|im|in\s+der|a\.\s?d\.|a\.\s?M\.|bei|ob\s+der|vor\s+der)\s+"
+            r"(?!(?:Rechtssinne|Rahmen|Auftrag|Wege|Zuge|Namen|Jahr|Jahre|Bereich|Haushalt|Haushaltsjahr|Folgenden|Einzelnen|Übrigen|Anschluss|Vorfeld|Gesamtwert|Angebot|Höhe)\b)"
+            r"[A-ZÄÖÜ][\wäöüß.\-]+"
+            # kein Land in der Klammer („Rotex, Kägiswil (Schweiz)“: der Leser trennte sonst Name und Ort nicht mehr)
+            r"|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+|\s*\((?!Schweiz|Österreich|Austria|Frankreich|Italien|Polen|Niederlande|Dänemark|Belgien|Tschechien|"
+            r"Luxemburg|Spanien|Ungarn|Slowenien|Kroatien|Deutschland|CH\b|AT\b|NL\b|PL\b|DK\b|BE\b|CZ\b|FR\b|IT\b|LU\b)[A-ZÄÖÜ][\wäöüß.\-]+\))?")
 ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag|Inh|Inhaber(?:in)?|In|Im|"
-                 r"Am|An|Auf|Zum|Zur|Niederlassung|NL)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?(?:(?:Bad|Sankt|St\.)\s+)?[A-ZÄÖÜ][\wäöüß.\-]+"
-                 r"(?:\s+(?:an\s+der|am|im|a\.\s?d\.|bei|ob\s+der)\s+(?!Rechtssinne\b)[A-ZÄÖÜ][\wäöüß.\-]+|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+)?)(?P<danach>\s+\S+)?")
+                 r"Am|An|Auf|Zum|Zur|Niederlassung|NL)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?" + ORTSNAME + r")(?P<danach>\s+\S+)?")
 _STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
 BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+Höhe\s+von)|Auftragssumme\s+von|Gesamtpreis\s+von|zu(?:m|\s+einem)\s+"
                     r"(?:Brutto|Netto)?-?(?:Angebots)?(?:preis|betrag|summe)\s+von|von)\s*(?P<b>\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)", re.I)
@@ -580,6 +596,8 @@ _NICHT_NAME = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|günstigst
 # Welle 57 (Allensbach, Bietertabelle): „Firma soll …“ – nur klein geschrieben („IST Internationale Spezialtiefbau GmbH“ bleibt)
 _VERB_STATT_NAME = re.compile(r"^(?:soll|sollen|kann|können|muss|müssen|hat|haben|ist|sind|wurde|wurden|erhält|erhielt|bietet|liefert|"
                               r"mehr|weniger|nicht|noch|bereits|ebenfalls|auch|jedoch|dann|daher|sich|oder|und)\b")  # 10.12.2026: „Firma mehr als 20 %“
+# 15.12.2026: „das Büro weiter …“ (ratssysteme-sessionnet 156829), „das Büro zudem …“
+_ADVERB = re.compile(r"weiter(?:hin)?|zudem|außerdem|nun|jetzt|schon|zuvor|zuletzt|wieder|erneut|seit|seitdem|dabei|hierfür|dafür|damit|insgesamt")
 _NUR_RECHTSFORM = re.compile(r"^" + _RF + r"$")  # „an Sting Planungsbüro GmbH“: nach „Planungsbüro“ blieb nur „GmbH“ (Albstadt 10.12.2026)
 _RECHTSFORM_ENDE = re.compile(r"^(.*?\b" + _RF + r")(?![\wäöü]).*$")
 _ABK = re.compile(r"(?:\b(?:" + "|".join(NAMENSKUERZEL) + r"|ca|bzw|techn|Techn|inkl|einschl|zzgl|ggf|gem|Abs|lt|v|u|a|z\.B|e\.K|i\.V|d\.h)|"
@@ -627,6 +645,9 @@ def _saetze(text: str, trenner: re.Pattern | None = None) -> list[str]:
 
 def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     name = m.group("n").strip(" -–„“\"'")
+    # 15.12.2026 (Bingen vo 12077, PDF mit Lücke nach Umlauten: „Firma H. u. M. Dä mmtechniken GmbH“, „Bü ro“): Wort wieder zusammen
+    name = re.sub(r"(?<=[A-Za-zÄÖÜäöü][äöü]) (?!(?:und|u|für|der|die|das|den|dem|des|von|in|im|aus|mit|zu|zum|zur|an|am|als|bei)\b)(?=[a-zäöüß]{2,})",
+                  "", name)
     ausdruecklich = m.re is FIRMA  # „Firma heiner ranzenberger“: nach „Firma“ zählt auch ein klein geschriebener Name
     if re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+[a-zäöü]", name):
         return None  # „Planungsbüro zwei neue Vergabeverfahren durchzuführen“
@@ -652,8 +673,17 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     # fehler1412c (ratssysteme-allris 160625, Bietertabelle „Bieter Ungeprüfte Brutto- Angebotssumme Geprüfte Brutto Angebotssumme
     # Bemerkungen Diaplan GmbH, …“): mehrere Kopfwörter hintereinander. Bis 1412b fiel der Name als „Angebotssumme …“ ganz weg
     # (``schema._AN_PLATZHALTER``), seit dem Streichen von „Angebotssumme“ blieb „Geprüfte Brutto Angebotssumme Bemerkungen Diaplan GmbH“
-    name = re.sub(r"^(?:(?:Ort|Sitz|Anschrift|Auftragssumme|Angebots(?:end)?summe|Summe|(?:Un)?[Gg]eprüfte|Brutto-?|Netto-?|Bemerkung(?:en)?|Rang|Platz)\s+)+"
+    # 15.12.2026: nicht „Platz“ allein („Platz Sicherheit GmbH“, doe 40485, ist ein Name; „Platz 1 …“ siehe unten)
+    name = re.sub(r"^(?:(?:Ort|Sitz|Anschrift|Auftragssumme|Angebots(?:end)?summe|Summe|(?:Un)?[Gg]eprüfte|Brutto-?|Netto-?|Bemerkung(?:en)?|Rang)\s+)+"
                   r"(?=[A-ZÄÖÜ].*\b" + _RF + r"(?![\wäöü]))", "", name)
+    # Befund 15.12.2026: Rang bzw. Platz in der Bietertabelle vor dem Namen („Name und Anschrift Bieter auf Rang 1 TEMSA Deutschland GmbH“,
+    # Eberbach, ratssysteme-sessionnet 152610, 155403, 155445, 155540, 155541, 156826; OParl Kirchberg 176752 „… gewichtete Punkte des
+    # Bieters Summe der Punkte 1 Raumwandler ARCHITEKTEN PartGmbB“): Kopf bis zur Rangzahl fällt weg. „Platz Sicherheit GmbH“ (ohne Zahl)
+    # bleibt
+    name = re.sub(r"^(?:\S+\s+){0,5}?(?:Rang|Platz|Punkte)\s*\d{1,2}\.?\s*[:\-–]?\s+(?=[A-ZÄÖÜ0-9])", "", name)
+    # Rangzahl einer Bietertabelle allein („Rang Bieter Angebotssumme brutto 1 Life- Holzbau GmbH & Co. KG, Kastellaun“, OParl 176637)
+    if re.search(r"\bRang(?:folge)?\b|\bBieter\b", satz):
+        name = re.sub(r"^\d{1,2}[.)]?\s+(?=[A-ZÄÖÜ])", "", name)
     if re.fullmatch(r"(?i)" + AN_FELDNAME + r"\s*(?:\(\s*(?:brutto|netto)\s*\)?)?", name):
         return None
     abgeschnitten = ""
@@ -672,6 +702,14 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
                 name = " ".join(woerter[:i]).strip(" ,-–")
                 abgeschnitten = " " + " ".join(woerter[i:]) + rest  # 10.12.2026: „Firma Gebr. Stumpp in Balingen zu …“
                 break
+    # Befund 15.12.2026 (ratssysteme-sessionnet 155552, Schwäbisch Gmünd: „… für den Aufbau von der Firma Rosenbauer Deutschland und für
+    # die Beladung von der Firma BTL …“ → „Rosenbauer Deutschland und“): ein Name endet nicht auf ein Bindewort
+    name = re.sub(r"(?:\s+(?:und|u\.|sowie|&|\+))+$", "", name).strip(" ,-–")
+    # Büro ohne Namen („Dem beauftragten Ing. Büro ist …“ → „Ing. Büro“, OParl 176765; „Da das Büro bereits mit …“ → „Büro bereits“,
+    # OParl 176947)
+    if re.fullmatch(r"(?:Ing(?:enieur)?\.?\s*-?\s*)?[\wäöüß]*[Bb]üro", name) or (
+            re.fullmatch(r"[\wäöüß]*[Bb]üro\s+\S+", name) and (_VERB_STATT_NAME.match(name.split()[1]) or _ADVERB.fullmatch(name.split()[1]))):
+        return None
     # Lücke des Formulars („Firma ____“, OParl-Probelauf 14.12.2026): nach „Firma“ zählt auch ein klein geschriebener Name, aber keiner
     # ohne zwei Buchstaben in Folge
     if (len(name) < 3 or _NICHT_NAME.match(name) or _VERB_STATT_NAME.match(name) or _NUR_RECHTSFORM.match(name)
@@ -681,11 +719,26 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     if o is None and abgeschnitten and re.match(r"\s+(?:in|aus)\s", abgeschnitten):
         o = ORT.match(abgeschnitten)
     ort = o.group("o").rstrip(".") if o else None
-    if o and (_STRASSE.search(ort) or (o.group("danach") and _STRASSE.search(o.group("danach").strip(" ,.")))):
+    if ort and ort.endswith("-"):
+        # 15.12.2026: Zeilenumbruch im Ort („74535 Mainhardt- Gailsbach“, „53474 Bad Neuenahr- Ahrweiler“) wird zusammengezogen; vor „und“
+        # ist es ein Wortteil (Eberbach 152610 „Wilfried Helm GmbH, Straßen- und Tiefbau“), kein Ort
+        if (weiter := re.match(r"\s*([A-ZÄÖÜ][\wäöüß\-]*[\wäöüß])", o.group("danach") or "")) is not None:
+            ort, o = ort + weiter.group(1), None
+        else:
+            ort = None
+    # 15.12.2026 (Eberbach 156826 „Wilfried Helm GmbH, Lauerskreuz 5, 69437 Neckargerach“): Hausnummer dahinter – Straße ohne Straßenwort
+    nummer_danach = bool(o and o.group("danach") and re.fullmatch(r"\s+\d{1,4}\s?[a-z]?,?", o.group("danach")) and not re.match(r"\d{5}", ort or ""))
+    if o and (nummer_danach or _STRASSE.search(ort or "") or (o.group("danach") and _STRASSE.search(o.group("danach").strip(" ,.")))):
         ort = None  # „…, Viktoriastraße 12“ bzw. „Todtmooser Straße“: Anschrift, kein Ort
         # fehler1412c: dahinter PLZ und Ort („Diaplan GmbH, Görlitzer Str. 21, 83395 Freilassing“)
-        if (po := re.match(r"\s*,\s*[^,;]{3,60}?\s\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4}\s?[a-z]?)?\s*,\s*(?P<o>\d{5}\s+[A-ZÄÖÜ][\wäöüß\-]+)", rest)):
-            ort = po.group("o")
+        # 15.12.2026: mehrteiliger Ort („23843 Bad Oldesloe“, „66606 St. Wendel“, siehe ``ORTSNAME``)
+        # 15.12.2026: auch „…, Unterrauhen 1 in Aulendorf“ (Aulendorf vo 12281: Ort war „Unterrauhen“)
+        if (po := re.match(r"\s*,\s*[^,;]{3,60}?\s\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4}\s?[a-z]?)?(?:\s*,\s*(?P<o>\d{5}\s+" + ORTSNAME + r")|\s+in\s+(?!Höhe\b)(?P<o2>"
+                            + ORTSNAME + "))", rest)):
+            ort = (po.group("o") or po.group("o2")).rstrip(".")
+            if ort.endswith("-"):
+                weiter = re.match(r"\s*([A-ZÄÖÜ][\wäöüß\-]*[\wäöüß])", rest[po.end():])
+                ort = ort + weiter.group(1) if weiter else ort.rstrip("-")
     return name, ort
 
 
@@ -1006,7 +1059,14 @@ class RatssystemeAdapter(h.ListenAdapter):
 
     def abschnitte(self) -> Iterable[str | None]:
         # Monat für Monat über alle Stellen: aufeinanderfolgende Anfragen gehen an verschiedene Server
-        return [monats_url(s, j, m) for j, m in _monate(h.heute_berlin()) for s in STELLEN]
+        self._nachholen: list[str] = []
+        self._letzter_versuch: set[str] = set()
+        yield from [monats_url(s, j, m) for j, m in _monate(h.heute_berlin()) for s in STELLEN]
+        # Befund 15.12.2026 (Nachtlauf 14.12.): digitalfabrix-Kalender, die auch nach der Pause 404 melden, ein letztes Mal am Ende
+        while self._nachholen:
+            abschnitt = self._nachholen.pop(0)
+            self._letzter_versuch.add(abschnitt)
+            yield abschnitt
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         stelle = stelle_der_url(abschnitt)
@@ -1020,6 +1080,13 @@ class RatssystemeAdapter(h.ListenAdapter):
         if antwort.status_code == 404 and stelle.host.endswith(".digitalfabrix.de"):
             getattr(self.abrufer, "schlafen", time.sleep)(WIEDERHOLEN_NACH_404)
             antwort = self._get(abschnitt)
+            # Befund 15.12.2026: Fürstenfeldbruck Dezember blieb im Nachtlauf 14.12. auch nach 60 s bei 404 (am Vormittag 200):
+            # nicht gleich als Fehler werten, sondern ans Ende des Laufs stellen (``abschnitte``); scheitert auch das, Fehler wie bisher
+            nachholen = getattr(self, "_nachholen", None)
+            if antwort.status_code == 404 and nachholen is not None and abschnitt not in self._letzter_versuch:
+                nachholen.append(abschnitt)
+                yield []
+                return
         h.antwort_pruefen(antwort, f"Kalender {abschnitt}")
         heute = h.heute_berlin()
         vergangen = [s for s in sitzungen(antwort.content, abschnitt) if s.tag < heute]

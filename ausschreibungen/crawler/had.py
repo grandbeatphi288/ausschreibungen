@@ -405,6 +405,10 @@ def bekanntmachung_aus_online(rohdaten: bytes, abgerufen_am: datetime, veroeffen
         # die Zeile zeigt nur einen Anriss (nationale Vorlage „Vergebener Auftrag“ ohne Langtext); unverändert wie beim
         # Profil-Parser, damit ein Eintrag aus beiden Wegen denselben Titel trägt
         titel = voll
+    if not titel and (bezug := h.norm(" ".join(_wert(werte, r"^Korrekturbekanntmachung zu HAD-Referenz")))):
+        # Befund 15.12.2026 (2414/1295, Nachtlauf 14.12.): Korrektur ohne Gegenstand in Trefferzeile und Detailseite, nur mit
+        # Verweis auf die Erstmeldung; Titel ist dieser Verweis, wie ihn die Seite nennt (kein Titel → ValidationError)
+        titel = f"Korrekturbekanntmachung zu HAD-Referenz-Nr. {bezug}"
     verfahren_text = f["verfahren"] or ""
     # nationale vergebene Aufträge: Vorlage der Beschafferprofile („Vergebener Auftrag nach : §20 (3) VOB/A“,
     # „gewähltes Vergabeverfahren“); „Vergebener Auftrag“ in der Zeile ist kein Verfahren

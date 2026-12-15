@@ -41,7 +41,7 @@ from datetime import date, datetime
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler import vergabe24_whitelabel as v24
 from ausschreibungen.crawler.basis import Modus
-from ausschreibungen.model.schema import Bekanntmachung
+from ausschreibungen.model.schema import Bekanntmachung, ist_pruefstelle
 
 KENNUNG = "dab-kommunal"
 DAB = "https://www.deutsches-ausschreibungsblatt.de"
@@ -233,6 +233,37 @@ def _dab_felder(z: list[str], f: dict) -> None:
             or v24._wert(z, "unter (URL)", gilt=lambda w: w.startswith("http"))
 
 
+# Befund 15.12.2026 (dab-kommunal 100841/100842, 100871, 100882, 104491/104492): „Beschaffer / Offizielle Bezeichnung:“ ist leer,
+# die einzige weitere Bezeichnung vor dem Bieter ist die „Stelle für Rechtsbehelfs-/Nachprüfungsverfahren“ (Vergabekammer
+# Rheinland) – ``vergabe24_whitelabel._auftraggeber`` behält sie dann (Regel vom 14.12.: Prüfstelle nur, wenn keine andere genannt
+# ist). Der Beschaffer ist aber an E-Mail bzw. Internet-Adresse der Stelle zu erkennen („ausschreibungen@kempen.de“): dann gilt die
+# Kommune der Stelle. Ihr Name steht im Text („Stadt Kempen“ in den „Zusätzlichen Informationen“) bzw., wo er fehlt, so wie die
+# Quelle ihn in ihren übrigen Bekanntmachungen nennt (Bestand 15.12.2026: Stadt Kempen 8, Stadt Moers 14, Stadt Nettetal 14)
+NAME_DER_STELLE = {"kempen.de": "Stadt Kempen", "moers.de": "Stadt Moers", "nettetal.de": "Stadt Nettetal"}
+_KOMMUNE_IM_TEXT = re.compile(r"\b(?P<art>Stadt|Gemeinde|Samtgemeinde|Landkreis|Kreis)\s+(?P<ort>[A-ZÄÖÜ][\wäöüß\-]+)")
+
+
+def _beschaffer_der_stelle(z: list[str], stelle: str | None) -> str | None:
+    """Kommune der Stelle, wenn der Beschaffer-Block (bis „Verfahren“) ihre Domain in E-Mail bzw. Internet-Adresse nennt; sonst None."""
+    if not stelle:
+        return None
+    i = next((i for i, x in enumerate(z) if x == "Beschaffer"), None)
+    if i is None:
+        return None
+    block = []
+    for x in z[i + 1:i + 30]:
+        if x in ("Verfahren", "Bieter") or "Offizielle Bezeichnung: " in x:
+            break
+        block.append(x)
+    if not any(re.search(rf"[@/.]{re.escape(stelle)}\b", x) for x in block if x.startswith(("E-Mail", "Internet-Adresse"))):
+        return None
+    stamm = stelle.split(".")[0].replace("ae", "ä").replace("oe", "ö").replace("ue", "ü")
+    genannt = {f"{m.group('art')} {m.group('ort')}" for x in z for m in _KOMMUNE_IM_TEXT.finditer(x) if m.group("ort").lower() == stamm}
+    if len(genannt) == 1:
+        return genannt.pop()
+    return NAME_DER_STELLE.get(stelle)
+
+
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
     zeile, text, abruf = entbuendeln(rohdaten)
     payload = text.get("payload") if isinstance(text, dict) else None
@@ -244,6 +275,10 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     text_ = "\n".join(z)
     f = v24.formularfelder(z, text_)
     _dab_felder(z, f)
+    if ist_pruefstelle(f.get("auftraggeber_name")) and (name := _beschaffer_der_stelle(z, abruf.get("stelle"))):
+        f["auftraggeber_name"], f["auftraggeber"] = name, None  # Anschrift und Kontakt waren die der Vergabekammer
+        if "kontakt" in f:
+            f["kontakt"] = None
     frist = f.pop("angebotsfrist")
     if abruf["liste"] != "current":
         f.pop("eroeffnungstermin")

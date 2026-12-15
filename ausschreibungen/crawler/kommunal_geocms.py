@@ -22,6 +22,27 @@ Bausteinen, die der Adapter je Liste kennt (``Liste.baustein``):
   ``91081,42``); die Quell-IDs der sechs früheren Einträge ändern sich damit, Referenznummer und Auftraggeber
   verbinden alte und neue Zeile in derselben Gruppe.
 
+Welle 15.12.2026 (Befund 14.12.2026: drei Kommunen mit GeoCMS, deren Vergabeseiten im Browser Einträge zeigen, die keine der
+drei Vorlagen trifft) – zwei weitere Bausteine:
+
+* **Artikel in der Einzelansicht** (``artikel``, Gemeinde Weischlitz): Die Vergabeseite zeigt die Artikel selbst (``.singleview``
+  ohne Akkordeon, kein ``data-toggle``), Titel ``h1.title``, Untertitel ``h2.subtitle`` („Frist für den Eingang der Angebote:
+  12.06.2026 / 10.00 Uhr“), das PDF als Dateibaustein im Artikel. Quell-ID wie bei Aufklapp-Artikeln
+  ``<host><Pfad der Liste>#artikel-<Artikelnummer>``; nur Artikel im ``<main>`` zählen.
+* **Freitext-Tabelle** (``tabelle``, Verbandsgemeinde Vorharz): Modul ``pagecontent`` im Hauptbereich mit einer Tabelle aus dem
+  Seiteneditor; je Vergabe ein Block beschrifteter Zeilen ab „Maßnahme/Auftrag:“ (Ort, Geschäftszeichen, Ausschreibung,
+  Bekanntmachung, Submissionstermin, Ablauf Bindefrist, E-Vergabe des Bundes, Auftrag erteilt am/an), die Vergabestelle
+  (Verbandsgemeinde oder Mitgliedsgemeinde) in der ersten Spalte über alle Zeilen; Leerzeilen trennen die Blöcke. Quell-ID
+  ``<host><Pfad der Liste>#vergabe-<Geschäftszeichen>`` (nur Buchstaben und Ziffern, sonst Prüfsumme der Maßnahme). Trägt die
+  Stelle später „Auftrag erteilt an“ nach, wird daraus ein eigener Eintrag ``…-zuschlag`` (Vergabebekanntmachung): Die Liste
+  merkt sich bekannte Schlüssel und lädt geänderte Zeilen nicht nach. „Bekanntmachung: 27.07.2026“ ist ausdrücklich das
+  Veröffentlichungsdatum.
+
+Nicht hier angebunden (15.12.2026): Saale-Orla-Kreis – „Übersicht abgeschlossener Vergaben“ ist ein Artikel mit einem Sammel-PDF
+(„Veröffentlichung vergebener Aufträge UVgO 25.09.2026“, sieben Vergaben als Textblöcke ohne Tabellenraster), die Liste
+„Ausschreibungen“ führt nur einen Grundstücksverkauf; Weischlitz „Bekanntgabe Vergaben“ – Sammel-PDFs je Jahr bzw. Stand (Tabelle
+mit Vergabe-Nr., Maßnahme, Los, Auftragnehmer, Summe), Fall für ``kommunal-sammelpdf``.
+
 Nicht angebunden: Seiten, die nur den Feed der Landesplattform einbetten (``tsaid_…``: Aken, Teutschenthal,
 Wanzleben-Börde, Zerbst, Wethautal, Raguhn-Jeßnitz; Bestand von ``evergabe-sachsen-anhalt``), reine Verweise auf
 Portale, Sammel-PDFs (Droyßiger-Zeitzer Forst) und die ältere ``gcarticle``-Vorlage von Hohenmölsen (Einträge von 2021).
@@ -49,6 +70,7 @@ Vergabeseiten, 89 Einträge, 61 PDFs (7 davon Scans ohne Textebene), ohne Fehler
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import zipfile
@@ -67,13 +89,13 @@ from ausschreibungen.model.schema import Bekanntmachung
 
 KENNUNG = "kommunal-geocms"
 ZIP_ZEIT = (2026, 1, 1, 0, 0, 0)
-BAUSTEINE = ("karten", "aufklapp", "dateien")
+BAUSTEINE = ("karten", "aufklapp", "dateien", "artikel", "tabelle")
 
 
 @dataclass(frozen=True)
 class Liste:
     pfad: str
-    baustein: str  # "karten", "aufklapp" oder "dateien"
+    baustein: str  # "karten", "aufklapp", "dateien", "artikel" (Einzelansicht) oder "tabelle" (Freitext-Tabelle)
     art: str | None = None  # reine Rubrik: Art fest; None = Art je Eintrag
     detail: str | None = None  # Karten: Pfadanfang der Detailseiten (Teaser anderer Rubriken fallen weg)
     gefiltert: bool = False  # gemischte Liste: Einträge ohne Beschaffung (Ehrennadel, Grundstücksverkauf) fallen weg
@@ -137,6 +159,10 @@ STELLEN: tuple[Stelle, ...] = (
     # Aufträge“ (Titel = Gegenstand, Dateiname „information_vergebener_auftrag.pdf“), „Information über beabsichtigte
     # beschränkte Ausschreibungen“ ist leer, die Ausschreibungen selbst laufen über evergabe.de
     Stelle("markranstaedt.de", "Stadt Markranstädt", "SN", (Liste("/de/ausschreibung.html", "dateien", "vergabebekanntmachung"),)),
+    # 15.12.2026 (Befund 14.12.2026): Vorharz „Ausschreibungen und Vergaben“ als Freitext-Tabelle (zwei öffentliche Ausschreibungen
+    # über evergabe-online), Weischlitz „Aktuelle Ausschreibungen der Gemeinde“ als Artikel in der Einzelansicht
+    Stelle("vorharz.net", "Verbandsgemeinde Vorharz", "ST", (Liste("/de/ausschreibungen.html", "tabelle"),)),
+    Stelle("weischlitz.de", "Gemeinde Weischlitz", "SN", (Liste("/de/aktuelle-ausschreibungen-der-gemeinde.html", "artikel"),)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -251,6 +277,14 @@ AKKORDEON = re.compile(rb'<div\b[^>]*\bclass="[^"]*\bsingleview\s+accordion\b')
 # Befund 13.12.2026 (lkjl.de seit Nachtlauf 11./12.12.): ohne Artikel steht statt des Akkordeons nur das Modul
 # „btp_article … view-singleview_no_result“ mit „<h3>Keine Daten gefunden ...</h3>“ – leere Liste, kein Umbau
 ARTIKEL_LEER = re.compile(rb'\bview-singleview_no_result\b[^>]*>.{0,800}?<h3>\s*Keine Daten gefunden', re.S)
+# Befund 15.12.2026 (Weischlitz): Artikel in der Einzelansicht ohne Akkordeon („row singleview mb-2“)
+EINZELANSICHT = re.compile(rb'<div\b[^>]*\bclass="[^"]*\bsingleview\b')
+# Befund 15.12.2026 (Vorharz): Freitext-Modul im Hauptbereich, darin die Tabelle aus dem Seiteneditor; ein Block je Vergabe ab
+# „Maßnahme/Auftrag:“, Leerzeilen trennen
+FREITEXT = re.compile(rb'<(?P<tag>div)\b[^>]*\bclass="pagecontent(?=[\s"])[^"]*\bmodularea-main\b[^"]*"[^>]*>')
+TABELLENZEILE = re.compile(rb"<(?P<tag>tr)\b[^>]*>", re.I)
+BLOCK_ANFANG = re.compile(r"^(?:Maßnahme\s*(?:/\s*Auftrag)?|Auftrag)\s*:$", re.I)
+BESCHRIFTUNG = re.compile(r"^[^:]{2,60}:$")
 
 
 def _bereiche(roh: bytes) -> list[tuple[int, int]]:
@@ -312,6 +346,49 @@ def dateieintraege(roh: bytes) -> tuple[list[tuple[bytes, bytes | None]], bool]:
     return eintraege, bool(module or portale)
 
 
+def _tabelle(fragment: bytes):
+    """Tabellenzeilen ohne ``<table>`` (Block der Freitext-Tabelle) als Tabelle parsen; libxml2 behält so ``tr``/``td``."""
+    return h.dokument(b"<table>" + fragment + b"</table>")
+
+
+def _zellen(tr) -> list[str]:
+    return [h.text(td) or "" for td in tr.xpath("./td | ./th")] if tr is not None else []
+
+
+def tabellenbloecke(roh: bytes) -> tuple[list[bytes], bool]:
+    """Blöcke der Freitext-Tabelle (Vorharz) byte-genau: von der Zeile „Maßnahme/Auftrag:“ bis zur letzten nicht leeren Zeile
+    davor, wo eine Leerzeile oder der nächste Block beginnt; zweiter Wert: ob es den Freitext-Baustein gibt."""
+    bereiche = _bereiche(roh)
+    module = [(m.start(), _ende(roh, m.start(), b"div", bereiche)) for m in FREITEXT.finditer(roh) if not _uebergangen(m.start(), bereiche)]
+    bloecke: list[bytes] = []
+    for a, e in module:
+        offen: list[int] | None = None
+        for lage, zeile in _mit_lage(roh, TABELLENZEILE, a, e, bereiche):
+            zellen = [z for z in _zellen(h.erstes(_tabelle(zeile), "//tr")) if z]
+            if any(BLOCK_ANFANG.match(z) for z in zellen):
+                if offen:
+                    bloecke.append(roh[offen[0]:offen[1]])
+                offen = [lage, lage + len(zeile)]
+            elif not zellen:
+                if offen:
+                    bloecke.append(roh[offen[0]:offen[1]])
+                offen = None
+            elif offen:
+                offen[1] = lage + len(zeile)
+        if offen:
+            bloecke.append(roh[offen[0]:offen[1]])
+    return bloecke, bool(module)
+
+
+def angabe(angaben: dict[str, str], muster: str) -> str | None:
+    """Erster nicht leerer Wert, dessen Beschriftung ``muster`` trifft."""
+    return next((w for k, w in angaben.items() if w and re.search(muster, k, re.I)), None)
+
+
+GESCHAEFTSZEICHEN = r"Geschäftszeichen|Aktenzeichen|Vergabe-?\s*(?:nummer|nr\.?)"
+VERGEBEN_AN = r"Auftrag\s+erteilt\s+an|Auftragnehmer|Zuschlag\s+erteilt\s+an"
+
+
 def _k(name: str) -> str:
     return f"contains(concat(' ',normalize-space(@class),' '),' {name} ')"
 
@@ -325,6 +402,7 @@ class Listeneintrag:
     datum: date | None = None
     zeilen: list[str] = field(default_factory=list)
     rubrik: str | None = None  # Ordner der neueren Dateiliste (Leuna „Vergebene Aufträge - Beschränkte Ausschreibungen“)
+    angaben: dict[str, str] = field(default_factory=dict)  # Freitext-Tabelle: Beschriftung (ohne Doppelpunkt) → Wert
 
 
 def rubrik_text(rubrik: bytes | None) -> str | None:
@@ -344,9 +422,37 @@ def rubrik_verfahren(rubrik: str | None) -> str | None:
     return treffer.pop() if len(treffer) == 1 else None
 
 
+def _tabellenblock(fragment: bytes, seiten_url: str) -> Listeneintrag | None:
+    """Block der Freitext-Tabelle (Vorharz): Zeilen „Beschriftung: | Wert“, die Vergabestelle in der Spalte davor."""
+    angaben: dict[str, str] = {}
+    stelle = None
+    for tr in _tabelle(fragment).xpath("//tr"):
+        zellen = _zellen(tr)
+        i = next((i for i, z in enumerate(zellen) if BESCHRIFTUNG.match(z)), None)
+        if i is None:
+            continue
+        if i > 0 and stelle is None:
+            stelle = next((z for z in zellen[:i] if z), None)
+        angaben.setdefault(zellen[i].rstrip(":").strip(), " ".join(z for z in zellen[i + 1:] if z))
+    titel = angabe(angaben, r"^(?:Maßnahme|Auftrag)\b(?!\s+erteilt)")
+    if not titel:
+        return None
+    if stelle:
+        angaben = {"Vergabestelle": stelle, **angaben}
+    gz = angabe(angaben, GESCHAEFTSZEICHEN)
+    teil = re.sub(r"[^0-9A-Za-z]+", "-", gz).strip("-").lower() if gz else ""
+    teil = teil or hashlib.sha1(titel.encode("utf-8")).hexdigest()[:12]
+    anker = f"vergabe-{teil}" + ("-zuschlag" if angabe(angaben, VERGEBEN_AN) else "")
+    tag = datum(angabe(angaben, r"^Bekanntmachung$|^Veröffentlich"))
+    zeilen = [f"{k}: {w}" for k, w in angaben.items() if w]
+    return Listeneintrag("tabelle", f"{seiten_url.split('#', 1)[0]}#{anker}", titel, None, tag, zeilen, angaben=angaben)
+
+
 def eintrag_lesen(fragment: bytes, seiten_url: str, liste: Liste, rubrik: bytes | None = None) -> Listeneintrag | None:
     """Ein Element einer Vergabeliste; None für Einträge, die zu keiner Vergabe der Stelle führen (fremde Teaser,
     fremde Sites, leere Einträge)."""
+    if liste.baustein == "tabelle":
+        return _tabellenblock(fragment, seiten_url)
     doc = h.dokument(fragment)
     el = doc if doc.tag not in ("html", "body") else h.erstes(doc, "//body/*[1]")
     if el is None:
@@ -375,6 +481,20 @@ def eintrag_lesen(fragment: bytes, seiten_url: str, liste: Liste, rubrik: bytes 
         tag = datum(h.text(h.erstes(koerper, f".//*[{_k('article-date')}]")))
         zeilen = [z for z in h.zeilen(koerper) if z]
         return Listeneintrag("aufklapp", f"{seiten_url.split('#', 1)[0]}#artikel-{nr.group(1)}", titel, None, tag, zeilen)
+    if liste.baustein == "artikel":
+        # 15.12.2026 (Weischlitz): Artikel der Einzelansicht, Titel „h1.title“, Untertitel „h2.subtitle“ (Angebotsfrist)
+        nr = re.search(r"\barticle-(\d+)-\d+\b", el.get("class") or "")
+        titel = h.text(h.erstes(el, f".//*[{_k('title')}]")) or h.text(h.erstes(el, ".//*[self::h1 or self::h2 or self::h3]"))
+        if el.tag != "article" or not nr or not titel:
+            return None
+        untertitel = h.text(h.erstes(el, f".//*[{_k('subtitle')}]"))
+        koerper = h.erstes(el, f".//*[{_k('card-body')}]")
+        koerper = deepcopy(el if koerper is None else koerper)
+        for weg in koerper.xpath(".//script | .//style"):
+            weg.drop_tree()
+        tag = datum(h.text(h.erstes(koerper, f".//*[{_k('article-date')}]")))
+        zeilen = [z for z in h.zeilen(koerper) if z]
+        return Listeneintrag("artikel", f"{seiten_url.split('#', 1)[0]}#artikel-{nr.group(1)}", titel, untertitel, tag, zeilen)
     # Dateien: Tabellenzeile (Datum | Titel | …), Listenpunkt der neueren Vorlage (Titel | Download) oder Link
     titel = None
     zusatz: list[str] = []
@@ -444,6 +564,19 @@ class KommunalGeocmsAdapter(h.ListenAdapter):
             fragmente, baustein_da = dateieintraege(roh)
             if not baustein_da:
                 raise RuntimeError(f"Vergabeseite {url}: kein Dateibaustein (Seite umgebaut?)")
+        elif liste.baustein == "tabelle":
+            bloecke, baustein_da = tabellenbloecke(roh)
+            if not baustein_da:
+                raise RuntimeError(f"Vergabeseite {url}: kein Freitextbaustein (Seite umgebaut?)")
+            fragmente = [(b, None) for b in bloecke]
+        elif liste.baustein == "artikel":
+            # nur Artikel im Hauptbereich (Teaser der Seitenleiste tragen dieselbe Klasse)
+            bereiche = _bereiche(roh)
+            haupt = [(m.start(), _ende(roh, m.start(), b"main", bereiche)) for m in HAUPTBEREICH.finditer(roh)
+                     if not _uebergangen(m.start(), bereiche)] or [(0, len(roh))]
+            fragmente = [(f, None) for a, e in haupt for f in elemente(roh, ARTIKEL, a, e, bereiche)]
+            if not EINZELANSICHT.search(roh) and not KEINE_DATEN.search(roh) and not ARTIKEL_LEER.search(roh):
+                raise RuntimeError(f"Vergabeseite {url}: kein Artikelbaustein (Seite umgebaut?)")
         else:
             fragmente = [(f, None) for f in elemente(roh, ARTIKEL)]
             behaelter = LISTENANSICHT if liste.baustein == "karten" else AKKORDEON
@@ -545,8 +678,10 @@ def pdf_links(rohdaten: bytes) -> list[str]:
         return []
     if e.baustein == "dateien":
         return [e.url] if re.search(r"\.pdf$", urlsplit(e.url).path, re.I) else []
-    if e.baustein == "aufklapp":
+    if e.baustein in ("aufklapp", "artikel"):
         hrefs = _pdf_hrefs(h.dokument(fragment))
+    elif e.baustein == "tabelle":
+        hrefs = _pdf_hrefs(_tabelle(fragment))
     else:
         if seite is None:
             return []
@@ -636,8 +771,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         ted = next((m.group(1) or m.group(2) for z in [*hrefs, *zeilen] if (m := TED_LINK.search(z))), None)
         # Nordwestmecklenburg: „Datumsbezug: 31.08.2026“ (die Karte nennt nur Tag und Monat)
         tag = tag or datum((_block(zeilen, r"Datumsbezug", 1) or [None])[0])
-    elif e.baustein == "aufklapp":
-        hrefs = h.dokument(fragment).xpath("//a/@href")
+    elif e.baustein in ("aufklapp", "artikel", "tabelle"):
+        hrefs = (_tabelle(fragment) if e.baustein == "tabelle" else h.dokument(fragment)).xpath("//a/@href")
         unterlagen = next((a for a in hrefs if re.match(r"^https?://", a) and UNTERLAGEN.search(a) and host_kurz(a) != stelle.host), None)
     text = "\n".join(zeilen)
     verfahren_text = (_block(zeilen, r"(?:gewähltes\s+)?Vergabeverfahren|Verfahrensart|Vergabeart", 2) or [None])[0]
@@ -649,14 +784,31 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         az = AKTENZEICHEN.search(e.titel)
         nummer = az.group(1) if az else nummer
         titel = gegenstand or AKTENZEICHEN.sub("", e.titel).strip()
+    auftraggeber_name, auftraggeber = _auftraggeber(zeilen)
+    frist_muster = r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote"
+    if e.baustein == "tabelle":
+        # 15.12.2026 (Vorharz): beschriftete Zeilen der Freitext-Tabelle; die Vergabestelle steht in der ersten Spalte
+        nummer = angabe(e.angaben, GESCHAEFTSZEICHEN)
+        verfahren_text = angabe(e.angaben, r"^Ausschreibung$|Vergabeart|Verfahren")
+        ort = angabe(e.angaben, r"^Ort\b")
+        auftraggeber_name, auftraggeber = angabe(e.angaben, r"^Vergabestelle$"), None
+        frist_muster += r"|Submissionstermin"
     if not nummer:
         nummer = (_block(zeilen, r"Vergabenummer|Vergabe-Nr\.?|Aktenzeichen", 1) or [None])[0]
-    art = "vergabebekanntmachung" if kc.ex_post_beleg(kopf, text) else liste.art or ("vergabebekanntmachung" if NACH_ZUSCHLAG.search(kopf) else
-                        kc.bekanntmachungsart(kopf, text, e.url, "auftragsbekanntmachung"))
+    if e.baustein == "tabelle":
+        # „Auftrag erteilt an“ nachgetragen: eigener Eintrag „…-zuschlag“ (siehe ``_tabellenblock``)
+        art = "vergabebekanntmachung" if angabe(e.angaben, VERGEBEN_AN) else liste.art or "auftragsbekanntmachung"
+    else:
+        art = "vergabebekanntmachung" if kc.ex_post_beleg(kopf, text) else liste.art or ("vergabebekanntmachung" if NACH_ZUSCHLAG.search(kopf) else
+                            kc.bekanntmachungsart(kopf, text, e.url, "auftragsbekanntmachung"))
     verfahren = rubrik_verfahren(e.rubrik) or _verfahren(verfahren_text) or _verfahren(kopf) or _verfahren(text[:1500])
     ordnung = h.vergabeordnung(verfahren_text, e.untertitel, e.titel) or h.vergabeordnung(text[:1500])
     ausschreibung = art == "auftragsbekanntmachung"
-    frist = kc._frist(f"{e.untertitel or ''}\n{text}", r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote") if ausschreibung else None
+    frist_text = f"{e.untertitel or ''}\n{text}"
+    if e.baustein in ("artikel", "tabelle"):
+        # 15.12.2026 (Weischlitz „12.06.2026 / 10.00 Uhr“): Uhrzeit mit Punkt; nur in den neuen Bausteinen, der Bestand bleibt
+        frist_text = re.sub(r"\b(\d{1,2})\.(\d{2})\s*Uhr", r"\1:\2 Uhr", frist_text)
+    frist = kc._frist(frist_text, frist_muster) if ausschreibung else None
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,
@@ -668,8 +820,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         bekanntmachungsart=art,
         titel=titel,
         referenznummer=nummer,
-        auftraggeber_name=_auftraggeber(zeilen)[0] or stelle.name,
-        auftraggeber=_auftraggeber(zeilen)[1],
+        auftraggeber_name=auftraggeber_name or stelle.name,
+        auftraggeber=auftraggeber,
         verfahrensart=verfahren,
         verfahrensart_eforms=h.verfahrensart_eforms(verfahren),
         vergabeordnung=ordnung,

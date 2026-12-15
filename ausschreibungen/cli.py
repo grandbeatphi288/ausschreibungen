@@ -712,6 +712,25 @@ def _cmd_bi_codes(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_aumass_av(args: argparse.Namespace) -> int:
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.model import db
+    from ausschreibungen.model.aumass_av import av_im_bestand
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    engine = db.engine_fuer(url)
+    with Session(engine) as sitzung:
+        for av in av_im_bestand(sitzung):
+            print(av)
+    engine.dispose()
+    return 0
+
+
 def _cmd_gruppen(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
@@ -989,6 +1008,10 @@ def _parser() -> argparse.ArgumentParser:
     p_bi = sub.add_parser("bi-codes", help="Kennungen auf bi-medien.de, die Links und Texte anderer Quellen nennen (Server; für den Crawl)")
     p_bi.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_bi.set_defaults(func=_cmd_bi_codes)
+
+    p_av = sub.add_parser("aumass-av", help="AV-Nummern von aumass, die doe und service-bund schon führen (Server; für den Crawl von aumass-websuche)")
+    p_av.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_av.set_defaults(func=_cmd_aumass_av)
 
     p_gruppen = sub.add_parser("gruppen", help="Dubletten-Gruppen und Verfahren (Vorinformation → Ausschreibung → Vergabe) für den ganzen Bestand neu aufbauen (Server)")
     p_gruppen.add_argument("aktion", choices=("neu",))

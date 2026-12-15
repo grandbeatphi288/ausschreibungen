@@ -869,6 +869,32 @@ def entbuendeln(roh: bytes) -> tuple[dict, bytes, bool]:
         return meta, z.read("seite.html" if html else "seite.pdf"), html
 
 
+# Befund 15.12.2026 (kommunal-amtsblatt 154956, Schleiz 115-14/2026): gespeichert ist „Planungsbüro Prof“ – der Leser vom 07.12. beendete
+# den Satz nach „Prof.“ (seit 10.12. ``ratssysteme.NAMENSKUERZEL``). Der Reparse nimmt Name und Satz aus ``eintrag.json`` und hätte das
+# nie berichtigt. Endet der gespeicherte Name auf eine solche Abkürzung bzw. ein Bindewort, liest der Reparse die Seite neu und nimmt den
+# Treffer mit derselben Beschluss-Nr., dessen Name das letzte Wort enthält (Quell-ID bleibt die gespeicherte)
+_ABGESCHNITTEN = re.compile(r"\b(?:" + "|".join(rs.NAMENSKUERZEL) + r")$|\s(?:und|u\.|&|\+)$")
+
+
+def _name_abgeschnitten(name: str) -> bool:
+    return bool(_ABGESCHNITTEN.search(name or ""))
+
+
+def _neu_gelesen(t: Treffer, seiten: list[str]) -> Treffer | None:
+    """Treffer der neu gelesenen Seiten zu ``t`` (gleiche Beschluss-Nr., längerer Name mit dem letzten Wort des alten); sonst None."""
+    if not t.nummer:
+        return None
+    voll = lambda s: re.sub(r"[^a-z0-9äöüß]", "", s.lower())  # noqa: E731
+    alt = re.sub(r"\s(?:und|u\.|&|\+)$", "", t.auftragnehmer.strip())
+    letztes = voll(alt.split()[-1]) if alt.split() else ""
+    kandidaten = [x for x in treffer(seiten) if x.nummer == t.nummer and letztes and letztes in voll(x.auftragnehmer)
+                  and len(x.auftragnehmer) > len(alt)]
+    if len(kandidaten) != 1:
+        return None
+    x = kandidaten[0]
+    return Treffer(t.seite, x.auftragnehmer, x.ort, t.betrag if t.betrag is not None else x.betrag, x.satz, t.nummer, t.jahr, t.beschluss or x.beschluss)
+
+
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
     meta, seite, html = entbuendeln(rohdaten)
     stelle = next((s for s in STELLEN if s.name == meta["stelle"]), None)
@@ -878,6 +904,8 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     # 09.12.2026: ``beschluss_satz`` auch hier, damit ein Reparse die vor dem Tag gespeicherten Sätze berichtigt
     t = Treffer(meta["seite"], meta["auftragnehmer"], meta.get("ort"), meta.get("betrag"), beschluss_satz(meta["satz"]), meta.get("nummer"), meta.get("jahr"),
                 meta.get("beschluss"))
+    if _name_abgeschnitten(t.auftragnehmer) and (neu := _neu_gelesen(t, [html_text(seite)] if html else pdf_seiten(seite))) is not None:
+        t = neu
     # Volltext: Kopf und der Beschluss selbst (``beschluss_fenster``); ohne erkennbares Fenster wie bisher die ganze Seite
     rumpf = beschluss_fenster(text, t.satz) or text.strip()
     nr = t.nummer or t.beschluss  # Befund 13.12.2026 (Bösenbrunn „Beschluss 2026/110“): auch die Kennung in weiterer Form

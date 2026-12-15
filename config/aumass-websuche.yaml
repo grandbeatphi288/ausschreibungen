@@ -12,6 +12,17 @@
 # Seite und Vorgehen (die Sperre nach 20–25 Abrufen bleibt). Neuer Sparweg nach der Vorlage des Nutzers, ohne Browser: je
 # Nacht die Suchseite, die Abfrage ohne Filter wie der Browser und ein Gewerk im täglichen Wechsel, höchstens 12
 # Detailseiten (nur Unbekanntes), 45 s Abstand, der erste Fehler beendet den Lauf (crawler/aumass_websuche.py, docs/sperren.md).
+# Befund 15.12.2026: Am 14.12. gingen rund 25 Abrufe an plattform.aumass.de (3 Tests, Nachtlauf 2 POST + 12 Detailseiten,
+# Validierung 5 Golden-Seiten + 2 POST); am 15.12. ab 09:40 keine Verbindung mehr (Sperrgedächtnis, Probe in der Nacht
+# 16./17.12.). Die Grenze gilt je Tag, nicht je Lauf. Seitdem höchstens 12 Abrufe je Kalendertag an diesen Server über alle
+# Quellen (crawler/sperren.py TAGESBUDGET, auch die Regionalportale mp/pnp/sk/vergabe-nord: dieselbe IP), die Validierung
+# ruft nichts ab (Golden-Set aus Rohdateien, keine Gesamtzahl); je Nacht 1 POST ohne Filter, jeden zweiten Tag das Gewerk des
+# Tages, höchstens 10 Detailseiten. Listenantworten und Listenwerte offener Einträge bleiben unter <daten>/state/aumass-websuche.
+# Vorbereitet, standardmäßig AUS (ungetestet, ob die Websuche ``suche=<Land>`` als Filter versteht; das Feld „Bundesland“ der
+# Suchseite ist deaktiviert, die Übergabe im Seitenskript auskommentiert): an den Tagen ohne Gewerk ein Bundesland im Wechsel.
+# Einschalten erst nach einem Test mit Freigabe des Nutzers:
+# optionen:
+#   suche_bundeslaender: [Bayern, Baden-Württemberg, Nordrhein-Westfalen]
 # robots.txt „Disallow: /“: Testphasen-Freigabe des Nutzers (8.11., 11.11. und 21.11.2026), Daten nur im Heimnetz.
 kennung: aumass-websuche
 name: aumass – öffentliche Suche www.aumass.de

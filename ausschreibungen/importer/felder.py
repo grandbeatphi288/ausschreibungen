@@ -230,7 +230,10 @@ _AN_ANSCHRIFT = re.compile(
     r"|\s*,?\s(?=(?:Am|An\s+der|An\s+den|Auf\s+dem|Auf\s+der|Im|In\s+der|In\s+den|Zum|Zur|Hinter\s+der|Unter\s+den|Alte|Alter|Obere|Untere|Große|Kleine)"
     r"\s[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?\s\d{1,4}[a-z]?\b)"
     r"|\s*,?\s*(?=(?:D-)?\d{5}\s+[A-ZÄÖÜ])")
-_AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:DE?-)?(\d{5})\s+(?:Ort\s+)?((?:Bad|Neu|Sankt|St\.|Groß|Klein|Alt|Hansestadt|Lutherstadt|Markt)\s+[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
+# 15.12.2026: auch „St.Georgen“ ohne Leerzeichen und „Ostseebad …“ (vergabe24-whitelabel 104048 „78112 St“, vergabemarktplatz-mv
+# 54358 „18211 Ostseebad“)
+_AN_PLZ_ORT = re.compile(r"(?<![\d\w-])(?:DE?-)?(\d{5})\s+(?:Ort\s+)?((?:(?:Bad|Neu|Sankt|Groß|Klein|Alt|Hansestadt|Lutherstadt|Markt|Ostseebad|Nordseebad|Seebad|"
+                         r"Ostseeheilbad)\s+|St\.\s*)[A-ZÄÖÜ][\w\-]+|[A-ZÄÖÜ][\w\-]*isch\s+[A-ZÄÖÜ][\w\-]+"
                          r"|[A-ZÄÖÜ][\w\-]+(?:\s+(?:am|an der|im|in der|bei|ob der|a\.\s?d\.)\s+[A-ZÄÖÜ][\w\-]+)?(?:/(?!OT\b)[A-ZÄÖÜ][\w\-]+)?)")  # nicht „Laage/OT“
 # Beiwort einer Straße aus Beiwort und Straßenwort („Vogel-Bau GmbH Dinglinger Hauptstraße 5“, „Georg Völz GmbH Hastedter Heerstraße“,
 # „… Fußbodentechnik, Alte Landstraße 3“, „… Knierim Hinterer Mühlweg 2“): nur hinter Rechtsform oder Komma bzw. als typisches
@@ -273,7 +276,9 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
         # ohne Rechtsform nur ein bekannter Ort hinter zwei Wörtern bzw. einem längeren („Mezger Bau, Hüttlingen“, „Bortolazzi,
         # Bopfingen“, „Brandt&Brandt, Munkbrarup“; Probelauf Nachzug 11.12.2026), nicht „Agrarservice Lohnunternehmen, Mario Tschaut“
         n = m.group("n")
-        if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 6) and "," not in n and _ort_bekannt(m.group("o"))):
+        # 15.12.2026 (OParl Montabaur/Enkenbach-Alsenborn: „Dietz, Nentershausen“, „Broc, Sandhausen“, „Regab, Herxheim“ aus „Firma Dietz aus
+        # Nentershausen“ – der Ratssystem-Leser schreibt „Name, Ort“): auch ein kurzer Familienname ab vier Zeichen
+        if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 4) and "," not in n and _ort_bekannt(m.group("o"))):
             return m.group("n").strip(" ,;"), m.group("o")
     # Ort ohne Komma hinter der Rechtsform, nur ein bekannter Ort („Umwelttechnik Bornemann GmbH Bentwisch“, Probelauf 13.12.2026); ein
     # Zusatz bleibt („Lösch GmbH & Co. KG Blitzschutzbau“)

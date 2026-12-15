@@ -80,7 +80,8 @@ MONAT_JAHR = re.compile(r"\b(" + "|".join(MONATE) + r")\s+(20\d\d)\b", re.I)
 STAND = re.compile(r"Stand[:\s]*(\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{4}|\d{2})|\d{1,2}\.\s*(?:" + "|".join(MONATE) + r")\s+20\d\d)", re.I)
 JAHR_NUMMER = re.compile(r"(?:^|[-/ ])(20\d\d)(?:$|[-/ ])|^(?:\d{1,3})[-/](20\d\d)$")
 VERFAHRENSWORT = re.compile(r"freih|beschr|öffentl|offen|verhandl|direkt|nicht\s*offen", re.I)
-VEROEFFENTLICHT_KOPF = re.compile(r"online\s+seit|eingestellt\s+ab|ver[öo]ffentlicht|Datum\s+der\s+Veröffentlichung", re.I)
+# 15.12.2026 (Bretten): Spalte „Veröffentlichung“ (nur über ``Stelle.koepfe`` als Datum zugeordnet)
+VEROEFFENTLICHT_KOPF = re.compile(r"online\s+seit|eingestellt\s+ab|ver[öo]ffentlicht|Datum\s+der\s+Veröffentlichung|^\s*Ver[öo]ffentlichung\s*$", re.I)
 AG_ENDE = re.compile(r",|\s+-\s+|\s\d{5}\b|\s+\S*(?:straße|strasse|str\.|gasse|platz|weg|ring|markt|allee)\s*\d", re.I)
 
 
@@ -241,6 +242,13 @@ STELLEN: tuple[Stelle, ...] = (
            textmuster=r"Vergabeverfahren:\s*\n\s*(?P<verfahren>[^\n]+?)\s*\n\s*Ort der Ausführung:\s*\n\s*(?P<massnahme>[^\n]+?)\s*\n\s*"
                       r"Auftragsgegenstand:\s*\n\s*(?P<gegenstand>[^\n]+?)\s*\n\s*Name des beauftragten Unternehmens:\s*\n\s*"
                       r"(?P<unternehmen>[^\n]+)(?P<nummer>)"),
+    # Kommunen ohne Spur in der Datenbank (Befund 15.12.2026): Stadt Bretten „Ausschreibungen“, „Aktuelle Vergaben:“ als je ein PDF
+    # „Beschränkte Vergaben <Jahr>“ und „Freihändige Vergaben <Jahr>“ (§ 20 Abs. 3 VOB/A, sechs Monate angezeigt). Querformat mit
+    # Linien, aber ohne Raster für die Vorprüfung: Strategie „lines“. Spalten Auftraggeber, Vergabeart, Auftragsgegenstand, Ort der
+    # Ausführung, Beauftragte Firma, „Veröffentlichung“ (= Veröffentlichung laut Quelle). Probe 15.12.2026: 4 + 45 Aufträge
+    Stelle("bretten.de", "Stadt Bretten", "BW", "/stadt-rathaus-verwaltung/ausschreibungen",
+           r"/(?:Beschr|Freih)[^/|]*?(?:%20| )Vergaben(?:%20| )20\d\d\.pdf", strategie="lines",
+           koepfe=((r"^\s*Ver[öo]ffentlichung\s*$", "datum"),)),
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 
@@ -305,13 +313,18 @@ def _stand_text(text: str) -> date | None:
     return None
 
 
-def _ist_kopf(zeile: list[str]) -> bool:
+def _ist_kopf(zeile: list[str], koepfe: tuple[tuple[str, str], ...] = ()) -> bool:
     gefuellt = [c for c in zeile if c]
     if not gefuellt or any(_datum(c) for c in gefuellt):
         return False
-    if any(VERFAHRENSWORT.search(c) and not KOPFWORT.search(c) for c in gefuellt):
+
+    # 15.12.2026 (Bretten): auch die eigenen Kopfwörter der Stelle zählen („Veröffentlichung“ enthält sonst ein Verfahrenswort)
+    def kopfwort(c: str) -> bool:
+        return bool(KOPFWORT.search(c)) or any(re.search(m, c, re.I) for m, _ in koepfe)
+
+    if any(VERFAHRENSWORT.search(c) and not kopfwort(c) for c in gefuellt):
         return False
-    return any(KOPFWORT.search(c) for c in gefuellt) or all(len(c) < 40 for c in gefuellt) and len(gefuellt) < len(zeile)
+    return any(kopfwort(c) for c in gefuellt) or all(len(c) < 40 for c in gefuellt) and len(gefuellt) < len(zeile)
 
 
 def _zuordnung(kopf: list[str], koepfe: tuple[tuple[str, str], ...] = ()) -> dict[str, int]:
@@ -398,7 +411,7 @@ def tabellen_zeilen(pdf: bytes, stelle: Stelle, datei: str = "") -> list[Zeile]:
         roh = _wort_tabellen(seite, stelle.spalten_x) if worte else _rohtabellen(seite, stelle.silbentrennung, stelle.strategie, stelle.quer)
         for daten in roh:
             kopfzeilen = []
-            while daten and _ist_kopf(daten[0]) and not (stelle.eine_kopfzeile and (kopfzeilen or not KOPFWORT.search(daten[0][0]))):
+            while daten and _ist_kopf(daten[0], stelle.koepfe) and not (stelle.eine_kopfzeile and (kopfzeilen or not KOPFWORT.search(daten[0][0]))):
                 kopfzeilen.append(daten.pop(0))
             if kopfzeilen and not worte:
                 breite = max(len(z) for z in kopfzeilen)

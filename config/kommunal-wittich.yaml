@@ -5,11 +5,14 @@
 # oder Probe. Je Titel die neueste Ausgabe (Katalogseite), je Ausgabe ab 2026 Katalogseite und ganzes PDF (5–20 MB, Textebene), höchstens
 # 4 Ausgaben je Titel und Lauf (der Rückstand 2026 über rund 12 Nächte). Bekanntmachung nur mit Auftragnehmer im Beschluss.
 # Abstand 12 s: Die Recherche bekam nach rund 150 Abrufen in 20 min (5 s Abstand) einmal HTTP 403 (docs/sperren.md).
+# Ausbau 15.12.2026: 112 Titel (11 bisherige, 101 neue RLP-Blätter von Verbandsgemeinden und verbandsfreien Gemeinden ab Ausgabe 43/2026,
+# ohne die, deren Texte schon ein anderer Baustein liest). Nachtbudget höchstens 60 Abrufe und geplant 400 MB je Lauf, Titel reihum
+# (Zeiger im Fortschritt); neue Titel ohne Vergabe nach 4 gelesenen Ausgaben nicht mehr abgerufen. Erster 403/429 beendet den Lauf.
 kennung: kommunal-wittich
 name: Amtsblätter rheinland-pfälzischer Verbandsgemeinden (LINUS WITTICH ePaper), Vergabebeschlüsse
 basis_url: https://epaper.wittich.de/
 land: DE
-region: Rheinland-Pfalz (Verbandsgemeinden und ihre Ortsgemeinden)
+region: Rheinland-Pfalz (Verbandsgemeinden und ihre Ortsgemeinden, verbandsfreie Städte und Gemeinden)
 zugangsart: html
 produktfamilie: LINUS WITTICH ePaper (Amts- und Mitteilungsblätter)
 rate_limit_sekunden: 12.0

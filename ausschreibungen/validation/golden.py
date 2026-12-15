@@ -296,12 +296,39 @@ def auswerten(eintrag: GoldenEintrag, modell: Bekanntmachung | None, fehler: str
 
 def pruefen_live(golden: GoldenSet, adapter, abrufer, jetzt: datetime, melden=lambda _: None) -> GoldenErgebnis:
     """Lädt jede Golden-ID live über den Plattform-Adapter und vergleicht. Nie in pytest (Invariante 8)."""
+    return _pruefen(golden, lambda eintrag: _einzelabruf(adapter, abrufer, eintrag, jetzt), melden)
+
+
+def rohdatei_finden(wurzeln: list[Path], quell_id: str) -> Path | None:
+    """Jüngste Rohdatei ``<wurzel>/<Tagesordner>/<Quell-ID>.*`` (Ablage und ``raw/archive``), sonst None."""
+    from ausschreibungen.crawler import begleit
+
+    name = begleit.sicher(quell_id)
+    treffer = [p for w in wurzeln if w.is_dir() for p in w.glob(f"*/{name}.*") if p.is_file() and p.name.rsplit(".", 1)[0] == name]
+    return max(treffer, key=lambda p: (p.parent.name[:10], p.stat().st_mtime)) if treffer else None
+
+
+def pruefen_rohdateien(golden: GoldenSet, adapter, wurzeln: list[Path], jetzt: datetime, melden=lambda _: None) -> GoldenErgebnis:
+    """Golden-Prüfung ohne Abruf (15.12.2026, Hosts mit Tagesbudget wie plattform.aumass.de): jede Golden-ID aus ihrer jüngsten
+    vorhandenen Rohdatei parsen und vergleichen. Prüft den Parser gegen das Golden-Set, nicht, ob die Seite heute noch so
+    aussieht; ein Eintrag ohne Rohdatei zählt wie ein nicht ladbarer."""
+
+    def laden(eintrag: GoldenEintrag) -> Bekanntmachung:
+        pfad = rohdatei_finden(wurzeln, eintrag.quell_id)
+        if pfad is None:
+            raise FileNotFoundError(f"keine Rohdatei für {eintrag.quell_id} unter {', '.join(str(w) for w in wurzeln)}")
+        return adapter.parse(pfad.read_bytes(), jetzt, eintrag.url or adapter.einzel_url(eintrag.quell_id, eintrag.version))
+
+    return _pruefen(golden, laden, melden)
+
+
+def _pruefen(golden: GoldenSet, laden, melden) -> GoldenErgebnis:
     ergebnis = GoldenErgebnis(kennung=golden.kennung)
     for eintrag in golden.eintraege:
         modell: Bekanntmachung | None = None
         fehler: str | None = None
         try:
-            modell = _einzelabruf(adapter, abrufer, eintrag, jetzt)
+            modell = laden(eintrag)
         except Exception as ausnahme:  # noqa: BLE001 - jeder Eintrag für sich
             fehler = f"{type(ausnahme).__name__}: {str(ausnahme)[:200]}"
         auswertung = auswerten(eintrag, modell, fehler)

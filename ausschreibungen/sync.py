@@ -45,6 +45,7 @@ FEHLSCHLAEGE_BIS_WARNUNG = 3
 LOGDATEI = "laeufe.jsonl"
 FUNDSTELLENDATEI = "fundstellen.jsonl"
 BI_CODES_DATEI = "bi-medien-codes.txt"
+AUMASS_AV_DATEI = "aumass-av-bestand.txt"  # crawler/aumass_websuche.AV_DATEI (15.12.2026)
 
 Starter = Callable[..., subprocess.CompletedProcess]
 
@@ -205,6 +206,11 @@ def _bi_codes_befehl() -> str:
     return f"docker compose -f {server.COMPOSE_DATEI} exec -T app ausschreibungen bi-codes"
 
 
+def _aumass_av_befehl() -> str:
+    # AV-Nummern, die doe und service-bund schon führen: Reihenfolge der Detailseiten von aumass-websuche (15.12.2026)
+    return f"docker compose -f {server.COMPOSE_DATEI} exec -T app ausschreibungen aumass-av"
+
+
 def _archiv_skript(ziel: Ziel) -> str:
     # Gibt die Pfade (stdin, einer je Zeile) aus, die im Archiv des Servers als Datei vorliegen.
     return f"cd {shlex.quote(ziel.archiv)} && while IFS= read -r p; do [ -f \"$p\" ] && printf '%s\\n' \"$p\"; done; true"
@@ -342,6 +348,12 @@ def uebergeben(
                     melden(f"  {zeile[:220]}")
             if alerts.returncode not in (0, 1):
                 ergebnis.warnungen.append(f"Warnungsprüfung auf dem Server Exit {alerts.returncode}")
+            # 7d. AV-Nummern von aumass im Bestand anderer Quellen (15.12.2026); scheitert das, bleibt die Datei der letzten Nacht
+            av = starten(ziel.fernbefehl(_aumass_av_befehl()))
+            nummern = sorted({z.strip() for z in (av.stdout or "").splitlines() if re.fullmatch(r"AV[0-9A-F]{6}(?:-[A-Z]{1,3})?", z.strip())})
+            if av.returncode == 0 and nummern:
+                (ablage.state / AUMASS_AV_DATEI).write_text("".join(f"{n}\n" for n in nummern), encoding="utf-8")
+                melden(f"AV-Nummern aumass im Bestand anderer Quellen: {len(nummern)}")
     except SyncFehler as fehler:
         ergebnis.fehlermeldung = str(fehler)
         melden(f"Abbruch: {fehler}")

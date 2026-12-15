@@ -36,21 +36,42 @@ selbst aus genau einer Antwort von ``/Tender/WebSearch`` (Seitenskript ``sendReq
 anderer Host), dieselbe Abfrage ohne Filter wie der Browser (500 Treffer, nach Frist geordnet, nur Ausschreibungen;
 14.12.2026: 373 national, 127 EU, 284 der 373 schon in der DB) und eine zweite Abfrage für ein Gewerk im täglichen
 Wechsel (bringt Ex ante/Ex post, die die Abfrage ohne Filter nicht enthält). Detailseiten nur für Unbekanntes
-(Fortschritt, Spiegelgruppe) und höchstens ``max_details`` (12) je Lauf bei 45 s Abstand; der Rückstand baut sich über
+(Fortschritt, Spiegelgruppe) und höchstens ``max_details`` (12, seit 15.12.2026 10) je Lauf bei 45 s Abstand; der Rückstand baut sich über
 mehrere Nächte ab. Einträge mit Fristplatzhalter (31.12.2040/2099, Übernahmen aus dem Datenservice, kommen über ``doe``)
 zuletzt. Der erste Fehler auf plattform.aumass.de (keine Verbindung, HTTP 403/429, unbekannte Seite ohne Tabelle) beendet
 den Lauf; 403 trägt den Host ins Sperrgedächtnis ein (``Abrufer.sperre_melden``), keine Verbindung und 429 tut das der
 Abrufer selbst. Seiten ohne Detailtabelle, die „abgelaufen“, „nicht gefunden“ oder „Bietercode“ melden, gelten als
 ``entfallen`` und werden nicht erneut abgerufen (wie in der Vorlage). Die Listenwerte werden nicht als eigene
 Bekanntmachung gespeichert: Quell-ID ist die AV-Nummer der Detailseite, wie bei den 3.437 vorhandenen aumass-Zeilen.
+
+**Tagesbudget (15.12.2026):** Am 14.12. gingen rund 25 Abrufe an plattform.aumass.de (3 Tests, Nachtlauf mit 2 POST und
+12 Detailseiten, nächtliche Validierung mit 5 Golden-Seiten und 2 POST für die Gesamtzahl); am 15.12. ab 09:40 nahm der Host
+keine Verbindung mehr an. Die Grenze gilt also je Tag (oder länger), nicht je Lauf. Seitdem:
+
+* höchstens 12 Abrufe je Kalendertag an den Server von plattform.aumass.de über alle Quellen (``sperren.TAGESBUDGET``,
+  gezählt im Sperrgedächtnis, jeder Versuch zählt); die Validierung ruft nichts ab (``validierung_ohne_abruf``: Golden-Set
+  aus den Rohdateien, keine Gesamtzahl);
+* je Nacht die Abfrage ohne Filter, jeden zweiten Tag dazu das Gewerk des Tages (an den anderen Tagen, wenn
+  ``optionen.suche_bundeslaender`` gesetzt ist, ein Bundesland als ``suche=<Land>``; standardmäßig aus, ungetestet), und
+  höchstens ``max_details`` (10) Detailseiten, nie mehr als das Restbudget des Tages;
+* Reihenfolge der Detailseiten: Ex post zuerst, dann Unbekanntes, dann was der Datenservice oder service.bund schon führen
+  (Datei ``aumass-av-bestand.txt`` aus der Übergabe, ``ausschreibungen aumass-av``), Fristplatzhalter zuletzt; innerhalb
+  dessen die nächste Frist zuerst, damit kaum eine Seite abläuft, bevor sie dran ist;
+* die Antworten der Websuche bleiben als Rohdatei (``<state>/aumass-websuche/listen/<Tag>/*.json.gz``), die Listenwerte der
+  noch nicht geladenen nationalen Einträge in ``<state>/aumass-websuche/listenwerte.json`` (Titel, PLZ/Ort, Frist, CPV,
+  Gewerke, Art, Link), bis ihre Detailseite geladen ist – geht die Frist vorher ab, bleiben sie dort erhalten. Eine
+  Bekanntmachung allein aus den Listenwerten gibt es nicht: die Liste nennt keinen Auftraggeber (Pflichtfeld), und ihn aus
+  dem Ort abzuleiten wäre geraten.
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 from collections.abc import Callable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from pathlib import Path
 
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
@@ -66,8 +87,13 @@ SCHLUESSEL = re.compile(rb"kennung=([A-Za-z0-9]+)&")
 GEWERK_FELD = re.compile(rb'<select[^>]*id="search-gewerk"[^>]*>(.*?)</select>', re.S)
 OPTION = re.compile(rb'<option[^>]*value="([^"]+)"')
 LIMIT = re.compile(rb'id="limit"[^>]*value="(\d+)"|value="(\d+)"[^>]*id="limit"')
-MAX_DETAILS = 12  # Detailseiten je Lauf auf dem sperrenden Host (Sparweg 14.12.2026)
+MAX_DETAILS = 10  # Detailseiten je Lauf (15.12.2026: mit höchstens 2 POST zusammen 12 = Tagesbudget)
 FRIST_PLATZHALTER = re.compile(r"^\s*31\.12\.(?:2040|2099)")  # Übernahmen aus dem Datenservice (siehe plattform_aumass)
+FRIST = re.compile(r"^\s*(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?")
+AV_NUMMER = re.compile(r"AV[0-9A-F]{6}(?:-[A-Z]{1,3})?")
+AV_DATEI = "aumass-av-bestand.txt"  # AV-Nummern, die doe und service-bund schon führen (Übergabe, ``ausschreibungen aumass-av``)
+ORDNER = KENNUNG  # unter <daten>/state: Listen-Rohdateien und Listenwerte
+LISTENFELDER = ("titel", "plz", "ort", "frist", "ausschreibungstyp", "gewerke", "cpvcodes", "unterlagen")
 # Seiten ohne Detailtabelle, die die Vorlage des Nutzers als erledigt behandelt (abgelaufen, nicht gefunden, nur mit Bietercode)
 OHNE_TABELLE = (("abgelaufen", "abgelaufen"), ("nicht gefunden", "nicht gefunden"), ("existiert nicht", "nicht gefunden"),
                 ("bietercode", "nur mit Bietercode"))
@@ -102,8 +128,72 @@ def ohne_tabelle_grund(roh: bytes) -> str | None:
 
 
 def gewerk_des_tages(gewerke: list[str] | tuple[str, ...], tag: date) -> str | None:
-    """Gewerk der zweiten Abfrage: jeden Tag das nächste der Liste (88 Gewerke, also rund drei Monate je Umlauf)."""
-    return gewerke[tag.toordinal() % len(gewerke)] if gewerke else None
+    """Gewerk der zweiten Abfrage: seit 15.12.2026 (Tagesbudget) nur an jedem zweiten Tag (gerade Tageszahl), dann das nächste
+    der Liste (88 Gewerke, also rund sechs Monate je Umlauf); an den anderen Tagen None."""
+    if not gewerke or tag.toordinal() % 2:
+        return None
+    return gewerke[tag.toordinal() // 2 % len(gewerke)]
+
+
+def land_des_tages(laender: list[str] | tuple[str, ...], tag: date) -> str | None:
+    """Bundesland für ``suche=<Land>`` (``optionen.suche_bundeslaender``) an den Tagen ohne Gewerk, im Wechsel; ohne Liste None."""
+    if not laender or not tag.toordinal() % 2:
+        return None
+    return laender[tag.toordinal() // 2 % len(laender)]
+
+
+def frist_zeit(text: str | None) -> datetime | None:
+    """Frist der Liste („08.02.2027 10:00:00“) als naive Zeit; leer, Platzhalter-Ersatz oder unlesbar → None."""
+    m = FRIST.match(text or "")
+    if not m:
+        return None
+    try:
+        return datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4) or 0), int(m.group(5) or 0))
+    except ValueError:
+        return None
+
+
+def rang(t: dict, bekannt: set[str] | frozenset[str], jetzt: datetime) -> tuple:
+    """Sortierschlüssel der Detailseiten (15.12.2026): Ex post (Vergaben), dann Unbekanntes, dann was doe/service-bund schon
+    führen, Fristplatzhalter zuletzt; innerhalb dessen die nächste Frist zuerst, abgelaufene Fristen und Einträge ohne Frist
+    danach (Listenreihenfolge bleibt sonst erhalten, ``sorted`` ist stabil)."""
+    av = (t.get("avnummer") or "").upper()
+    frist = frist_zeit(t.get("frist"))
+    if FRIST_PLATZHALTER.match(t.get("frist") or ""):
+        stufe = 3
+    elif av.endswith("-P"):
+        stufe = 0
+    elif av in bekannt:
+        stufe = 2
+    else:
+        stufe = 1
+    offen = frist is not None and frist >= jetzt
+    return (stufe, 0 if offen else 1, frist if offen else datetime.max)
+
+
+def bekannt_anderswo(status) -> set[str]:
+    """AV-Nummern, die schon über doe oder service-bund in der Datenbank sind: Datei ``AV_DATEI`` im State-Verzeichnis (die
+    Übergabe schreibt sie nach dem Import, ``ausschreibungen aumass-av``) und service-bund-Kennungen ``aumass/…/AV…`` im Status."""
+    aus: set[str] = set()
+    datei = Path(status.pfad).parent / AV_DATEI
+    if datei.is_file():
+        aus |= {z.strip().upper() for z in datei.read_text(encoding="utf-8").split() if AV_NUMMER.fullmatch(z.strip().upper())}
+    for q in status.quell_ids(("service-bund",)):
+        if q.lower().startswith("aumass/") and (m := AV_NUMMER.search(q.upper())):
+            aus.add(m.group(0))
+    return aus
+
+
+def listenwerte(t: dict) -> dict:
+    """Die Werte eines Listeneintrags, die ohne Detailseite verloren gingen, mit Link auf die Detailseite."""
+    werte = {}
+    for feld in LISTENFELDER:
+        wert = t.get(feld)
+        wert = wert.strip() if isinstance(wert, str) else wert
+        if wert not in (None, "", [], {}):
+            werte[feld] = wert
+    werte["link"] = pa.oeffentliche_url(t["avnummer"])
+    return werte
 
 
 class AumassWebsucheAdapter(h.ListenAdapter):
@@ -116,7 +206,10 @@ class AumassWebsucheAdapter(h.ListenAdapter):
     # ``max_details`` Detailseiten je Lauf; der Vollabruf (``vollabfrage``) nur für Messungen
     vollabfrage = False
     max_details = MAX_DETAILS
+    # 15.12.2026: die nächtliche Validierung ruft plattform.aumass.de nicht ab (Golden-Set aus Rohdateien, keine Gesamtzahl)
+    validierung_ohne_abruf = True
     heute: Callable[[], date] = staticmethod(lambda: h.heute_berlin())
+    jetzt: Callable[[], datetime] = staticmethod(lambda: datetime.now(timezone.utc).astimezone(h.BERLIN).replace(tzinfo=None))
 
     def __init__(self, konfiguration, abrufer) -> None:
         super().__init__(konfiguration, abrufer)
@@ -127,14 +220,61 @@ class AumassWebsucheAdapter(h.ListenAdapter):
         self.abbruch: str | None = None  # erster Fehler auf dem sperrenden Host: keine weitere Detailseite in diesem Lauf
         self.zurueckgestellt = 0  # unbekannte Einträge über ``max_details`` (folgen in den nächsten Läufen)
         self.gewerk_heute: str | None = None
+        self.land_heute: str | None = None
+        laender = (konfiguration.optionen or {}).get("suche_bundeslaender") or []
+        self.suche_bundeslaender: tuple[str, ...] = tuple([laender] if isinstance(laender, str) else laender)
+        self.ordner: Path | None = None  # <state>/aumass-websuche, gesetzt von ``list`` (ohne Status: nichts speichern)
+        self._listenwerte: dict[str, dict] = {}  # AV-Nummer → Listeneintrag dieses Laufs (nationale)
+        self._bekannt: set[str] = set()  # AV-Nummern, die doe/service-bund schon führen (``bekannt_anderswo``)
 
-    def _suche(self, schluessel: str, limit: int, gewerk: str = "", leistungsbereich: str = "", cpv: str = "") -> list[dict]:
-        antwort = self.abrufer.post(WEBSUCHE, data={"kennung": schluessel, "suche": "", "cpvcode": cpv, "gewerk": gewerk,
+    def _suche(self, schluessel: str, limit: int, gewerk: str = "", leistungsbereich: str = "", cpv: str = "", suche: str = "") -> list[dict]:
+        antwort = self.abrufer.post(WEBSUCHE, data={"kennung": schluessel, "suche": suche, "cpvcode": cpv, "gewerk": gewerk,
                                                     "leistungsbereich": leistungsbereich, "limit": str(limit)},
                                     headers={"Referer": SEITE, "Origin": "https://www.aumass.de", "Accept": "application/json"})
         self.abfragen += 1
-        h.antwort_pruefen(antwort, f"Websuche gewerk={gewerk!r} leistungsbereich={leistungsbereich!r} cpv={cpv!r}")
-        return treffer(antwort.content)
+        h.antwort_pruefen(antwort, f"Websuche gewerk={gewerk!r} leistungsbereich={leistungsbereich!r} cpv={cpv!r} suche={suche!r}")
+        daten = treffer(antwort.content)
+        self._liste_sichern(antwort.content, gewerk or suche or cpv or leistungsbereich or "alle")
+        return daten
+
+    def _liste_sichern(self, roh: bytes, filter_: str) -> None:
+        """Antwort der Websuche als Rohdatei (15.12.2026): ``<state>/aumass-websuche/listen/<Tag>/<Uhrzeit>-<Filter>.json.gz``."""
+        if self.ordner is None:
+            return
+        jetzt = self.jetzt()
+        ziel = self.ordner / "listen" / jetzt.date().isoformat() / f"{jetzt:%H%M%S}-{re.sub(r'[^A-Za-z0-9.-]', '_', filter_)}.json.gz"
+        ziel.parent.mkdir(parents=True, exist_ok=True)
+        ziel.write_bytes(gzip.compress(roh))
+
+    def _listenwerte_sichern(self, offen: list[str], fertig: set[str], entfallen: set[str]) -> None:
+        """Listenwerte der noch nicht geladenen Einträge in ``listenwerte.json`` (15.12.2026): neu Gelistetes kommt dazu, bei
+        Bekanntem wird ``zuletzt`` erneuert; wer geladen ist (Stand ``fertig``), fällt heraus; entfallene (Detailseite meldet
+        „abgelaufen“) bleiben mit Vermerk – dann sind die Listenwerte alles, was wir von ihnen haben."""
+        if self.ordner is None:
+            return
+        pfad = self.ordner / "listenwerte.json"
+        try:
+            bestand: dict[str, dict] = json.loads(pfad.read_text(encoding="utf-8")) if pfad.is_file() else {}
+        except (OSError, ValueError):  # unlesbar: zur Seite legen, nicht überschreiben
+            bestand = {}
+            if pfad.is_file():
+                pfad.replace(pfad.with_suffix(f".defekt-{self.jetzt():%Y%m%d%H%M%S}"))
+        heute = self.jetzt().date().isoformat()
+        for av in offen:
+            t = self._listenwerte.get(av)
+            if t is None:
+                continue
+            alt = bestand.get(av, {})
+            bestand[av] = {**alt, **listenwerte(t), "erstmals": alt.get("erstmals", heute), "zuletzt": heute}
+        for av in list(bestand):
+            if av in fertig:
+                del bestand[av]
+            elif av in entfallen:
+                bestand[av]["entfallen"] = True
+        self.ordner.mkdir(parents=True, exist_ok=True)
+        neu = pfad.with_suffix(".json.neu")
+        neu.write_text(json.dumps(bestand, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+        neu.replace(pfad)
 
     def _geteilt(self, schluessel: str, limit: int, gewerk: str = "", cpv: str = "") -> Iterator[list[dict]]:
         """Eine Abfrage; bei vollen ``limit`` Treffern je Leistungsbereich, dann feiner nach CPV (ohne CPV: je Abteilung,
@@ -171,16 +311,22 @@ class AumassWebsucheAdapter(h.ListenAdapter):
         h.antwort_pruefen(seite, "Suchseite www.aumass.de")
         return seitenwerte(seite.content)
 
-    def _sparliste(self) -> list[h.Eintrag]:
-        """Sparweg (14.12.2026): Abfrage ohne Filter wie der Browser, dazu das Gewerk des Tages; nationale Einträge,
-        die mit Fristplatzhalter (Übernahmen aus dem Datenservice) zuletzt."""
+    def _sparliste(self, bekannt: set[str] | frozenset[str] = frozenset()) -> list[h.Eintrag]:
+        """Sparweg (14.12.2026, Tagesbudget 15.12.2026): Abfrage ohne Filter wie der Browser, jeden zweiten Tag dazu das
+        Gewerk des Tages (sonst, falls eingeschaltet, ein Bundesland); die zweite Abfrage nur, wenn danach noch ``max_details``
+        Abrufe im Tagesbudget bleiben. Nationale Einträge in der Reihenfolge von ``rang``."""
         schluessel, gewerke, limit = self._seitenwerte()
         listen = [self._suche(schluessel, limit)]
-        self.gewerk_heute = gewerk_des_tages(self.nur_gewerke if self.nur_gewerke is not None else gewerke, self.heute())
-        if self.gewerk_heute:
-            listen.append(self._suche(schluessel, limit, self.gewerk_heute))
+        tag = self.heute()
+        self.gewerk_heute = gewerk_des_tages(self.nur_gewerke if self.nur_gewerke is not None else gewerke, tag)
+        self.land_heute = None if self.gewerk_heute else land_des_tages(self.suche_bundeslaender, tag)
+        rest = self.abrufer.tagesbudget_rest(WEBSUCHE)
+        if (self.gewerk_heute or self.land_heute) and (rest is None or rest > self.max_details):
+            listen.append(self._suche(schluessel, limit, self.gewerk_heute or "", suche=self.land_heute or ""))
+        else:
+            self.gewerk_heute = self.land_heute = None
         gesehen: set[str] = set()
-        eigene, platzhalter = [], []
+        national: list[dict] = []
         for liste in listen:
             for t in liste:
                 av = t.get("avnummer") or ""
@@ -190,32 +336,46 @@ class AumassWebsucheAdapter(h.ListenAdapter):
                 if av.endswith("-EU"):
                     self.uebergangen_eu += 1
                     continue
-                (platzhalter if FRIST_PLATZHALTER.match(t.get("frist") or "") else eigene).append(eintrag(t))
-        return eigene + platzhalter
+                national.append(t)
+        self._listenwerte = {t["avnummer"]: t for t in national}
+        jetzt = self.jetzt()
+        return [eintrag(t) for t in sorted(national, key=lambda t: rang(t, bekannt, jetzt))]
 
     def list(self, status, modus: Modus, seit: date | None = None):
-        """Sparweg: höchstens ``max_details`` Aufträge (= Detailseiten) je Lauf, nach dem ersten Fehler keiner mehr."""
+        """Sparweg: höchstens ``max_details`` Aufträge (= Detailseiten) je Lauf und nie mehr als das Restbudget des Tages, nach
+        dem ersten Fehler keiner mehr. Vorher werden die Listenwerte aller offenen Einträge gesichert (15.12.2026)."""
         self.abbruch, self.zurueckgestellt = None, 0
         if self.vollabfrage:
             yield from super().list(status, modus, seit)
             return
-        angeboten = 0
+        self.ordner = Path(status.pfad).parent / ORDNER
+        self._bekannt = bekannt_anderswo(status)
+        if self.abrufer.tagesbudget_rest(WEBSUCHE) == 0:
+            self.abbruch = "Tagesbudget plattform.aumass.de verbraucht"
+            self.abrufer.melden(f"{self.kennung}: Tagesbudget für plattform.aumass.de heute verbraucht, keine Abfrage bis morgen")
+            return
         # entfallene (abgelaufen, nicht gefunden) überspringt erst ``lauf_ausfuehren``; sie dürfen keinen Platz im Kontingent belegen
         entfallen = status.schluessel_mit_status(self.kennung, "entfallen")
-        for auftrag in super().list(status, modus, seit):
+        # die Liste ist eine einzige Seite: erst ganz lesen, Listenwerte sichern, dann die Detailseiten anbieten
+        auftraege = [a for a in super().list(status, modus, seit) if a.schluessel not in entfallen]
+        self._listenwerte_sichern([a.schluessel for a in auftraege], status.fertige_schluessel(self.kennung), entfallen)
+        rest = self.abrufer.tagesbudget_rest(pa.BASIS_URL)
+        grenze = self.max_details if rest is None else min(self.max_details, rest)
+        angeboten = 0
+        for auftrag in auftraege:
             if self.abbruch:
-                return
-            if auftrag.schluessel in entfallen:
-                continue
-            if angeboten >= self.max_details:
+                break
+            if angeboten >= grenze:
                 self.zurueckgestellt += 1
                 continue
             angeboten += 1
             yield auftrag
+        # was dieser Lauf geladen hat, fällt aus den Listenwerten (der zuletzt angebotene Auftrag ist hier schon verarbeitet)
+        self._listenwerte_sichern([], status.fertige_schluessel(self.kennung), status.schluessel_mit_status(self.kennung, "entfallen"))
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         if not self.vollabfrage:
-            yield self._sparliste()
+            yield self._sparliste(self._bekannt)
             return
         schluessel, gewerke, limit = self._seitenwerte()
         gesehen: set[str] = set()
@@ -276,9 +436,10 @@ class AumassWebsucheAdapter(h.ListenAdapter):
 
     def gesamtzahl(self) -> tuple[int, str, int]:
         if not self.vollabfrage:
-            # Sparweg: dieselben zwei Abfragen wie ein Lauf (Validierung darf den sperrenden Host nicht 230-mal abfragen)
+            # Sparweg: dieselben Abfragen wie ein Lauf. Die Validierung ruft das seit 15.12.2026 nicht mehr auf
+            # (``validierung_ohne_abruf``); nur noch von Hand, und dann zählt es gegen das Tagesbudget
             n = len(self._sparliste())
-            return n, (f"nationale Verfahren der Websuche ohne Filter und für Gewerk {self.gewerk_heute!r} (höchstens 500 je Abfrage, "
+            return n, (f"nationale Verfahren der Websuche ohne Filter und für Gewerk {self.gewerk_heute!r}/Land {self.land_heute!r} (höchstens 500 je Abfrage, "
                        f"{self.uebergangen_eu} EU-weite übergangen; Sparweg 14.12.2026, nicht der ganze Bestand)"), 0
         n = sum(len(s) for s in self.seiten(None, "full", None))
         return n, (f"nationale Verfahren der Websuche ({self.abfragen} Abfragen, {self.uebergangen_eu} EU-weite übergangen, "

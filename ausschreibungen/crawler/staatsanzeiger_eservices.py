@@ -246,6 +246,9 @@ def _vhb_auftraggeber(roh_text: str) -> str | None:
     for i, z in enumerate(zeilen):
         if VHB_AUFTRAGGEBER.match(z):
             folge = zeilen[i + 1:]
+            if folge and (eine_zeile := re.match(r"^Name\s*:\s*(\S.+)$", folge[0], re.I)):
+                # Befund 15.12.2026 (661199, Datenpool Husemann Thüringen): Feldname und Wert in einer Zeile („Name:MMI-GmbH“)
+                return eine_zeile.group(1).strip()
             while folge and VHB_FELDNAME.match(folge[0]):
                 folge = folge[1:]
             if folge and len(folge) < len(zeilen) - i - 1 and not re.match(r"^[a-z]\)", folge[0]):
@@ -259,6 +262,26 @@ def _vhb_auftraggeber(roh_text: str) -> str | None:
 # „Veröffentlichungsnummer der Bekanntmachung: 00000000-1900“, „ABl. S ? Nummer der Ausgabe: 999/1900“. Diese Zeilen fallen weg.
 PLATZHALTER = re.compile(r"[^:]{2,80}:\s*\{code\|[^}]*\}|Veröffentlichungsnummer der Bekanntmachung:\s*0{8}-1900"
                          r"|ABl\. S\W{0,3}Nummer der Ausgabe:\s*999/1900")
+
+
+# Befund 15.12.2026 (staatsanzeiger-eservices 86684/86686, Regens Wagner Michelfeld): „1.1 Beschaffer – Offizielle Bezeichnung:
+# Vergabekammer Nordbayern, Postfach 606, 91511 Ansbach“, unter „5.1.16 … Nachprüfung“ steht „Überprüfungsstelle: Regens-Wagner-Stiftung
+# Michelfeld, als Rechtsträger …, 89407 Dillingen“ – die Namen sind vertauscht (wie doe 159424, ``eforms._beschaffer_statt_pruefstelle``;
+# die erste Anschrift der Ansicht, Dillingen, ist schon die der Stiftung). Heißt der Beschaffer wie eine Prüfstelle und ist die genannte
+# Überprüfungsstelle keine, gilt sie als Auftraggeber (ohne Rechtsträger-Zusatz und Anschrift). Die allgemeine Regel des Modells
+# (``Bekanntmachung``: Behörde vor dem Doppelpunkt des Titels) griff nicht: der Titel ist nur „Zimmerarbeiten“
+_UEBERPRUEFUNG = re.compile(r"^Überprüfungsstelle:\s*(?P<n>.+)$")
+_ORG_ZUSATZ = re.compile(r",\s*(?:als\s+Rechtsträger\b|vertreten\s+durch\b|Postfach\b|[^,]*?(?:straße|str\.|weg|platz|allee|gasse|ring)\s*\d|\d{5}\s).*$", re.I)
+
+
+def _beschaffer_statt_pruefstelle(auftraggeber: str | None, zeilen: list[str]) -> str | None:
+    from ausschreibungen.model.schema import ist_pruefstelle
+
+    if not auftraggeber or not ist_pruefstelle(auftraggeber):
+        return auftraggeber
+    stellen = {_ORG_ZUSATZ.sub("", m.group("n")).strip(" ,;") for z in zeilen if (m := _UEBERPRUEFUNG.match(z))}
+    stellen = {s for s in stellen if len(s) >= 4 and not ist_pruefstelle(s)}
+    return stellen.pop() if len(stellen) == 1 else auftraggeber
 
 
 def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
@@ -281,6 +304,7 @@ def eforms_felder(roh: bytes) -> tuple[str, dict[str, str | None]]:
             zeilen.append(z)
     werte = ak.felder(zeilen, ("Offizielle Bezeichnung", "Titel", "Interne Kennung", "Verfahrensart", "Art des Auftrags", "Postleitzahl", "Stadt"))
     auftraggeber = werte.get("Offizielle Bezeichnung") or _vhb_auftraggeber(roh_text)
+    auftraggeber = _beschaffer_statt_pruefstelle(auftraggeber, zeilen)
     return "\n".join(zeilen), {
         "auftraggeber": auftraggeber,
         "titel": werte.get("Titel"),

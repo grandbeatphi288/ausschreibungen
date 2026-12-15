@@ -22,6 +22,10 @@ Probe. Umgangen wird nichts: kein anderer User-Agent, keine andere IP.
 Die Datei liegt unter ``<daten>/state/sperren.sqlite``; mehrere Prozesse gleichzeitig sind erlaubt
 (SQLite mit ``BEGIN IMMEDIATE`` für die Vergabe der Probe). Freigeben von Hand: ``ausschreibungen sperren
 --freigeben HOST``.
+
+Tagesbudget (15.12.2026, ``TAGESBUDGET``): Für Hosts, die nach einer Zahl von Abrufen je Tag sperren, zählt dieselbe Datei
+die Abrufe je Kalendertag (Tabelle ``tagesabrufe``); ist das Budget erreicht, gibt es bis Mitternacht keinen Abruf mehr
+(``Abrufer`` wirft ``TagesbudgetErschoepft``, keine Sperre).
 """
 
 from __future__ import annotations
@@ -31,9 +35,29 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 PROBE_ABSTAND = timedelta(hours=20)
 SPERRE_403_FOLGE = 3
+
+# Tagesbudget je Host (Befund 15.12.2026): plattform.aumass.de nahm nach rund 25 Abrufen am 14.12. (3 Tests, Nachtlauf mit
+# 2 POST + 12 Detailseiten, Validierung mit 5 Golden-Seiten + 2 POST) am 15.12. ab 09:40 keine Verbindung mehr an – die
+# Grenze gilt je Tag oder länger, nicht je Lauf. Höchstens so viele Abrufe je Kalendertag (deutsche Zeit) über alle
+# Quellen, Prozesse und Validierungen, die das Gedächtnis teilen; jeder Versuch zählt, auch Wiederholungen und die Probe.
+TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12}
+# Hosts auf demselben Server zählen gegen dasselbe Budget (DNS 15.12.2026: die aumass-Regionalportale haben dieselbe Adresse
+# 168.119.89.201 wie plattform.aumass.de; www.aumass.de mit der Suchseite liegt auf einem anderen Server, 78.46.19.195)
+GLEICHES_BUDGET: dict[str, str] = {h: "plattform.aumass.de" for h in ("mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de")}
+_BERLIN = ZoneInfo("Europe/Berlin")
+
+_SCHEMA_TAG = """
+CREATE TABLE IF NOT EXISTS tagesabrufe (
+    host TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    anzahl INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (host, tag)
+)
+"""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sperre (
@@ -55,6 +79,13 @@ def _jetzt() -> datetime:
 def host_schluessel(host: str) -> str:
     """Host ohne Port, klein, ohne ``www.`` (www.beispiel.de und beispiel.de sind derselbe Server)."""
     return host.rsplit("@", 1)[-1].split(":", 1)[0].lower().removeprefix("www.")
+
+
+def tagesbudget(host: str) -> tuple[str, int] | None:
+    """(Zählschlüssel, Höchstzahl der Abrufe je Kalendertag) für ``host`` (``TAGESBUDGET``, ``GLEICHES_BUDGET``), sonst None."""
+    schluessel = host_schluessel(host)
+    schluessel = GLEICHES_BUDGET.get(schluessel, schluessel)
+    return (schluessel, TAGESBUDGET[schluessel]) if schluessel in TAGESBUDGET else None
 
 
 @dataclass(frozen=True)
@@ -84,6 +115,7 @@ class Sperrgedaechtnis:
         self.pfad.parent.mkdir(parents=True, exist_ok=True)
         with self._verbindung() as v:
             v.execute(_SCHEMA)
+            v.execute(_SCHEMA_TAG)
 
     def _verbindung(self) -> "_Schliessend":
         v = sqlite3.connect(self.pfad, timeout=60, isolation_level=None)
@@ -140,6 +172,33 @@ class Sperrgedaechtnis:
     def eintraege(self) -> list[Sperre]:
         with self._verbindung() as v:
             return [self._sperre(z) for z in v.execute("SELECT * FROM sperre ORDER BY seit")]
+
+    # --- Tagesbudget (15.12.2026) ---
+
+    def _tag(self) -> str:
+        return self.uhr().astimezone(_BERLIN).date().isoformat()
+
+    def abrufe_heute(self, host: str) -> int:
+        """Gebuchte Abrufe an ``host`` am heutigen Kalendertag (deutsche Zeit)."""
+        with self._verbindung() as v:
+            zeile = v.execute("SELECT anzahl FROM tagesabrufe WHERE host = ? AND tag = ?", (host_schluessel(host), self._tag())).fetchone()
+        return int(zeile["anzahl"]) if zeile is not None else 0
+
+    def abruf_buchen(self, host: str, budget: int) -> int | None:
+        """Bucht einen Abruf an ``host`` für heute, wenn noch Budget da ist: liefert die neue Zahl des Tages, sonst None
+        (nichts gebucht, kein Abruf). Mehrere Prozesse gleichzeitig: ``BEGIN IMMEDIATE`` wie bei der Probe."""
+        host, tag = host_schluessel(host), self._tag()
+        with self._verbindung() as v:
+            v.execute("BEGIN IMMEDIATE")
+            try:
+                zeile = v.execute("SELECT anzahl FROM tagesabrufe WHERE host = ? AND tag = ?", (host, tag)).fetchone()
+                anzahl = int(zeile["anzahl"]) if zeile is not None else 0
+                if anzahl >= budget:
+                    return None
+                v.execute("INSERT INTO tagesabrufe (host, tag, anzahl) VALUES (?, ?, 1) ON CONFLICT(host, tag) DO UPDATE SET anzahl = anzahl + 1", (host, tag))
+                return anzahl + 1
+            finally:
+                v.execute("COMMIT")
 
 
 class _Schliessend:

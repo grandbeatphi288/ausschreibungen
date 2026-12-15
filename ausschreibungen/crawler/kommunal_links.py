@@ -114,6 +114,8 @@ OHNE_TITELDATUM = frozenset({
     "freilassing.de",  # Welle 53: „TT.MM.JJJJ[:] Maßnahme – VE …“ im Linktext ohne Erklärung
     "moenchweiler.de",  # 14.12.2026: „23.07.2026 Freihändige Vergabe - …“ im Linktext ohne Erklärung
     "amt-schafflund.de",  # 14.12.2026: Linktext = Dateiname „2026-06-15_GM-Lindewitt_…“ (Datum ohne Erklärung, keine Detailseiten)
+    # 15.12.2026: „01.05.2026 Amtliche Bekanntmachung …“ vorn im Linktext, die Meldung selbst ist vom 28.05.2026 (Adresse)
+    "wanfried.de",
 })
 
 
@@ -252,9 +254,17 @@ class Liste:
     # Nacht derselbe Abruf (Grabow: Lauf „fehler“). Mit dieser Option zählt dann der Listeneintrag allein (Titel, Datum,
     # Rubrik), wie bei ``gesperrt``; ohne sie bleibt 404 ein Fehler.
     tote_links_aus_liste: bool = False
+    # 15.12.2026 (Kevelaer, IONAS „filterable-downloads“): die Dateiliste steht nicht als Links im HTML, sondern als JSON im Attribut
+    # ``:initial-download-items`` (``fileName`` und ``downloadHref`` je Datei, HTML-kodiert); daraus werden Links „<a href=…>Dateiname</a>“
+    downloads_json: bool = False
+    # 15.12.2026 (Amt Bad Doberan-Land, WordPress/Enfold-Knöpfe): ``href='…'`` in einfachen Anführungszeichen; nur für diese Liste
+    # werden sie zu doppelten (``LINK`` liest sonst nur ``href="…"``)
+    href_einfach: bool = False
 
 
 SITEMAP_LOC = re.compile(rb"<loc>\s*([^<\s]+)\s*</loc>", re.I)
+# ``Liste.downloads_json``: je Datei „&quot;fileName&quot;:&quot;…&quot;“ und danach (vor der nächsten Datei) „&quot;downloadHref&quot;:&quot;…&quot;“
+DOWNLOAD_JSON = re.compile(rb"&quot;fileName&quot;:&quot;((?:(?!&quot;).)*)&quot;(?:(?!&quot;fileName&quot;).)*?&quot;downloadHref&quot;:&quot;((?:(?!&quot;).)*)&quot;", re.S)
 
 
 # dvv-Mastertemplates: ``/site/<Site>/get/params_E<Zahl>[_Dattachment]/<Nummer>/<Datei>``; die Zahl wechselt, Nummer und Datei nicht
@@ -758,6 +768,10 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         return _zeilen_der_seite(roh, seiten_url, liste)
     if liste.sitemap:
         roh = SITEMAP_LOC.sub(rb'<a href="\1">\1</a>', roh)
+    if liste.downloads_json:
+        roh = DOWNLOAD_JSON.sub(rb'<a href="\2">\1</a>', roh)
+    if liste.href_einfach:
+        roh = re.sub(rb"(<a\b[^>]*?\bhref=)'([^'\"]*)'", rb'\1"\2"', roh, flags=re.I)
     skripte = _ausgeblendet(roh)
     muster = re.compile(liste.links, re.I)
     ergebnis: dict[str, Listeneintrag] = {}
@@ -4179,8 +4193,10 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     Stelle("amt-schafflund.de", "Amt Schafflund", "SH", (_t318("/aktuelles/ausschreibungen", titel_vorspann=r"_", unterstrich=True),)),
     Stelle("amt-jevenstedt.de", "Amt Jevenstedt", "SH", (_t318("/buergerservice-politik/informationsangebote/vergaben"),)),
     Stelle("teterow.de", "Stadt Teterow", "MV", (_t318("/stadt/ausschreibungen-und-vergaben"),)),
-    # Bunde: öffentliche (A…) und beabsichtigte beschränkte Ausschreibungen (B…) als Dateien
-    Stelle("gemeinde-bunde.de", "Gemeinde Bunde", "NI", (_t318("/gemeinde/ausschreibungen"),)),
+    # Bunde: öffentliche (A…) und beabsichtigte beschränkte Ausschreibungen (B…) als Dateien. Stichprobe 15.12.2026: die Rubriken
+    # „Beauftragte beschränkte Ausschreibungen …“ (C…) und „Beauftragte freihändige Vergaben“ (D…, E…) sind vergebene Aufträge (21
+    # Zeilen standen als Ausschreibung in der Datenbank); Dateiname und Rubrik nennen „Beauftragte“
+    Stelle("gemeinde-bunde.de", "Gemeinde Bunde", "NI", (_t318("/gemeinde/ausschreibungen", art_muster=((r"Beauftragte", _V),) + _W18_ART),)),
 ))
 WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
     Stelle("samtgemeinde-brome.de", "Samtgemeinde Brome", "NI", (_wp18("/samtgemeinde/ausschreibungen/", ausschluss=r"Auftrags- und Zahlungsbedingungen"),)),
@@ -4195,11 +4211,87 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     Stelle("uetze.de", "Gemeinde Uetze", "NI", (_no18("/portal/seiten/vergebene-auftraege-917000391-21300.html?rubrik=917000007", art=_V),)),
     Stelle("luebtheen.de", "Stadt Lübtheen", "MV", (_no18("/aktuelles-ortsrecht/bekanntmachungen-zu-auftragsvergaben/auftraege-mit-binnenmarktrelevanz/",
         ausschluss=r"^Aktuelles & Ortsrecht"),)),
-    # Amt Siek: Ausschreibungen und erteilte Aufträge der amtsangehörigen Gemeinden (Rubriken als Überschriften)
-    Stelle("amtsiek.de", "Amt Siek", "SH", (_no18("/bauen-wirtschaft/wirtschaft/ausschreibungen-vergaben/"),)),
+    # Amt Siek: Ausschreibungen und erteilte Aufträge der amtsangehörigen Gemeinden (Rubriken als Überschriften). Stichprobe
+    # 15.12.2026: der Meldungsblock der Seite („Es weihnachtet im Amtsgebäude“, „Neues aus den Gremien …“) ist keine Vergabe
+    Stelle("amtsiek.de", "Amt Siek", "SH", (_no18("/bauen-wirtschaft/wirtschaft/ausschreibungen-vergaben/", ausschluss=r"/portal/meldungen/"),)),
 ))
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("rietz-neuendorf.de", "Gemeinde Rietz-Neuendorf", "BB", (_ik18("/Gemeinde/Wichtige-Themen/Ausschreibungen/"),)),
+))
+
+# === Kommunen ohne Spur in der Datenbank, Rest (Befund 15.12.2026) ===
+# Die am 14.12.2026 aus Zeitgründen ungeprüften Kommunen der Liste „Klasse A ohne DB“ (Fundstelle meist eine Einzelmeldung) und
+# offene Baustein-Fälle: Listenseiten am 15.12.2026 einmal abgerufen, keine der Adressen steht in der Datenbank (Abfrage über
+# quell_url/quell_id). Proben in tests/fixtures/kommunal-*/k1512_*, Test tests/test_kommunen1512.py. Nicht angebunden (nur
+# Einzelmeldungen in Bekanntmachungen aller Art bzw. ohne Liste): Ötisheim, Römerstein, Neuried, Offingen, Gablingen, Jahnatal
+# (letzte Vergabe 2019), Bad Neualbenreuth, Scheibenberg und Amtsberg (je ein Text ohne Link), Oberwiesenthal, Bad Blankenburg
+# (Frameset mit Sitzungskennung); Wangerland verweist auf die Zentrale Vergabestelle Schortens (Dateien dort).
+CONTAO = replace(CONTAO, stellen=CONTAO.stellen + (
+    # Stadt Grevesmühlen (zugleich Verwaltung des Amts Grevesmühlen-Land): „Abgeschlossene Vergaben“ (je Vergabe ein Kasten mit
+    # <h2> „Gemeinde Rüting: Neubau … - Los 13 Trockenbauarbeiten“ und der Datei) und „Beabsichtigte Vergaben“ (15.12.2026 leer).
+    # Die Dateien laufen über ``?_hash=…&p=<Pfad unter /files/>`` wie Grömitz; „Aktuelle Vergaben“ ist die subreport-Liste
+    # (Plattform, über service-bund/doe schon in der Datenbank)
+    Stelle("grevesmuehlen.de", "Stadt Grevesmühlen", "MV", tuple(Liste(
+        f"/rathaus/ausschreibungen/{seite}.html", rf"^/rathaus/ausschreibungen/{seite}\.html\?.*\bp=gvm%2F[^&]+\.pdf", art,
+        id_parameter="p", datei_pfad="/files/{id}", kontext="ueberschrift", titel_nachspann=r"\s+–\s+[^–]+\.pdf$",
+        auftraggeber_titel=r"^((?:Gemeinde|Stadt)\s[^:]+?)\s*(?::|\s-\s)") for seite, art in (("abgeschlossene-vergaben", _V),
+                                                                                             ("beabsichtigte-vergaben", _P)))),
+))
+IONAS = replace(IONAS, stellen=IONAS.stellen + (
+    # Wallfahrtsstadt Kevelaer „Vergaben“: „Aktuelle Vergaben“ und „Bereits vergebene Aufträge“ (je Bauleistungen bzw. Liefer- und
+    # Dienstleistungen) als IONAS-Downloadlisten, die Dateien nur als JSON im HTML (``downloads_json``). Die Newsletter-Einzelartikel
+    # („Einzelartikel Vergaben“, Fundstelle des Abgleichs) verweisen nur auf diese Dateien. „Erstellt“ ist das Datum der Datei
+    Stelle("kevelaer.de", "Wallfahrtsstadt Kevelaer", "NW", (Liste(
+        "/rathaus-politik/vergaben/", r"^/rathaus-politik/vergaben/(?:vergaben-[a-z-]+-dokumente|vergebene-auftraege-[a-z-]+)/[^/]+\.pdf$",
+        art_muster=((r"/vergebene-auftraege-", _V), (r"/vergaben-[a-z-]+-dokumente/", _A)), downloads_json=True, linktext_ohne_endung=True,
+        bereich=(r"<main\b", r"</main>")),)),
+))
+TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    # Neuburg am Inn: „Information nach § 30 Abs. 1 UVgO über die Erteilung eines Auftrages“, je Auftrag eine <h5> mit dem Gegenstand
+    # und das VHB-Formblatt 341 (Linktext = gekürzter Dateiname)
+    Stelle("neuburg-am-inn.de", "Gemeinde Neuburg a.Inn", "BY", (_t318("/buergerservice-politik/rathaus/ausschreibungen", kontext="ueberschrift",
+        titel_nachspann=r"\s+–\s+\S+\.pdf\b.*$"),)),
+))
+KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen + (
+    # Bühlertal (Silverstripe-Blog „Bekanntmachungen“): Ausschreibungen und „Bekanntmachung vergebener Aufträge gem. § 20 Abs. 3
+    # VOB/A“; der Gegenstand steht auf der Detailseite unter der Überschrift, „Veröffentlicht am 29. Mai 2026“ ebenda
+    Stelle("buehlertal.de", "Gemeinde Bühlertal", "BW", (_so18(
+        "/home/meine-anliegen/meldungen-and-mitteilungen/bekanntmachungen",
+        r"^/home/meine-anliegen/meldungen-and-mitteilungen/bekanntmachungen/(?!accept)[^/]+$", bereich=(r"<main\b", r"</main>"),
+        titel_text=r"(?:^|\n)(?:Bekanntmachung vergebener Aufträge gem(?:äß|\.)\s*§\s*20\s*Abs\.\s*3\s*VOB/A|.*folgende Arbeiten aus:)\n(.+?)\n",
+        datum_detail=r"Veröffentlicht am\s+(\d{1,2}\.\s*[A-Za-zÄäÖöÜü]+\s+\d{4})"),)),
+    # Amt Mecklenburgische Kleinseenplatte „Ausschreibungen & Vergabebekanntmachungen“: Dateilisten (Concrete CMS ``/download_file/
+    # <Kennung>/<Seite>``), Linktext „Öffentl Ausschreibung DGH Wustrow Los 01 Fenster und Außentüren.pdf - 19.06.26“ (Datum der
+    # Datei); die Informationen über beabsichtigte beschränkte Ausschreibungen stehen als Text ohne Link daneben (nicht gelesen)
+    Stelle("amt-mecklenburgische-kleinseenplatte.de", "Amt Mecklenburgische Kleinseenplatte", "MV", (_so18(
+        "/bekanntmachungen/vergabebekanntmachungen", r"^/download_file/[0-9a-f-]{36}/\d+$", titel_nachspann=r"\.pdf\s*-\s*\d{2}\.\d{2}\.\d{2}$"),)),
+    # Amt Landhagen (WordPress) „Bekanntmachungen & Ortsrecht“, Abschnitt „Ausschreibungen / Vergaben“: Beiträge (EU-weite
+    # Ausschreibungen, Informationen über vergebene Aufträge nach § 20 Abs. 3 VOB/A mit gleichlautendem Titel; der Gegenstand ist der
+    # Linktext der Datei im Beitrag, unter Überschrift und Datum des Beitrags)
+    Stelle("landhagen.de", "Amt Landhagen", "MV", (_so18(
+        "/bekanntmachungen-ortsrecht/", r"^/[a-z0-9-]+/$", bereich=(r'id="ausschreibungen-vergaben"', r'id="stellenausschreibungen"'),
+        ausschluss=r"^Weiterlesen", titel_text=r"(?:^|\n)Information über die Auftragserteilung[^\n]*\n\d{1,2}\.\d{1,2}\.\d{4}\n([^\n]+)"),)),
+    # Stadt Wanfried (IONAS) „Amtliche Bekanntmachung“: Bekanntmachungen aller Art, nur die mit Vergabebezug
+    Stelle("wanfried.de", "Stadt Wanfried", "HE", (_so18("/onlinedienste/amtliche-bekanntmachung/", r"^/aktuelles/\d{4}/[a-z]+/[^/]+/$",
+        nur_vergaben=True, bereich=(r"<main\b", r"</main>")),)),
+    # Gemeinde Gleißenberg (VGem Weiding, WordPress) „Bekanntmachungen“: Beiträge aller Art, nur die mit Vergabebezug
+    Stelle("gleissenberg.de", "Gemeinde Gleißenberg", "BY", (_so18("/category/unsere-gemeinde/bekanntmachungen/", r"^/[a-z0-9-]+/$",
+        nur_vergaben=True),), www=False),
+    # Barchfeld-Immelborn (Verwaltungsportal, Modul „Immobilien“ = „Öffentliche Ausschreibungen“): Grundstücke und Ausschreibungen,
+    # nur die mit Vergabebezug
+    Stelle("barchfeld-immelborn.de", "Gemeinde Barchfeld-Immelborn", "TH", (_so18("/immobilien/index.php", r"^/immobilien/\d+/[^/]+$",
+        nur_vergaben=True, titel_vorspann=r"Barchfeld-Immelborn:\s*", bereich=(r"<main\b", r"</main>")),)),
+    # Amt Bad Doberan-Land (WordPress, Enfold-Knöpfe mit ``href='…'``): Abschnitte „Bekanntmachung über die beabsichtigte Vergabe von
+    # Aufträgen“ und „Veröffentlichung der vergebenen Aufträge“, je Verfahren ein PDF unter /wp-content/uploads/; die Art nach dem
+    # Abschnitt (die Dateinamen heißen oft gleich „Bekanntmachung-ueber-die-beabsichtigte-Vergabe-<n>.pdf“). Die Seite führt alles seit
+    # 2018 (283 Dateien); keine zeitliche Tiefe nachholen (Prioritäten 07.12.2026): nur Dateien ab dem Hochladejahr 2025
+    Stelle("amt-doberan-land.de", "Amt Bad Doberan-Land", "MV", (_so18(
+        "/vergabebekanntmachungen-vol-vob/", r"^/wp-content/uploads/20(?:2[5-9]|[3-9]\d)/\d{2}/[^/]+\.pdf$", href_einfach=True,
+        bereich=(r"<h2>Bekanntmachung über die beabsichtigte Vergabe", r'class="widgettitle"'),
+        art_muster=((r"Veröffentlichung der vergebenen Aufträge", _V), (r"beabsichtigte Vergabe von Aufträgen", _P)),
+        titel_vorspann=r"(?:Bekanntmachung\s+über\s+(?:die\s+|eine\s+)?beabsichtig(?:te|e|t)\s+Vergabe|Beabsichtigte Vergabe|Vergabebekanntmachung)"
+                       r"(?:\s+(?:von|der)\b)?\s*[-–:]?\s*",
+        auftraggeber_titel=r"(?:^|\bder )(Gemeinde\s+[^()–:]+?)(?:\s*[–:]\s|\s*\(|\s*$)"),)),
 ))
 
 WELLE_15 =(LK_NORDHAUSEN, AMT_ZUESSOW, NORDENHAM, DAENISCHENHAGEN, EGG_LEO, AMT_BARTH, BOTHEL, DVV_DOKUMENTE, AICHHALDEN, JUEMME)

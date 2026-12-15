@@ -25,10 +25,30 @@ Ablauf (Welle 14.12.2026, Mengenprobe am selben Tag ohne Sperre, ``docs/sperren.
 Quell-ID ``epaper.wittich.de/<obj>/<ausgabe>#s<Seite>-<Anker>`` (Anker wie ``kommunal_amtsblatt.anker``; dieselbe Firma zweimal ohne
 Betrag auf einer Seite: ``-2``, ``-3`` in der Reihenfolge der Seite). Dieselbe Vergabe in einer späteren Ausgabe (Bekanntgabe nach dem
 Beschluss): Fortschrittsschlüssel ``<obj>/v/<Auftraggeber>|<Auftragnehmer>|<Betrag>``, nur mit Betrag.
+
+Ausbau 15.12.2026 (Welle 15.12., Branch wittich1512):
+
+* Weitere Titel: alle RLP-Blätter von Verbandsgemeinden und verbandsfreien Gemeinden aus der Titelliste der Recherche (13.12.2026), ohne
+  die, deren Rats- oder Ortsgemeindetexte schon ein anderer Baustein liest (DB 15.12.2026, siehe Kommentar an ``STELLEN``). Eine
+  Stichprobe je Titel war am 15.12. nicht möglich (der vierte Abruf des Tages, ein Einzelseiten-PDF, kam mit HTTP 403; danach kein
+  Abruf mehr, ``docs/sperren.md``). Die neuen Titel prüft deshalb der Nachtlauf selbst (``Stelle.probe``): Er liest die neuesten
+  ``PROBE_AUSGABEN`` Ausgaben ab ``NEU_AB``; steht danach keine Vergabe des Titels im Bestand, ruft er ihn nicht mehr ab.
+* Nachtbudget statt fester Reihe: höchstens ``ABRUFE_JE_LAUF`` Abrufe und geplant ``MB_JE_LAUF`` MB je Lauf; die Titel kommen
+  reihum dran (Zeiger im Fortschritt, ``ROTATION``), jede Nacht ab dem ersten Titel, den die Nacht davor nicht mehr geschafft hat.
+* Zwei Ausgaben eines Blatts (Altenkirchen/Flammersfeld, Betzdorf/Gebhardshain …) drucken den Teil der Verbandsgemeinde gleich:
+  ``Stelle.gruppe``; dieselbe Vergabe (gleicher Satz) wird auch ohne Betrag nur einmal angelegt (``satz_schluessel``).
+* Auftraggeber: Namen aus dem Kopf nur, wenn es den Ort in Rheinland-Pfalz gibt (GeoNames, „Ortsgemeinde Ergänzungswahlen“ der
+  ersten Nacht); „Der Stadtrat …“ ohne Namen ist die Stadt der Verbandsgemeinde (``Stelle.stadt``); ein Beschluss „des
+  Ortsgemeinderates“ ohne erkennbare Ortsgemeinde ist nicht die Verbandsgemeinde (Altenkirchen 47/48: sechs Vergaben von
+  Ortsgemeinden standen unter der VG), sondern „Ortsgemeinde in der Verbandsgemeinde …“; Rubriken und Gremien der Verbandsgemeinde
+  (Haupt-, Werkausschuss, Verwaltungsrat der Werke, „Verbandsgemeinde … amtliche Mitteilungen“) machen die VG zum Auftraggeber, auch
+  wenn weiter vorn eine Ortsgemeinde stand. Der Parser bestimmt den Auftraggeber aus der Seite neu, wenn die Seite selbst einen Kopf
+  hat (``reparse`` wirkt auf den Bestand), sonst gilt der beim Abruf bestimmte.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -52,16 +72,44 @@ JAHR_AB = 2026
 JE_STELLE_UND_LAUF = 4
 NR_HOECHSTENS = 53  # Ausgaben eines vergangenen Jahrgangs, dessen letzte Nummer die Liste nicht nennt
 
+# Nachtbudget (15.12.2026): Die Recherche bekam nach rund 150 Abrufen (2,6 GB) in 20 min einmal HTTP 403; die erste Nacht (14.12.2026)
+# brauchte für 11 Titel 100 Abrufe und rund 560 MB ohne Sperre. Je Lauf höchstens 60 Abrufe (bei 12 s Abstand mindestens 12 min) und
+# geplant 400 MB: Ein Titel wird nur noch begonnen, wenn neben seiner Katalogseite mindestens eine Ausgabe (Katalogseite und PDF, für
+# die Planung ``MB_JE_AUSGABE``) in beide Grenzen passt; je Titel so viele Ausgaben, wie hineinpassen. Größere PDFs als geschätzt
+# können die MB-Grenze um höchstens ``JE_STELLE_UND_LAUF`` × 10 MB überschreiten.
+ABRUFE_JE_LAUF = 60
+MB_JE_LAUF = 400
+MB_JE_AUSGABE = 12  # Planwert je PDF (Mittel der Mengenprobe 14.12.2026: rund 11 MB, 5–21 MB)
+ROTATION = "rotation"  # Fortschrittsschlüssel: Index des nächsten Titels in ``STELLEN`` (Stand ``zeiger``)
+# Neue Titel (15.12.2026): ab Ausgabe 43/2026 (Ende Oktober, keine zeitliche Tiefe nachholen, Vorgabe 07.12.2026); nach den ersten
+# ``PROBE_AUSGABEN`` gelesenen Ausgaben ohne eine Vergabe im Bestand nicht mehr abgerufen. Vier Ausgaben, weil auch ergiebige Blätter
+# in der Hälfte der Ausgaben keine Vergabe haben (Recherche 13.12.2026: Thaleischweiler 2 von 4, Selters 2 von 4, Kelberg 1 von 4).
+NEU_AB = (2026, 43)
+PROBE_AUSGABEN = 4
+
 
 @dataclass(frozen=True)
 class Stelle:
     obj: int  # Objekt-Nr. des Titels bei Wittich
     name: str  # herausgebende Verbandsgemeinde (Auftraggeber, wenn keine Ortsgemeinde erkennbar ist)
     land: str = "RP"
+    # die eine Stadt im Gebiet der Verbandsgemeinde: Auftraggeber bei „Der Stadtrat beschließt …“ ohne Namen (Selters 47/2026)
+    stadt: str | None = None
+    ab: tuple[int, int] = (JAHR_AB, 1)  # erste Ausgabe (Jahr, Nr.), die gelesen wird
+    probe: bool = False  # neu aufgenommen 15.12.2026, ohne Stichprobe: Probe im Nachtlauf (``PROBE_AUSGABEN``)
+    gruppe: int | None = None  # zweite Ausgabe desselben Blatts: Objekt-Nr. der ersten (Abgleich derselben Vergabe über beide)
 
     @property
     def neueste_url(self) -> str:
         return f"{BASIS}/frontend/mvc/catalog/by-name/{self.obj}/newest"
+
+    @property
+    def blatt(self) -> int:
+        return self.gruppe or self.obj
+
+
+def _neu(obj: int, name: str, stadt: str | None = None, gruppe: int | None = None) -> Stelle:
+    return Stelle(obj, name, stadt=stadt, ab=NEU_AB, probe=True, gruppe=gruppe)
 
 
 # Auswahl 14.12.2026 (Mengenprobe, siehe Kommentar): RLP-Verbandsgemeinden mit Vergaben in der Recherche (13.12.2026, je 4 Ausgaben)
@@ -73,19 +121,145 @@ class Stelle:
 # Vordereifel, Südeifel, Daun, Cochem, Gerolstein. Lingenfeld (2 Treffer) nicht: ``ratssysteme-allris`` liest ihr Ratssystem (DB: 20
 # Vergaben). Kelberg und Schweich führen zusätzlich eine Vergabeliste der VG (``kommunal-ionas``, DB 17 bzw. 23): dort stehen
 # Aufträge der VG nach § 20 VOB/A, hier die Beschlüsse der Ortsgemeinden – keine Ortsgemeinde der Probe steht als Auftraggeber in der DB.
-STELLEN: tuple[Stelle, ...] = (
+ALT: tuple[Stelle, ...] = (
     Stelle(171, "Verbandsgemeinde Thaleischweiler-Wallhalben"),  # Recherche 16 in 4 Ausgaben
-    Stelle(416, "Verbandsgemeinde Selters (Westerwald)"),  # Recherche 14 in 4
+    Stelle(416, "Verbandsgemeinde Selters (Westerwald)", stadt="Stadt Selters (Westerwald)"),  # Recherche 14 in 4
     Stelle(709, "Verbandsgemeinde Kelberg"),  # Recherche 4 in 4
     Stelle(159, "Verbandsgemeinde Pirmasens-Land"),  # Probe 1 (Obersimten)
-    Stelle(184, "Verbandsgemeinde Zweibrücken-Land"),  # Probe 1 (Käshofen)
-    Stelle(185, "Verbandsgemeinde Landstuhl"),  # Probe 1 (Trippstadt)
-    Stelle(401, "Verbandsgemeinde Altenkirchen-Flammersfeld"),  # Probe 3 (Ausgabe Altenkirchen)
-    Stelle(464, "Verbandsgemeinde Kirner Land"),  # Probe 1
-    Stelle(704, "Verbandsgemeinde Bernkastel-Kues"),  # Probe 1 (Gornhausen)
-    Stelle(705, "Verbandsgemeinde Bitburger Land"),  # Probe 1 (Kita Fließem)
-    Stelle(724, "Verbandsgemeinde Schweich an der Römischen Weinstraße"),  # Probe: Vergabetabelle (Detzem), Regeln treffen sie nicht
+    Stelle(184, "Verbandsgemeinde Zweibrücken-Land", stadt="Stadt Hornbach"),  # Probe 1 (Käshofen)
+    Stelle(185, "Verbandsgemeinde Landstuhl", stadt="Stadt Landstuhl"),  # Probe 1 (Trippstadt)
+    Stelle(401, "Verbandsgemeinde Altenkirchen-Flammersfeld", stadt="Stadt Altenkirchen (Westerwald)"),  # Probe 3 (Ausgabe Altenkirchen)
+    Stelle(464, "Verbandsgemeinde Kirner Land", stadt="Stadt Kirn"),  # Probe 1
+    Stelle(704, "Verbandsgemeinde Bernkastel-Kues", stadt="Stadt Bernkastel-Kues"),  # Probe 1 (Gornhausen)
+    Stelle(705, "Verbandsgemeinde Bitburger Land", stadt="Stadt Kyllburg"),  # Probe 1 (Kita Fließem)
+    Stelle(724, "Verbandsgemeinde Schweich an der Römischen Weinstraße", stadt="Stadt Schweich"),  # Probe: Vergabetabelle (Detzem)
 )
+
+# Neue Titel 15.12.2026: RLP-Blätter von Verbandsgemeinden und verbandsfreien Gemeinden aus der Titelliste der Recherche (13.12.2026,
+# Objekt-Nr. 1–7, 101–190, 401–490, 700–798; Saarland und Hessen nicht). Zuerst die mit Vergaben samt Firma in der Volltextsuche des
+# ePapers (Treffer „vergeben“ aus 2023, Abruf 15.12.2026): Rengsdorf-Waldbreitbach (Süwag), Langenlonsheim-Stromberg, Zell (Mosel),
+# Prüm, Lauterecken-Wolfstein (Mielke), Leiningerland (Böll). Nicht aufgenommen (DB 15.12.2026, nur lesen): Blätter, deren Rat oder
+# Ortsgemeinden ein anderer Baustein schon liest – Hagenbach, Diez, Konz, Bingen (ratssysteme-allris), Lahnstein, Hermeskeil,
+# Mayen-Mendig (ratssysteme-sessionnet), Montabaur, Westerburg, Kirchberg, Hunsrück-Mittelrhein (2 Ausgaben), Enkenbach-Alsenborn,
+# Herxheim (ratssysteme-oparl), Lingenfeld (ratssysteme-allris), Vordereifel, Winnweiler, Aar-Einrich (2 Ausgaben;
+# kommunal-textbloecke mit Ortsgemeinden), Speicher (kommunal-sammelpdf mit Ortsgemeinden), Bodenheim (kommunal-ionas mit
+# Ortsgemeinden); ohne Vergabe in vier Ausgaben der Recherche: Ramstein-Miesenbach, Otterbach-Otterberg, „meinOrt Trier“; zwei
+# Körperschaften ohne Vorrang (Bad Breisig/Sinzig) oder Herausgeber unklar („Heimat-Echo“ 448, „Talpost“ 790); Mülheim-Kärlich
+# (Stadt in der VG Weißenthurm, deren Blatt angebunden ist); Kreisnachrichten. Vergabelisten der VG selbst (kommunal-ionas,
+# -typo3, -wordpress, -sonstige, -sammelpdf ohne Ortsgemeinden) schließen nicht aus: dort stehen Aufträge der VG nach § 20 VOB/A,
+# hier die Beschlüsse der Ortsgemeinden (wie Kelberg und Schweich am 14.12.).
+NEU_BELEGT: tuple[Stelle, ...] = (
+    _neu(426, "Verbandsgemeinde Rengsdorf-Waldbreitbach"),
+    _neu(466, "Verbandsgemeinde Langenlonsheim-Stromberg", "Stadt Stromberg"),  # Ausgabe Langenlonsheim
+    _neu(469, "Verbandsgemeinde Langenlonsheim-Stromberg", "Stadt Stromberg", gruppe=466),  # Ausgabe Stromberg
+    _neu(717, "Verbandsgemeinde Zell (Mosel)", "Stadt Zell (Mosel)"),
+    _neu(710, "Verbandsgemeinde Prüm", "Stadt Prüm"),
+    _neu(784, "Verbandsgemeinde Lauterecken-Wolfstein"),
+    _neu(767, "Verbandsgemeinde Leiningerland"),
+)
+NEU_REST: tuple[Stelle, ...] = (
+    # Westerwald, Sieg, Rhein-Lahn, Mayen-Koblenz, Hunsrück, Nahe
+    _neu(402, "Verbandsgemeinde Betzdorf-Gebhardshain", "Stadt Betzdorf"),  # Ausgabe Betzdorf
+    _neu(405, "Verbandsgemeinde Betzdorf-Gebhardshain", "Stadt Betzdorf", gruppe=402),  # Ausgabe Gebhardshain
+    _neu(404, "Verbandsgemeinde Altenkirchen-Flammersfeld", "Stadt Altenkirchen (Westerwald)", gruppe=401),  # Ausgabe Flammersfeld
+    _neu(406, "Verbandsgemeinde Hamm (Sieg)"),
+    _neu(408, "Verbandsgemeinde Kirchen (Sieg)", "Stadt Kirchen (Sieg)"),
+    _neu(409, "Verbandsgemeinde Wissen", "Stadt Wissen"),
+    _neu(410, "Verbandsgemeinde Bad Marienberg (Westerwald)", "Stadt Bad Marienberg (Westerwald)"),
+    _neu(412, "Verbandsgemeinde Höhr-Grenzhausen", "Stadt Höhr-Grenzhausen"),
+    _neu(414, "Verbandsgemeinde Ransbach-Baumbach", "Stadt Ransbach-Baumbach"),
+    _neu(417, "Verbandsgemeinde Wallmerod"),
+    _neu(419, "Verbandsgemeinde Wirges", "Stadt Wirges"),
+    _neu(420, "Verbandsgemeinde Asbach"),
+    _neu(421, "Verbandsgemeinde Bad Hönningen", "Stadt Bad Hönningen"),
+    _neu(423, "Verbandsgemeinde Linz am Rhein", "Stadt Linz am Rhein"),
+    _neu(425, "Verbandsgemeinde Puderbach"),
+    _neu(427, "Verbandsgemeinde Unkel", "Stadt Unkel"),
+    _neu(429, "Verbandsgemeinde Bad Ems-Nassau"),  # Ausgabe Bad Ems
+    _neu(435, "Verbandsgemeinde Bad Ems-Nassau", gruppe=429),  # Ausgabe Nassau
+    _neu(430, "Verbandsgemeinde Loreley"),
+    _neu(437, "Verbandsgemeinde Loreley", gruppe=430),  # zweite Ausgabe
+    _neu(436, "Verbandsgemeinde Nastätten", "Stadt Nastätten"),
+    _neu(438, "Verbandsgemeinde Pellenz"),
+    _neu(442, "Verbandsgemeinde Maifeld", "Stadt Münstermaifeld"),
+    _neu(447, "Verbandsgemeinde Rhein-Mosel"),
+    _neu(449, "Verbandsgemeinde Weißenthurm"),
+    _neu(455, "Verbandsgemeinde Simmern-Rheinböllen"),  # Ausgabe Rheinböllen
+    _neu(457, "Verbandsgemeinde Simmern-Rheinböllen", gruppe=455),  # Ausgabe Simmern
+    _neu(460, "Verbandsgemeinde Bad Kreuznach"),
+    _neu(468, "Verbandsgemeinde Rüdesheim"),
+    # Eifel, Mosel, Hunsrück, Birkenfeld
+    _neu(3, "Verbandsgemeinde Brohltal"),
+    _neu(4, "Verbandsgemeinde Altenahr"),
+    _neu(5, "Verbandsgemeinde Adenau", "Stadt Adenau"),
+    _neu(702, "Verbandsgemeinde Traben-Trarbach", "Stadt Traben-Trarbach"),
+    _neu(708, "Verbandsgemeinde Südeifel", "Stadt Neuerburg"),
+    _neu(713, "Verbandsgemeinde Arzfeld"),
+    _neu(714, "Verbandsgemeinde Daun", "Stadt Daun"),
+    _neu(715, "Verbandsgemeinde Ruwer"),
+    _neu(716, "Verbandsgemeinde Cochem", "Stadt Cochem"),
+    _neu(720, "Verbandsgemeinde Gerolstein"),
+    _neu(722, "Verbandsgemeinde Thalfang am Erbeskopf"),
+    _neu(725, "Verbandsgemeinde Wittlich-Land", "Stadt Manderscheid"),
+    _neu(727, "Verbandsgemeinde Ulmen", "Stadt Ulmen"),
+    _neu(729, "Verbandsgemeinde Kaisersesch", "Stadt Kaisersesch"),
+    _neu(731, "Verbandsgemeinde Trier-Land"),
+    _neu(733, "Verbandsgemeinde Saarburg-Kell", "Stadt Saarburg"),
+    _neu(744, "Verbandsgemeinde Baumholder", "Stadt Baumholder"),
+    _neu(745, "Verbandsgemeinde Birkenfeld", "Stadt Birkenfeld"),
+    _neu(747, "Verbandsgemeinde Herrstein-Rhaunen"),
+    # Rheinhessen, Pfalz
+    _neu(751, "Verbandsgemeinde Gau-Algesheim", "Stadt Gau-Algesheim"),
+    _neu(753, "Verbandsgemeinde Rhein-Selz"),
+    _neu(754, "Verbandsgemeinde Sprendlingen-Gensingen"),
+    _neu(755, "Verbandsgemeinde Eich"),
+    _neu(756, "Verbandsgemeinde Rhein-Nahe"),
+    _neu(757, "Verbandsgemeinde Wöllstein"),
+    _neu(758, "Verbandsgemeinde Wonnegau", "Stadt Osthofen"),
+    _neu(774, "Verbandsgemeinde Bruchmühlbach-Miesau"),
+    _neu(782, "Verbandsgemeinde Göllheim"),
+    _neu(783, "Verbandsgemeinde Eisenberg (Pfalz)", "Stadt Eisenberg (Pfalz)"),
+    _neu(798, "Verbandsgemeinde Weilerbach"),
+    _neu(104, "Verbandsgemeinde Bellheim"),
+    _neu(132, "Verbandsgemeinde Kandel", "Stadt Kandel"),
+    _neu(136, "Verbandsgemeinde Landau-Land"),
+    _neu(142, "Verbandsgemeinde Maikammer"),
+    _neu(155, "Verbandsgemeinde Offenbach an der Queich"),
+    _neu(164, "Verbandsgemeinde Rülzheim"),
+    _neu(190, "Verbandsgemeinde Hauenstein"),
+    # verbandsfreie Städte und Gemeinden
+    _neu(1, "Stadt Bad Neuenahr-Ahrweiler", "Stadt Bad Neuenahr-Ahrweiler"),
+    _neu(2, "Gemeinde Grafschaft"),
+    _neu(6, "Stadt Remagen", "Stadt Remagen"),
+    _neu(119, "Stadt Germersheim", "Stadt Germersheim"),
+    _neu(137, "Stadt Landau in der Pfalz", "Stadt Landau in der Pfalz"),
+    _neu(183, "Stadt Wörth am Rhein", "Stadt Wörth am Rhein"),
+    _neu(187, "Stadt Ingelheim am Rhein", "Stadt Ingelheim am Rhein"),
+    _neu(439, "Stadt Andernach", "Stadt Andernach"),
+    _neu(440, "Stadt Bendorf", "Stadt Bendorf"),
+    _neu(490, "Stadt Boppard", "Stadt Boppard"),
+    _neu(700, "Stadt Idar-Oberstein", "Stadt Idar-Oberstein"),
+    _neu(701, "Stadt Wittlich", "Stadt Wittlich"),
+    _neu(723, "Gemeinde Morbach"),
+    _neu(742, "Stadt Bitburg", "Stadt Bitburg"),
+    _neu(761, "Stadt Grünstadt", "Stadt Grünstadt"),
+    _neu(766, "Gemeinde Limburgerhof"),
+    _neu(769, "Stadt Bad Dürkheim", "Stadt Bad Dürkheim"),
+    # zuletzt: in der neuesten Ausgabe (Mengenprobe 14.12.2026) ohne Vergabe
+    _neu(101, "Verbandsgemeinde Bad Bergzabern", "Stadt Bad Bergzabern"),
+    _neu(113, "Verbandsgemeinde Edenkoben", "Stadt Edenkoben"),
+    _neu(130, "Verbandsgemeinde Jockgrim"),
+    _neu(163, "Verbandsgemeinde Rodalben", "Stadt Rodalben"),
+    _neu(177, "Verbandsgemeinde Waldfischbach-Burgalben"),
+    _neu(403, "Verbandsgemeinde Daaden-Herdorf", "Stadt Herdorf"),
+    _neu(411, "Verbandsgemeinde Hachenburg", "Stadt Hachenburg"),
+    _neu(415, "Verbandsgemeinde Rennerod", "Stadt Rennerod"),
+    _neu(422, "Verbandsgemeinde Dierdorf", "Stadt Dierdorf"),
+    _neu(453, "Verbandsgemeinde Kastellaun", "Stadt Kastellaun"),
+    _neu(463, "Verbandsgemeinde Nahe-Glan"),
+)
+# Reihenfolge der Rotation: die neuen mit Befund, die alten, die übrigen neuen
+STELLEN: tuple[Stelle, ...] = NEU_BELEGT + ALT + NEU_REST
 NACH_OBJ = {s.obj: s for s in STELLEN}
 
 TITEL = re.compile(r"<title>\s*(\d+)_(\d+)_(20\d\d)\s*</title>")
@@ -106,10 +280,11 @@ def ausgaben(stelle: Stelle, neueste: tuple[int, int, int]) -> list[str]:
     """Alle Ausgaben ab ``JAHR_AB`` bis zur neuesten, neueste zuerst; vergangene Jahrgänge (Januar: die Liste nennt nur die neue Nr.)
     bis ``NR_HOECHSTENS`` – eine Nummer, die es nicht gibt, erkennt ``fetch`` an der Katalogseite."""
     _, nr, jahr = neueste
-    aus = [ausgabe_name(stelle.obj, n, jahr) for n in range(nr, 0, -1)] if jahr >= JAHR_AB else []
-    for j in range(jahr - 1, JAHR_AB - 1, -1):
+    ab_jahr, ab_nr = stelle.ab
+    aus = [ausgabe_name(stelle.obj, n, jahr) for n in range(nr, 0, -1)] if jahr >= ab_jahr else []
+    for j in range(jahr - 1, ab_jahr - 1, -1):
         aus += [ausgabe_name(stelle.obj, n, j) for n in range(NR_HOECHSTENS, 0, -1)]
-    return aus
+    return [a for a in aus if (int(a.rsplit("_", 1)[1]), int(a.split("_")[1])) >= (ab_jahr, ab_nr)]
 
 
 def katalog_url(ausgabe: str) -> str:
@@ -192,9 +367,15 @@ KOPF = re.compile(
     rf"(?P<n2>{_ORT})")
 # Gremien der Verbandsgemeinde selbst, nur als Sitzungskopf bzw. beschließend („die Entscheidung des Verbandsgemeinderates wird
 # abgewartet“ im Bericht einer Ortsgemeinde ist keiner, Thaleischweiler 30/2026)
-VG_KOPF = re.compile(r"Sitzung\s+des\s+Verbandsgemeinderate?s\b|(?:Der|Die)\s+Verbandsgemeinderat\s+(?:hat|beschlo|beschlie|fasste|vergab)|"
+VG_KOPF = re.compile(r"Sitzung\s+des\s+Verbandsgemeinderate?s\b|(?:Der|Die)\s+Verbandsgemeinderat\s+(?:hat|hält|beschlo|beschlie|fasste|vergab)|"
                      r"(?:beschlie(?:ß|ss)t|beschloss|vergab|vergibt)\s+der\s+Verbandsgemeinderat\b|"  # Schweich 49/2026: „Vorbehaltlich … beschließt der Verbandsgemeinderat …“
-                     r"Sitzung\s+des\s+[\w\-, ]{0,60}?[Aa]usschusses\s+der\s+Verbandsgemeinde")
+                     r"Sitzung(?:en)?\s+des\s+[\w\-, ]{0,60}?[Aa]usschusses\s+der\s+Verbandsgemeinde|"
+                     # Rubriken und Gremien der VG (15.12.2026): „Verbandsgemeinde Sonstige amtliche Mitteilungen“ (Landstuhl 49/2026),
+                     # „Amtliche Bekanntmachungen der Verbandsgemeinde“, „Ermächtigungsbeschluss des Werkausschusses“ (Bernkastel-Kues
+                     # 48/2026, Werke der VG), „Sitzung des Verwaltungsrates der Verbandsgemeindewerke“ (Schweich 47/2026)
+                     r"\bVerbandsgemeinde(?:\s+[A-ZÄÖÜ][\w\-]+(?:\s\([^)]{1,25}\))?)?\s+(?:Sonstige\s+)?[Aa]mtliche\s+(?:Bekanntmachungen|Mitteilungen)\b|"
+                     r"\b[Aa]mtliche\s+Bekanntmachungen\s+der\s+Verbandsgemeinde\b|"
+                     r"\bWerkausschuss(?:es)?\b|Verwaltungsrate?s?\s+der\s+Verbandsgemeindewerke\b")
 _KEIN_NAME = re.compile(r"(?i)^(?:der|die|das|dem|den|vom|am|im|in|und|für|zur|zum|ortsgemeinde|gemeinde|stadt|sitzung|öffentliche|"
                         r"nichtöffentliche|ergebnisse|beschluss|beschlüsse|top|herr|frau|ortsbürgermeister\w*|bürgermeister\w*|einstimmig|"
                         r"mehrheitlich|hat|haben|tagte|stimmte|beschloss|beschließt|nahm|lehnte|sah|vergab|beauftragte|außerdem|zudem)$")
@@ -203,21 +384,75 @@ _KEIN_NAME = re.compile(r"(?i)^(?:der|die|das|dem|den|vom|am|im|in|und|für|zur|
 # Kopf ohne Namen in der Rubrik einer Ortsgemeinde (Altenkirchen 50/2026: „Für die Ortsgemeinde Volkerzen … ■Bericht über die
 # Ortsgemeinderatssitzung vom 25. September 2026 … Der Ortsgemeinderat vergab den Auftrag …“): die Ortsgemeinde, die kurz davor
 # genannt ist
-KOPF_OHNE_NAME = re.compile(r"(?:Bericht\s+über\s+die|Aus\s+der)\s+(?:Sitzung\s+des\s+Ortsgemeinderate?s?|Ortsgemeinderatssitzung)\b")
+# (15.12.2026: auch „■Der Ortsgemeinderat tagte am 12. August 2026“, Altenkirchen 47/2026)
+KOPF_OHNE_NAME = re.compile(r"(?:Bericht\s+über\s+die|Aus\s+der)\s+(?:Sitzung\s+des\s+Ortsgemeinderate?s?|Ortsgemeinderatssitzung)\b|"
+                            r"\bDer\s+Ortsgemeinderat\s+tagte\b")
 NENNUNG = re.compile(rf"\bOrtsgemeinde\s+(?P<n>{_ORT})")
 NENNUNG_VOR = 1200
+# „Der Stadtrat beschließt …“, „Sitzung des Stadtrates am …“ ohne Namen (Selters 47/2026): die Stadt der Verbandsgemeinde
+# (``Stelle.stadt``), sonst die zuletzt genannte „Stadt X“
+STADTRAT_OHNE_NAME = re.compile(r"\bDer\s+Stadtrat\s+(?:beschlie|beschloss|hat\b|nimmt|nahm|stimmt|vergab|vergibt|fasst|bestätigt|befasst)|"
+                                r"\bSitzung\s+des\s+Stadtrate?s\b(?!\s+(?:der\s+Stadt\s+)?[A-ZÄÖÜ])")
+STADT_NENNUNG = re.compile(rf"\bStadt\s+(?P<n>{_ORT})")
+STADT_VOR = 3000
+# Beschluss eines Ortsgemeinderates (bzw. Eilentscheidung des Ortsbürgermeisters) ohne erkennbaren Namen: nicht die Verbandsgemeinde
+OG_SATZ = re.compile(r"\bOrtsgemeinderate?s?\b|\bOrtsbürgermeister(?:in)?\b|\bGemeinderate?s?\b")
+STADT_SATZ = re.compile(r"\bStadtrate?s?\b|\bStadtbürgermeister(?:in)?\b")
+VG_SATZ = re.compile(r"Verbandsgemeinde")
+
+# Ortsnamen in Rheinland-Pfalz (GeoNames, ``ausschreibungen.geo``): Ein Name aus dem Kopf zählt nur, wenn es den Ort gibt (erste Nacht
+# 14.12.2026: „Ortsgemeinde Ergänzungswahlen“). Ohne Ortsliste keine Prüfung.
+_ORTE_RP: frozenset[str] | None = None
+
+
+def _orte_rp() -> frozenset[str]:
+    global _ORTE_RP
+    if _ORTE_RP is None:
+        from ausschreibungen import geo
+        namen: set[str] = set()
+        try:
+            with open(geo.STANDARD_PFAD, encoding="utf-8") as datei:
+                for zeile in datei:
+                    teile = zeile.split("\t")
+                    if len(teile) > 4 and teile[4] == "RP":
+                        namen.add(teile[2])
+        except OSError:
+            pass
+        _ORTE_RP = frozenset(namen)
+    return _ORTE_RP
+
+
+def ort_bekannt(name: str) -> bool:
+    """Ort in Rheinland-Pfalz: genau, ohne Zusatz in Klammern („Weingarten (Pfalz)“) oder als Anfang („Berod“ → „Berod bei
+    Hachenburg“)."""
+    orte = _orte_rp()
+    if not orte:
+        return True
+    basis = re.sub(r"\s*\([^)]*\)\s*$", "", name).strip()
+    return name in orte or basis in orte or any(o.startswith(basis + " ") for o in orte)
 
 
 def _kopf_name(m: re.Match) -> tuple[str, str] | None:
     name = (m.group("n") or m.group("n2") or "").strip(" ,.-")
-    if not name or _KEIN_NAME.match(name.split()[0]):
+    if not name or _KEIN_NAME.match(name.split()[0]) or not ort_bekannt(name):
         return None
     return ("Stadt" if (m.group("st") or m.group("st2")) else "Ortsgemeinde"), name
 
 
-def auftraggeber(stelle: Stelle, vorher: str) -> str:
+def ohne_ortsgemeinde(stelle: Stelle) -> str:
+    """Auftraggeber, wenn ein Ortsgemeinderat beschließt, dessen Ortsgemeinde nicht erkennbar ist (nichts raten)."""
+    return f"Ortsgemeinde in der {stelle.name}"
+
+
+def auftraggeber(stelle: Stelle, vorher: str, satz: str = "") -> str:
     """Die Körperschaft der letzten Sitzung vor der Vergabe (``vorher``: Text der Seite davor und der Seite bis zum Satz): Ortsgemeinde
-    oder Stadt aus dem Kopf, die Verbandsgemeinde bei ihren eigenen Gremien; ohne erkennbaren Kopf die herausgebende Stelle."""
+    oder Stadt aus dem Kopf, die Verbandsgemeinde bei ihren eigenen Gremien und Rubriken; ohne erkennbaren Kopf die herausgebende
+    Stelle – außer der Beschluss (``satz``) ist der eines Ortsgemeinderates (``ohne_ortsgemeinde``)."""
+    return auftraggeber_bestimmt(stelle, vorher, satz)[0]
+
+
+def auftraggeber_bestimmt(stelle: Stelle, vorher: str, satz: str = "") -> tuple[str, bool]:
+    """(Auftraggeber, aus einem Kopf oder einer Rubrik in ``vorher`` bestimmt); False: Rückfall ohne Kopf."""
     letzte: tuple[int, str] | None = None
     for m in KOPF.finditer(vorher):
         if (k := _kopf_name(m)) is not None:
@@ -226,13 +461,46 @@ def auftraggeber(stelle: Stelle, vorher: str) -> str:
         if letzte is not None and letzte[0] > m.start():
             continue
         nennungen = [g for g in NENNUNG.finditer(vorher, max(0, m.start() - NENNUNG_VOR), m.start())
-                     if not _KEIN_NAME.match(g.group("n"))]
+                     if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"))]
         if nennungen:
             letzte = (m.start(), f"Ortsgemeinde {nennungen[-1].group('n')}")
+    for m in STADTRAT_OHNE_NAME.finditer(vorher):
+        if letzte is not None and letzte[0] > m.start():
+            continue
+        staedte = [g.group("n") for g in STADT_NENNUNG.finditer(vorher, max(0, m.start() - STADT_VOR), m.start())
+                   if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"))]
+        if stelle.stadt:
+            letzte = (m.start(), stelle.stadt)
+        elif staedte:
+            letzte = (m.start(), f"Stadt {staedte[-1]}")
     vg = [m.start() for m in VG_KOPF.finditer(vorher)]
     if vg and (letzte is None or max(vg) > letzte[0]):
-        return stelle.name
-    return letzte[1] if letzte else stelle.name
+        return stelle.name, True
+    if letzte is not None:
+        return letzte[1], True
+    return rueckfall(stelle, satz, umfeld=vorher[-UMFELD:]), False
+
+
+UMFELD = 1500  # Zeichen vor dem Satz, in denen „Ortsgemeinderat“ den Bericht einer Ortsgemeinde anzeigt
+OG_UMFELD = re.compile(r"\bDer\s+Ortsgemeinderat\s+(?:beschlo|beschlie|hat\b|vergab|stimmte|nahm|befasste|bestätigte|tagte)|"
+                       r"\bOrtsgemeinderatssitzung\b")
+
+
+def rueckfall(stelle: Stelle, satz: str, beim_abruf: str | None = None, umfeld: str = "") -> str:
+    """Auftraggeber ohne Kopf auf der Seite: der beim Abruf bestimmte (Kopf auf der Seite davor), wenn er ein bekannter Ort ist; sonst die
+    herausgebende Stelle – beschließt laut Satz (oder dem Bericht davor, ``umfeld``) aber ein Ortsgemeinderat und nennt der Satz keine
+    Verbandsgemeinde, ``ohne_ortsgemeinde`` (Altenkirchen 47/2026: „Der Ortsgemeinderat beschloss … Weiteres Thema war die Erneuerung
+    der Streugutbehälter der Ortsgemeinde … Ein Angebot der Firma Chaco GmbH … wurde … beauftragt“)."""
+    if beim_abruf and beim_abruf != stelle.name:
+        art, _, name = beim_abruf.partition(" ")
+        if art not in ("Ortsgemeinde", "Stadt") or name.startswith("in der ") or (name and ort_bekannt(name)):
+            return beim_abruf  # beim Abruf mit der Seite davor bestimmt (mehr Umfeld als die eine Seite der Rohdatei)
+    if stelle.name.startswith("Verbandsgemeinde ") and not VG_SATZ.search(satz or ""):
+        if OG_SATZ.search(satz or "") or OG_UMFELD.search(umfeld or ""):
+            return ohne_ortsgemeinde(stelle)
+        if STADT_SATZ.search(satz or ""):
+            return stelle.stadt or f"Stadt in der {stelle.name}"
+    return stelle.name
 
 
 # --- Treffer ---------------------------------------------------------------------------------------------------------------
@@ -267,11 +535,18 @@ def _treffer(e: rs.Ergebnis, s: str, nr: int) -> ka.Treffer | None:
     return ka._treffer(e, s[:i] + " Beschluss: " + s[i:], nr)
 
 
+# Beilage des Landkreises im Heft (15.12.2026, Bitburger Land 50/2026, S. 46–50: „KreisNachrichten Bitburg-Prüm I Ausgabe 50/2026“):
+# Beschlüsse des Kreises, in jedem Blatt des Kreises gleich gedruckt – nicht als Vergabe der Verbands- oder Ortsgemeinde lesen
+BEILAGE = re.compile(r"(?i)\W*kreis\s*nachrichten\b[^\n]{0,60}\bausgabe\s+\d{1,2}\s*/\s*20\d\d")
+
+
 def treffer(seiten: list[str]) -> list[ka.Treffer]:
     """Regeln V3 wie ``kommunal_amtsblatt.treffer`` (zwei Durchgänge), mit Satzgrenzen vor Tagesordnungspunkten und weiterem
     Beschlusskontext (``_treffer``)."""
     aus: list[ka.Treffer] = []
     for nr, roh in enumerate(seiten, start=1):
+        if BEILAGE.match(roh[:200]):
+            continue
         s = ka.seitentext(roh)
         if not ka.KONTEXT.search(s):
             continue
@@ -389,6 +664,16 @@ def satz_um(text: str, name: str, weite: int = 300) -> str:
     return text[a + k + 2 if k >= 0 else a:j + len(name) + (e if e >= 0 else len(nach))]
 
 
+# Tagesordnung im Namen (erste Nacht 14.12.2026, Thaleischweiler 48/2026: „Planungsbüro Schönhofen und Beschlussfassung Der
+# Ortsgemeinderat“): abgeschnitten ab dem nächsten Tagesordnungswort bzw. Gremium; ein Artikel am Anfang des Namens bleibt
+NAME_REST = re.compile(r"\s+(?:und\s+)?(?:Beratung|Beschlussfassung)\b.*$|"
+                       r"\s+(?:Der|Die)\s+(?:Ortsgemeinderat|Gemeinderat|Stadtrat|Verbandsgemeinderat|Rat)\b.*$")
+
+
+def name_kuerzen(name: str) -> str:
+    return NAME_REST.sub("", name).strip(" ,;:-") or name
+
+
 def name_ok(name: str) -> bool:
     """Firmenname, kein Wort aus dem Satz: ein einzelnes klein geschriebenes Wort ohne Bindestrich („war“, „damit“) ist keiner
     („fmz-ingenieure“ schon)."""
@@ -405,7 +690,10 @@ def name_ok(name: str) -> bool:
 # den Vorsitzenden das Angebot der Fa. Neuland-lenken GmbH zum Angebotspreis in Höhe von 10.000 €“ (Schweich 49/2026, S. 65)
 TEILSATZ_GRENZE = re.compile(r"\s*[•;]\s*|\s[-–]\s")
 VERB_LOKAL = re.compile(r"(?i)\bvergeben\b|\bvergab\b|\bvergibt\b|\bbeauftragt\b|\bbeauftragen\b|\berteilt\b|\berhielt(?:en)?\b|"
-                        r"\berhält\b|\bzuschlag|\bbeschlie(?:ß|ss)t\b|\bbeschloss|auftragsvergabe|\bvergabe\b")
+                        r"\berhält\b|\bzuschlag|\bbeschlie(?:ß|ss)t\b|\bbeschloss|auftragsvergabe|\bvergabe\b|"
+                        # Rubrik der VG-Werke (Bernkastel-Kues 48/2026, übergangen): „Im Rahmen des Ermächtigungsbeschlusses des
+                        # Werkausschusses … ist die Auftragserteilung an die Firma Köhler-Bau … in Höhe von 547.299,23 € … erfolgt“
+                        r"\bauftragserteilung\b")
 # Auftrag an ein schon tätiges Büro, nur etwas aufzuzeigen oder vorzulegen (Maßweiler 49/2026: „wird das Ingenieurbüro Dilger beauftragt
 # Alternativen aufzuzeigen, wie die Fabrikstraße … ausgebaut werden kann“); Rückblick auf eine frühere Sitzung („In der letzten
 # Gemeinderatssitzung am 12.08.2026 wurde der Auftrag … an die Fa. Schottler GmbH … vergeben“, Schweich 49/2026: stand schon in einer
@@ -416,7 +704,10 @@ KEINE_VERGABE_LOKAL = re.compile(r"(?i)\bbeauftragt,?\s+(?:\w+\s+){0,6}?(?:aufzu
                                  # erst angekündigt bzw. ermächtigt (Kröppen 49/2026: „Der Vorsitzende wird diesbezüglich einen Auftrag
                                  # … an die Firma Drozyn … vergeben“; Ruppertsweiler 50/2026: „Der Vorsitzende wurde ermächtigt, den
                                  # entsprechenden Auftrag an die Firma Karl Bath … zu erteilen“)
-                                 r"(?:vorsitzende|bürgermeister\w*|verwaltung)\s+wird\b|\bermächtigt\b")
+                                 r"(?:vorsitzende|bürgermeister\w*|verwaltung)\s+wird\b|\bermächtigt\b|"
+                                 # Rückblick auf einen alten Auftrag (Bernkastel-Kues 48/2026: „Die Jahresarbeiten … wurden im Jahre
+                                 # 2017 … öffentlich ausgeschrieben und an die Fa. Gebr. Keller GmbH … vergeben“)
+                                 r"\bim\s+Jahre?\s+(?:19\d\d|20[01]\d|202[0-4])\b")
 # Widerruf in derselben Ausgabe (Schweich 49/2026, S. 35: „Entgegen der Beschlussfassung … konnte der zur Vergabe vorgeschlagenen Firma
 # K+A, Viernheim … der Auftrag nicht erteilt werden“ – S. 29 meldet die Vergabe an „K + A Bau GmbH“)
 WIDERRUF = re.compile(r"(?i)nicht\s+(?:erteilt|vergeben|beauftragt|zum\s+zuge)|\baufgehoben\b|zurückgezogen|zurückgenommen")
@@ -503,6 +794,8 @@ def vergaben(stelle: Stelle, seiten: list[str]) -> list[Vergabe]:
     gesehen: dict[str, int] = {}
     texte = [ka.seitentext(s) for s in seiten]
     for t in treffer(seiten):
+        if (kurz := name_kuerzen(t.auftragnehmer)) != t.auftragnehmer:
+            t = ka.Treffer(t.seite, kurz, t.ort, t.betrag, t.satz, t.nummer, t.jahr, t.beschluss)
         if not name_ok(t.auftragnehmer) or KEINE_VERGABE.search(t.satz):
             continue
         if KEINE_VERGABE.search(satz_um(texte[t.seite - 1], t.auftragnehmer)):
@@ -518,7 +811,7 @@ def vergaben(stelle: Stelle, seiten: list[str]) -> list[Vergabe]:
         text = ka.seitentext(seiten[t.seite - 1])
         i = text.find(t.satz[:60])
         davor = ka.seitentext(seiten[t.seite - 2])[-3000:] if t.seite >= 2 else ""
-        ag = auftraggeber(stelle, davor + " " + (text[:i + ka._vor_dem_namen(t.satz, t.auftragnehmer)] if i >= 0 else text))
+        ag = auftraggeber(stelle, davor + " " + (text[:i + ka._vor_dem_namen(t.satz, t.auftragnehmer)] if i >= 0 else text), t.satz)
         a = f"s{t.seite}-{ka.anker(t)}"
         gesehen[a] = gesehen.get(a, 0) + 1
         aus.append(Vergabe(t, ag, a if gesehen[a] == 1 else f"{a}-{gesehen[a]}"))
@@ -536,7 +829,15 @@ def vergabe_schluessel(stelle: Stelle, v: Vergabe) -> str | None:
     t = v.treffer
     if t.betrag is None or round(t.betrag) < 100:
         return None
-    return f"{stelle.obj}/v/{ka.kern(v.auftraggeber)}|{ka.kern(t.auftragnehmer)}|{round(t.betrag)}"
+    return f"{stelle.blatt}/v/{ka.kern(v.auftraggeber)}|{ka.kern(t.auftragnehmer)}|{round(t.betrag)}"
+
+
+def satz_schluessel(stelle: Stelle, v: Vergabe) -> str:
+    """Derselbe Beschlusssatz mit demselben Auftragnehmer im selben Blatt (zweite Ausgabe mit gleichem VG-Teil, Wiederabdruck), auch
+    ohne Betrag (15.12.2026)."""
+    satz = re.sub(r"\W+", "", v.treffer.satz.lower())
+    kern = hashlib.sha1(f"{ka.kern(v.treffer.auftragnehmer)}|{satz}".encode()).hexdigest()[:16]
+    return f"{stelle.blatt}/s/{kern}"
 
 
 FENSTER_VOR, FENSTER_NACH = 1200, 600
@@ -576,6 +877,12 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         kopf.insert(0, "Nachtrag zu einem bestehenden Auftrag")
     datum = date.fromisoformat(meta["ausgabe_datum"]) if meta.get("ausgabe_datum") else None
     ti = titel(t, text)
+    # Auftraggeber (15.12.2026): aus der Seite neu, wenn sie selbst einen Kopf oder eine Rubrik vor dem Satz hat; sonst der beim Abruf
+    # (mit der Seite davor) bestimmte, geprüft (``rueckfall``)
+    i = text.find(t.satz[:60])
+    ag, bestimmt = auftraggeber_bestimmt(stelle, text[:i + ka._vor_dem_namen(t.satz, t.auftragnehmer)], t.satz) if i >= 0 else ("", False)
+    if not bestimmt:
+        ag = rueckfall(stelle, t.satz, meta.get("auftraggeber"), text[max(0, i - UMFELD):i] if i >= 0 else "")
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,
@@ -584,7 +891,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         abgerufen_am=abgerufen_am,
         bekanntmachungsart=_V,
         titel=ti,
-        auftraggeber_name=meta["auftraggeber"],
+        auftraggeber_name=ag,
         auftragsart=rs.wb._auftragsart(None, ti, t.satz),
         auftragswert=t.betrag,
         veroeffentlicht_am=veroeffentlicht_am or (datetime(datum.year, datum.month, datum.day, tzinfo=h.BERLIN) if datum else None),
@@ -618,32 +925,73 @@ class WittichAdapter(h.ListenAdapter):
         self._status = None
         self._fertig: set[str] = set()
         self._gesperrt: str | None = None
+        self._abrufe = 0  # Abrufe und Bytes des Laufs (Nachtbudget)
+        self._bytes = 0
+        self._treffer: dict[int, int] = {}  # Vergaben je Titel im Bestand (Quell-IDs)
+        self.budget_erreicht = False
 
     def _get(self, url: str):
         if self._gesperrt:
             raise Gesperrt(f"{HOST} gesperrt ({self._gesperrt}), kein weiterer Abruf in diesem Lauf")
         antwort = self.abrufer.get(url)
+        self._abrufe += 1
+        self._bytes += len(antwort.content or b"")
         if antwort.status_code in (403, 429):
             self._gesperrt = f"HTTP {antwort.status_code} für {url}"
             raise Gesperrt(self._gesperrt)
         return antwort
 
+    def rest(self) -> tuple[int, float]:
+        """Verbleibende Abrufe und MB des Laufs."""
+        return ABRUFE_JE_LAUF - self._abrufe, MB_JE_LAUF - self._bytes / 1e6
+
+    def gelesen(self, stelle: Stelle) -> int:
+        """Gelesene Ausgaben des Titels (Fortschritt ``fertig``)."""
+        muster = re.compile(rf"{stelle.obj}_\d{{1,2}}_20\d\d")
+        return sum(1 for k in self._fertig if muster.fullmatch(k))
+
+    def unergiebig(self, stelle: Stelle) -> bool:
+        """Neuer Titel nach der Probe ohne eine Vergabe im Bestand: wird nicht mehr abgerufen."""
+        return stelle.probe and self._treffer.get(stelle.obj, 0) == 0 and self.gelesen(stelle) >= PROBE_AUSGABEN
+
+    def _zeiger(self) -> int:
+        f = self._status.fortschritt(self.kennung, ROTATION) if self._status is not None else None
+        return (f.anzahl if f is not None else 0) % len(STELLEN)
+
     def abschnitte(self) -> Iterable[str | None]:
-        return [s.neueste_url for s in STELLEN]
+        """Alle Titel reihum ab dem Zeiger (erster Titel, den der letzte Lauf nicht mehr geschafft hat), ohne die unergiebigen."""
+        start = self._zeiger()
+        reihe = [STELLEN[(start + k) % len(STELLEN)] for k in range(len(STELLEN))]
+        return [s.neueste_url for s in reihe if not self.unergiebig(s)]
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-        stelle = next(s for s in STELLEN if s.neueste_url == abschnitt)
+        nr, stelle = next((i, s) for i, s in enumerate(STELLEN) if s.neueste_url == abschnitt)
+        abrufe, mb = self.rest()
+        if abrufe < 3 or mb < MB_JE_AUSGABE:
+            self.budget_erreicht = True  # Katalogseite und eine Ausgabe passen nicht mehr: dieser und die übrigen Titel im nächsten Lauf
+            return
+        if self._status is not None:
+            # der nächste Lauf beginnt beim nächsten Titel – auch wenn dieser mit einem Fehler oder 403 endet (ein gesperrter oder
+            # kostenpflichtiger Titel hält die Rotation nicht auf)
+            self._status.fortschritt_setzen(self.kennung, ROTATION, "zeiger", (nr + 1) % len(STELLEN))
         antwort = self._get(abschnitt)
         h.antwort_pruefen(antwort, f"Titel {stelle.obj}")
         neueste = neueste_ausgabe(antwort.content)
         if neueste is None or neueste[0] != stelle.obj:
             raise RuntimeError(f"Titel {stelle.obj}: keine Ausgabe im Titel der Katalogseite (Umbau?)")
-        offen = [a for a in ausgaben(stelle, neueste) if a not in self._fertig][:JE_STELLE_UND_LAUF]
+        abrufe, mb = self.rest()
+        anzahl = max(0, min(JE_STELLE_UND_LAUF, abrufe // 2, int(mb // MB_JE_AUSGABE)))
+        offen = [a for a in ausgaben(stelle, neueste) if a not in self._fertig][:anzahl]
         yield [h.Eintrag(schluessel=a, daten={"obj": stelle.obj, "ausgabe": a, "quell_id_aus_detail": True}) for a in offen]
 
     def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
         self._status = status
         self._fertig = set(status.fertige_schluessel(self.kennung))
+        self._abrufe, self._bytes, self.budget_erreicht = 0, 0, False
+        self._treffer = {}
+        for qid in status.quell_ids((self.kennung,)):
+            if (m := re.match(rf"{re.escape(HOST)}/(\d+)/", qid)) is not None:
+                self._treffer[int(m.group(1))] = self._treffer.get(int(m.group(1)), 0) + 1
         yield from super().list(status, modus, seit)
 
     def _heft(self, ausgabe: str) -> tuple[bytes, list[str]] | None:
@@ -670,15 +1018,18 @@ class WittichAdapter(h.ListenAdapter):
             if t.jahr is not None and t.jahr < JAHR_AB - 1:
                 continue  # Rückblicke auf alte Beschlüsse
             vs = vergabe_schluessel(stelle, v)
-            if vs and vs in doppelt:
-                continue  # dieselbe Vergabe stand schon in einer früheren Ausgabe
+            ss = satz_schluessel(stelle, v)
+            if (vs and vs in doppelt) or ss in doppelt:
+                continue  # dieselbe Vergabe stand schon in einer früheren Ausgabe bzw. der anderen Ausgabe des Blatts
             if vs:
                 doppelt.add(vs)
+            doppelt.add(ss)
             qid = quell_id(ausgabe, v)
             meta = {"quell_id": qid, "obj": stelle.obj, "stelle": stelle.name, "ausgabe": ausgabe, "ausgabe_nr": f"{nr}/{jahr}",
                     "titel": "Amtsblatt " + stelle.name, "url": katalog_url(ausgabe), "seite": t.seite, "auftragnehmer": t.auftragnehmer,
                     "ort": t.ort, "betrag": t.betrag, "satz": t.satz, "nummer": t.nummer, "jahr": t.jahr, "beschluss": t.beschluss,
-                    "auftraggeber": v.auftraggeber, "ausgabe_datum": datum.isoformat() if datum else None, "vergabe": vs}
+                    "auftraggeber": v.auftraggeber, "ausgabe_datum": datum.isoformat() if datum else None, "vergabe": vs,
+                    "vergabe_satz": ss}
             veroeffentlicht = datetime(datum.year, datum.month, datum.day, tzinfo=h.BERLIN) if datum else None
             aus.append(Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, ka.pdf_seite(pdf, t.seite)), dateiname=self.dateiname(qid),
                                 quell_url=meta["url"], tag=datum or h.heute_berlin(), veroeffentlicht_am=veroeffentlicht))
@@ -694,8 +1045,9 @@ class WittichAdapter(h.ListenAdapter):
         if self._status is not None:
             for r in neu:  # Vergabe vermerken: dieselbe in einer späteren Ausgabe wird kein zweiter Eintrag
                 meta = json.loads(zipfile.ZipFile(io.BytesIO(r.inhalt)).read("eintrag.json"))
-                if meta.get("vergabe"):
-                    self._status.fortschritt_setzen(self.kennung, meta["vergabe"], "fertig", 0)
+                for schluessel in (meta.get("vergabe"), meta.get("vergabe_satz")):
+                    if schluessel:
+                        self._status.fortschritt_setzen(self.kennung, schluessel, "fertig", 0)
         return neu
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:  # pragma: no cover - fetch ist überschrieben
@@ -717,7 +1069,8 @@ class WittichAdapter(h.ListenAdapter):
         raise RuntimeError(f"{qid}: Vergabe nicht mehr in der Ausgabe gefunden")
 
     def gesamtzahl(self) -> tuple[int, str, int]:
-        return 0, f"Amtsblätter LINUS WITTICH, {len(STELLEN)} Verbandsgemeinden: keine Gesamtzahl (Vergaben nur in den Beschlüssen)", 0
+        return 0, (f"Amtsblätter LINUS WITTICH, {len(STELLEN)} Titel ({sum(s.probe for s in STELLEN)} in der Probe): keine Gesamtzahl "
+                   "(Vergaben nur in den Beschlüssen)"), 0
 
     @classmethod
     def parse(cls, rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:

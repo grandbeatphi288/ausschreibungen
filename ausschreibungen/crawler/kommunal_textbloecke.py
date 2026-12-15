@@ -129,6 +129,9 @@ class Liste:
     # Kopf und Werten. (Regex auf einen Spaltenblock, Regex mit Gruppe 1 = Kopf, Regex mit Gruppe 1 = Wert); Wert i aller Spalten
     # ist eine Zeile, sie wird wie eine Tabellenzeile gelesen (Rohdatei: daraus gebaute ``<tr>`` für Kopf und Zeile)
     spalten_bloecke: tuple[str, str, str] | None = None
+    # Befund 15.12.2026 (Weissach im Tal): (Regex auf den Text des Eintrags, Art), vor ``art`` und ``art_muster``; die erste passende
+    # Regel gilt. Dieselbe Liste trägt Ankündigungen und, mit „Vergabe an: <Firma>“ nachgetragen, vergebene Aufträge
+    art_text: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2065,6 +2068,72 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("lauterstein.de", "Stadt Lauterstein", "BW", (Liste(
         "/rathaus-verwaltung/vergabebekanntmachungen-gemaess-30-uvgo", r'<div class="accordion-item card"',
         bereich=(r'<div class="accordion"', r"TYPO3SEARCH_end"), art=_V, auftraggeber=()),)),
+    # === Kommunen 15.12.2026: Vergaben als Text ohne Links (Hirsch & Wölfl bzw. TYPO3), Seiten vom 14.12. und 15.12. gleich ===
+    # Beimerstetten „Vergabebekanntmachungen“: je vergebenem Auftrag (§ 20 Abs. 3 VOB/A) eine Überschrift mit dem Gegenstand, darunter
+    # Auftraggeber, beauftragtes Unternehmen, Verfahrensart, Art und Umfang, Zeitraum; kein Datum
+    Stelle("beimerstetten.de", "Gemeinde Beimerstetten", "BW", (Liste(
+        "/rathaus-service/vergabebekanntmachungen", r'<h2 class="\s*hw_content__first_title">', bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        art=_V),)),
+    # Grünsfeld „Veröffentlichung nach § 20 Abs. 3 VOB/A über erteilte Aufträge“: je Monat eine Überschrift („März 2026“), darunter je
+    # Auftrag ein Absatz (Verfahren, Auftragsgegenstand, beauftragtes Unternehmen, „Veröffentlichung: <Monat Jahr>“). Monat ohne Tag ist
+    # kein Datum der Veröffentlichung; Auftraggeber (Stadt) steht nur im Vorspann
+    Stelle("gruensfeld.de", "Stadt Grünsfeld", "BW", (Liste(
+        "/rathaus-service/ausschreibungen", r"<p>\s*<strong>\s*gewähltes Vergabeverfahren:", bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
+        titel=(r"Auftragsgegenstand",), ende=r"</p>", art=_V, auftraggeber=()),)),
+    # Weissach im Tal „Aktuelle Ausschreibungen“: je Eintrag die Verfahrensart als Listenpunkt (Beschränkte Ausschreibung, Freihändige
+    # Vergabe), darunter Zuständige Behörde, Ort der Ausführung, Art und Leistungsumfang, Ausführungszeitraum, Angebotsfrist: die Angaben
+    # der Ankündigung nach § 20 Abs. 4 VOB/A (ex ante). Ist der Auftrag vergeben, steht „Vergabe an: <Firma>, <PLZ Ort>“ darunter (ex
+    # post). Kein Datum der Veröffentlichung (die Frist ist keins). Zwei Einträge stehen doppelt (Feuerwehr Außenanlagen, Schlosserarbeiten)
+    # und bekommen „-2“
+    Stelle("weissach-im-tal.de", "Gemeinde Weissach im Tal", "BW", (Liste(
+        "/rathaus-service/ausschreibungen-und-vergabe", r'<ul class="list-normal">\s*<li>\s*(?:<p>\s*)?<strong>',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), ende=r"</p>\s*</div>", titel=(r"Art und Leistungsumfang",),
+        art_text=((r"^Vergabe an:\s*\S", _V),), art=_P, auftraggeber=()),)),
+    # Fronreute „Ausschreibung nach VOB“: eine öffentliche Ausschreibung als Fließtext (allgemeine Überschrift, Baumaßnahme, Art und
+    # Umfang mit dem Gewerk, Eröffnungstermin); „Fronreute, 10.06.2026“ am Ende ist die Unterschrift (Quell-ID, keine Veröffentlichung)
+    Stelle("fronreute.de", "Gemeinde Fronreute", "BW", (Liste(
+        "/rathaus-service/verwaltung/ausschreibung-nach-vob", r'<h2 class="\s*hw_content__first_title">',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel=(r"Baumaßnahme",), titel_zusatz=r"Art und Umfang der Bauleistungen",
+        art=_A, auftraggeber=()),)),
+    # Brand-Erbisdorf „Vergaben der Stadt“ (WordPress, Elementor): je Vorhaben ein Textbaustein, fetter Titel, darunter „Die Stadt
+    # Brand-Erbisdorf beabsichtigt die Vergabe …“. Mit Ausschreibungsunterlagen auf evergabe.de bzw. Angebotsabgabe ist es die
+    # Ausschreibung, ohne sie (Angebotseinholung, „Bei Interesse wenden Sie sich …“) die Ankündigung. Viele Einträge von 2022–2024;
+    # „(Stand: …)“ ist kein Datum der Veröffentlichung. Der Hausverkauf (Altes Rathaus Langenau) und der Vorspann sind keine Vergaben
+    Stelle("brand-erbisdorf.de", "Stadt Brand-Erbisdorf", "SN", (Liste(
+        "/stadt/vergaben/", r'<div class="elementor-element elementor-element-\w+ elementor-widget elementor-widget-text-editor"',
+        bereich=(r"<!-- PAGE CONTENT : begin -->", r"<!-- PAGE CONTENT : end -->"), ende=r"</div>\s*</div>", titel_vorspann=r"Vorhaben:\s*",
+        ausschluss=r"zum Verkauf|^Die Stadt Brand-Erbisdorf veröffentlicht", art_text=((r"Ausschreibungsunterlagen|Angebotsabgabe|Veröffentlichung erfolgt auf", _A),),
+        art=_P, auftraggeber=()),)),
+    # Oststeinbek „Vergabe von öffentlichen Aufträgen“ (TYPO3), Akkordeon „Erfolgte Vergaben“: Kopf = Gegenstand, darin der Monat und eine
+    # Tabelle a)–f) nach der Legende der Seite (Auftraggeber, Unternehmen, Verfahren, Leistung, Zeitraum, Vergabedatum). Monat und
+    # Vergabedatum sind keine Veröffentlichung. „Aktuelle Ausschreibungen“ darunter verweist auf subreport und bleibt außen vor
+    Stelle("oststeinbek.de", "Gemeinde Oststeinbek", "SH", (Liste(
+        "/buergerservice-politik/informationen-bekanntmachungen/vergabe-von-oeffentlichen-auftraegen", r'<li class="content-accordion--item"',
+        bereich=(r">\s*Erfolgte Vergaben\s*</h3>", r'<h2 class="ceHeader\s*">\s*Aktuelle Ausschreibungen|</main>'), art=_V, auftraggeber=()),)),
+    # Tittmoning „Öffentliche Ausschreibungen“: je Ausschreibung ein Aufklapper (h3) mit den Ausschreibungsdetails einer Plattform
+    # (AV-Nummer, „Veröffentlichungsdatum:“, Vergabenummer, Angebotsfrist) und dem Ausschreibungstext. Das Veröffentlichungsdatum ist
+    # ausdrücklich; „Information nach § 20 Abs. 4 VOB/A über eine beabsichtigte Beschränkte Ausschreibung“ ist die Ankündigung
+    Stelle("tittmoning.de", "Stadt Tittmoning", "BY", (Liste(
+        "/verwaltung/stadtverwaltung/ausschreibungen/", r'<h3 class="fulltexth2 beefup__head">', bereich=(r'<div class="beefup', r'<section class="ki-faq|</main>|<footer'),
+        datum_muster=r"^Veröffentlichungsdatum\s*:?\s*\d{1,2}\.\d{1,2}\.\d{4}",
+        art_text=((r"§\s*20\s*Abs\.\s*4\s*VOB|beabsichtigte\s+Beschränkte\s+Ausschreibung", _P),), auftraggeber=()),)),
+    # VG Kindelbrück „Ausschreibung nach VOB/A“ (IONAS), Abschnitt „Informationen nach § 20 Abs. 3 VOB/A“: je vergebenem Auftrag eine
+    # Tabelle Feld | Wert (Auftraggeber, Vergabe-Nr., Vergabeart, Ausführungszeitraum, Art und Umfang, beauftragtes Unternehmen); die
+    # Gemeinde vor dem Gegenstand („Gemeinde Kindelbrück - "…"“) ist die Auftraggeberin. Kein Datum
+    Stelle("vg-kindelbrueck.de", "Verwaltungsgemeinschaft Kindelbrück", "TH", (Liste(
+        "/buerger-verwaltung/verwaltung/ausschreibung-nach-vob-a/", r'<div class="table-scroll">',
+        bereich=(r"Informationen nach (?:§|&sect;)\s*20 Abs\. 3 VOB/A", r"</main>|<aside\b"), ende=r"</table>", titel=(r"Art und Umfang der Leistung",),
+        titel_vorspann=r'(?:Gemeinde|Stadt)\s+[^"\-–]+?\s+[-–]\s*"?', titel_nachspann=r'"(?:\s*geplanter Baubeginn\b.*)?\s*$', art=_V, auftraggeber=(),
+        # Zeilenumbruch im Quelltext der Zelle („Gemeinde⏎Kindelbrück“) trennt die Zeile
+        auftraggeber_text=((r"^Auftraggeber:\s*Gemeinde\s+Kindelbrück\b", "Gemeinde Kindelbrück"),)),)),
+    # Flecken Bovenden „Auftragsvergaben aktuell“ (NOLIS): Aufklapper „Auftragsvergaben - § 20 Abs. 3 VOB/A“ und „… § 30 Abs. 1 UVgO“, je
+    # Vergabe ein fetter Absatz mit der Maßnahme („… Stand: 04/2026“, Monat ohne Tag, gehört nicht in den Titel) und eine Aufzählung
+    # (Auftragsgegenstand, Ort, Vergabeart, Auftragnehmer, Auftraggeber). Dieselbe Maßnahme hat mehrere Gewerke: der Titel trägt den
+    # Auftragsgegenstand. „Stand TT.MM.JJJJ“ unter dem Abschnitt gilt für die Liste, nicht für den Eintrag
+    Stelle("bovenden.de", "Flecken Bovenden", "NI", (Liste(
+        "/portal/seiten/auftragsvergaben-aktuell-900000194-25410.html?rubrik=900000009",
+        r"<p[^>]*>\s*<strong>(?:(?!</p>).)+?</strong>\s*</p>\s*<ul", bereich=(r'class="managerboxmain"', r"<h2[^>]*>\s*Navigation|</main>|<footer"),
+        ende=r"</ul>", titel_nachspann=r"\s*Stand:?\s*\d{1,2}/\d{4}\s*$", titel_zusatz=r"Auftragsgegenstand", art=_V),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -2272,6 +2341,9 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
 def _art(liste: Liste, rubrik: str, kopfzeile: str, titel: str, text: str, url: str) -> str:
     if kc.ex_post_beleg(titel, text):  # 24.11.2026: das Dokument selbst vor Liste und Rubrik
         return _V
+    for muster, art in liste.art_text:  # Befund 15.12.2026 (Weissach im Tal)
+        if re.search(muster, text, re.I | re.M):
+            return art
     if liste.art:
         return liste.art
     for muster, art in liste.art_muster:

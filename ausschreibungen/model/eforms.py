@@ -52,6 +52,8 @@ from ausschreibungen.model.schema import (
     Kontakt,
     Los,
     VerfahrensartEforms,
+    _AN_OEFFENTLICH,
+    _AN_RF_WORT,
     auftragnehmer_liste,
     auftragswert_aus_auftragnehmern,
     ist_behoerde_ohne_rechtsform,
@@ -559,6 +561,27 @@ def _beschaffer_statt_pruefstelle(wurzel, firmen: dict, buyer):
     return buyer, buyer
 
 
+def _beschaffer_statt_bieter(wurzel, firmen: dict, buyer_name_el, buyer):
+    """Befund 15.12.2026 (doe 32540, Auftragsänderung „Schadstoffsanierung u. Abbruchmaßnahmen 2. BA“): ContractingParty verweist auf
+    ORG-0002 „Linkamp Gmbh“ (USt-IdNr.), der einzige Bieter ist ORG-0000 „Kreis Recklinghausen, der Landrat“ (Leitweg-ID) – die
+    Verweise sind vertauscht, Auftraggeber war „Linkamp Gmbh“, Gewinner fehlte. Nur eindeutig: der Beschaffer hat eine Rechtsform und ist
+    keine Behörde, keine Prüfstelle; genau ein Bieter, und der ist eine Behörde ohne Rechtsform. Dann tauschen beide Organisationen ganz
+    (Name, Anschrift, Kontakt). Ein Beschaffer mit Behördenwort im Namen bleibt („Kliniken Landkreis Heidenheim gGmbH“ an
+    „Universitätsklinikum Ulm“, doe 27324). Rückgabe: (Organisation für den Namen, Organisation für Anschrift und Kontakt, Organisationen)."""
+    if buyer is None or buyer_name_el is not buyer:
+        return buyer_name_el, buyer, firmen
+    name = _org_name(buyer)
+    if not name or not (_AN_RF_WORT.search(name) or re.search(r"(?i)\bg?mbh\b", name)) or _AN_OEFFENTLICH.search(name) or ist_pruefstelle(name):
+        return buyer_name_el, buyer, firmen
+    bieter_ids = sorted({x.strip() for x in wurzel.xpath(".//efac:TenderingParty/efac:Tenderer/cbc:ID/text()", namespaces=NS)})
+    if len(bieter_ids) != 1 or bieter_ids[0] not in firmen:
+        return buyer_name_el, buyer, firmen
+    bieter = firmen[bieter_ids[0]]
+    if not ist_behoerde_ohne_rechtsform(_org_name(bieter)) or ist_pruefstelle(_org_name(bieter)):
+        return buyer_name_el, buyer, firmen
+    return bieter, bieter, {**firmen, bieter_ids[0]: buyer}
+
+
 def bekanntmachung_aus_eforms(
     rohdaten: bytes,
     abgerufen_am: datetime,
@@ -597,6 +620,7 @@ def bekanntmachung_aus_eforms(
     if buyer is None and firmen:
         buyer = next(iter(firmen.values()))
     buyer_name_el, buyer = _beschaffer_statt_pruefstelle(wurzel, firmen, buyer)
+    buyer_name_el, buyer, firmen = _beschaffer_statt_bieter(wurzel, firmen, buyer_name_el, buyer)
     # Unterschwellige Übernahmen (z. B. service.bund.de) haben keine Organisations-Liste,
     # nur ContractingParty/Party/PartyName.
     # Fehlt der Name (Befund 9.11.2026: 3 von 2.830 Dateien), bleibt der Datensatz ungültig;

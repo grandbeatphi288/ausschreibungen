@@ -9,7 +9,9 @@ Unterschreitung einer Schwelle Status ``fehler`` plus ``warnung`` (Art ``validie
 Golden-Abweichungen und eine fehlende Gesamtzahl ergeben eine ``info``-Warnung.
 
 Täglicher Lauf: ``sync`` stößt nach dem Import auf dem Server ``ausschreibungen validate`` an
-(Abschnitt 6); Live-Abrufe dabei: eine Anfrage je Golden-Eintrag plus eine für die Gesamtzahl.
+(Abschnitt 6); Live-Abrufe dabei: eine Anfrage je Golden-Eintrag plus eine für die Gesamtzahl. Adapter mit
+``validierung_ohne_abruf`` (15.12.2026, aumass: Tagesbudget des Hosts) rufen nichts ab: Golden-Set aus den vorhandenen
+Rohdateien (``raw/archive``), keine Gesamtzahl.
 """
 
 from __future__ import annotations
@@ -125,6 +127,18 @@ def golden_pruefen(kennung: str, konfiguration: PlattformKonfiguration, golden_v
     gesamt = None
     with Abrufer(konfiguration) as abrufer:
         adapter = adapter_fuer(kennung, konfiguration, abrufer)
+        if getattr(adapter, "validierung_ohne_abruf", False) is True:
+            # Hosts mit Tagesbudget (15.12.2026, plattform.aumass.de: Sperre nach rund 25 Abrufen am Tag, davon 7 aus der
+            # Validierung): Golden-Set aus den vorhandenen Rohdateien, keine Gesamtzahl – kein einziger Abruf
+            from ausschreibungen.crawler.ablage import datenverzeichnis
+
+            daten = datenverzeichnis()
+            wurzeln = [w for k in dict.fromkeys([kennung, konfiguration.spiegel_von]) if k for w in (daten / "raw" / "archive" / k, daten / "raw" / k)]
+            if golden_set is not None:
+                melden(f"{kennung}: Golden-Set {pfad.name}, {len(golden_set.eintraege)} Einträge aus Rohdateien prüfen (ohne Abruf) …")
+                golden_ergebnis = golden_modul.pruefen_rohdateien(golden_set, adapter, wurzeln, jetzt, melden)
+            hinweise.append("ohne Abruf (Tagesbudget des Hosts): Golden-Set aus vorhandenen Rohdateien geprüft, Gesamtzahl nicht abgefragt")
+            return golden_ergebnis, None, hinweise
         if golden_set is not None:
             melden(f"{kennung}: Golden-Set {pfad.name}, {len(golden_set.eintraege)} Einträge live prüfen …")
             golden_ergebnis = golden_modul.pruefen_live(golden_set, adapter, abrufer, jetzt, melden)

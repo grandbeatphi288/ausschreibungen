@@ -306,7 +306,10 @@ _AN_DAVOR = re.compile(r"^(?:\d{1,2}\s+(?:[A-ZÄÖÜ][\wäöüß]*-,?\s+(?:(?:u\
                        r"(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE)(?![\wäöü]))|Ang[ae]ben\s+für\s+(?:den\s+)?Gewinner\s*:\s*"
                        # Befund 14.12.2026: Bieternummer der Quelle („Bieter 2 - VS Vereinigte Spezialmöbelfabriken GmbH …“, „Bieter 10 Fliesenbau24GmbH“,
                        # doe, 6 Namen) und Tabellenkopf „Firma, Ort“ vor dem Namen („Ort Henkel GmbH“, ratssysteme-sessionnet 155532/156833, 4 Namen)
-                       r"|Bieter\s+\d{1,3}\s*[-–:]?\s*(?=\S)|Ort\s+(?=[A-ZÄÖÜ].*\b" + _RECHTSFORM + r"(?![\wäöü])))")
+                       r"|Bieter\s+\d{1,3}\s*[-–:]?\s*(?=\S)|Ort\s+(?=[A-ZÄÖÜ].*\b" + _RECHTSFORM + r"(?![\wäöü]))"
+                       # Befund 15.12.2026: Rang bzw. Platz der Bietertabelle („Rang 1 TEMSA Deutschland GmbH“, ratssysteme-sessionnet Eberbach,
+                       # 6 Zeilen); „Platz Sicherheit GmbH“ ohne Zahl ist ein Name
+                       r"|(?:Bieter(?:in)?\s+)?(?:auf\s+)?(?:Rang|Platz)\s*\d{1,2}\.?\s*[:\-–]?\s+(?=[A-ZÄÖÜ0-9]))")
 _MONATE = r"Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember"
 # Folgefeld dahinter: „… GmbH Keine Angabe“, „… GmbH August“, „… Zuschlagserteilung am“ (NOLIS), „BaBaTec GmbH Datum“, Telefon
 # „Ferrovac AG +41 44 273 16 38“
@@ -324,7 +327,10 @@ _AN_DAHINTER = re.compile(
 # Anschrift ohne Hausnummer bzw. nur die Hausnummer hinter einem Komma: „EAB Barth, W.-Rathenau-Straße“, „Lahner Forst GmbH, 2“; an die
 # Rechtsform geklebt: „AVS Abrechnungs- und Verwaltungs-Systeme GmbHAn der“ (Probelauf Nachzug 11.12.2026)
 _AN_ANSCHRIFT_REST = re.compile(
-    r"\s*,\s*(?:[\wäöüß.\-]*(?i:straße|strasse|str\.)|\d{1,3}\s?[a-z]?\.?)$|(?<=GmbH)[A-ZÄÖÜ][a-zäöüß].*$|\s*\^+$|\s+\.$"
+    # 15.12.2026: auch an „KG“ bzw. „mbH“ geklebt, dort nur Straße mit Hausnummer („Dieter Kohl GmbH & Co. KGAuenweg 492265 Edelsfeld“,
+    # staatsanzeiger-eservices 86684/86686; „Eliquo KGStulz GmbH“ bleibt)
+    r"\s*,\s*(?:[\wäöüß.\-]*(?i:straße|strasse|str\.)|\d{1,3}\s?[a-z]?\.?)$|(?<=GmbH)[A-ZÄÖÜ][a-zäöüß].*$"
+    r"|(?:(?<=mbH)|(?<=\bKG))[A-ZÄÖÜ][a-zäöüß][\wäöüß\-]*\s*\d.*$|\s*\^+$|\s+\.$"
     # spanische Anschrift („IMPETUX OPTICS S.L. c/Mallorca 93“, „C/ Mayor“ = calle; „c/o“ bleibt) und Bestellnummer an der Rechtsform
     # („VAT Deutschland GmbH(4500172906/0273#0360/Z.841ha)“, 13.12.2026)
     r"|\s+[cC]/\s?(?![oO]\b)[A-ZÄÖÜ].*$|\s*\(\d[\w/#.\-]*\)$")
@@ -462,6 +468,11 @@ def auftragnehmer_name(name: str | None) -> str | None:
         name = name[:-1].strip(" ,;:-–/")
         if len(name) < 6:
             return None
+    # Befund 15.12.2026: Bindewort am Ende („Rosenbauer Deutschland und“, ratssysteme-sessionnet 155552; „VGR Bau und“, e-vergabe-sh,
+    # meinauftrag-rib): fällt weg. Nach einem Wortteil mit Strich („Carl Beutlhauser Kommunal- und“) bliebe nur ein halbes Wort – bleibt so
+    # Folgefeld „Art und Umfang“ angeklebt („Axians IT Security GmbH Art und“, kommunal-sonstige 132632/132654/132675): fällt mit weg
+    if (u := re.search(r"(?<![-‐])(?:\s+Art)?\s+(?:und|u\.)$", name)) and len(name[:u.start()].strip()) >= 6:
+        name = name[:u.start()].strip(" ,;:-–/")
     if (len(name) < 2 or not re.search(r"[A-Za-zÄÖÜäöüß]", name) or _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name)
             or _AN_STELLE.search(name)):
         return None

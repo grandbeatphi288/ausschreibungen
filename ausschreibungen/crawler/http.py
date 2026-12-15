@@ -21,7 +21,7 @@ import httpx
 
 from ausschreibungen import __version__
 from ausschreibungen.config import PlattformKonfiguration
-from ausschreibungen.crawler.sperren import SPERRE_403_FOLGE, Sperrgedaechtnis, host_schluessel
+from ausschreibungen.crawler.sperren import SPERRE_403_FOLGE, Sperrgedaechtnis, host_schluessel, tagesbudget
 
 STANDARD_USER_AGENT = f"ausschreibungen-crawler/{__version__} (Testphase; nicht-kommerziell; Heimnetz)"
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
@@ -65,6 +65,10 @@ class AbrufFehler(RuntimeError):
 
 class HostGesperrt(BotSperre):
     """Der Host sperrt uns (Sperrgedächtnis, ``sperren.py``): bis zur nächsten Probe keine Anfrage."""
+
+
+class TagesbudgetErschoepft(AbrufFehler):
+    """Das Tagesbudget des Hosts (``sperren.TAGESBUDGET``, 15.12.2026) ist verbraucht: bis Mitternacht keine Anfrage. Keine Sperre."""
 
 
 class Abrufer:
@@ -199,6 +203,24 @@ class Abrufer:
             self.sperren_bericht["neu"].append({"host": schluessel, "grund": grund})
         self.melden(f"Sperrgedächtnis: {schluessel} {'neu gesperrt' if neu else 'weiter gesperrt (Probe gescheitert)'}: {grund}; bis zur nächsten Probe kein Abruf")
 
+    # --- Tagesbudget (15.12.2026, sperren.TAGESBUDGET) ---
+
+    def tagesbudget_rest(self, url: str) -> int | None:
+        """Heute noch erlaubte Abrufe an den Host von ``url``; None ohne Budget oder ohne Sperrgedächtnis (Tests,
+        Validierung: dort zählt nichts über den Abrufer hinaus, die Validierung ruft solche Hosts nicht ab)."""
+        budget = tagesbudget(urlsplit(url).netloc)
+        if budget is None or self.gedaechtnis is None:
+            return None
+        return max(0, budget[1] - self.gedaechtnis.abrufe_heute(budget[0]))
+
+    def _abruf_buchen(self, schluessel: str, url: str) -> None:
+        budget = tagesbudget(schluessel)
+        if budget is None or self.gedaechtnis is None:
+            return
+        if self.gedaechtnis.abruf_buchen(*budget) is None:
+            self.melden(f"Tagesbudget: {budget[0]} heute schon {budget[1]} Abrufe, kein weiterer bis morgen")
+            raise TagesbudgetErschoepft(f"{url}: Tagesbudget von {budget[1]} Abrufen für {budget[0]} verbraucht, kein Abruf bis morgen")
+
     def sperre_melden(self, url: str, grund: str) -> None:
         """Der Adapter erkennt eine Sperrseite, die mit HTTP 200 kommt (Welle 58, 06.12.2026: ALLRIS „Zu viele Zugriffe aus Ihrem
         Netzwerk, Zugriff temporär gesperrt“): wie eine 429-Sperre eintragen, danach bis zur nächsten Probe kein Abruf. Wirft BotSperre."""
@@ -238,6 +260,7 @@ class Abrufer:
         versuche = 1 if probe else WIEDERHOLUNGEN + 1  # die Probe ist genau eine Anfrage
         antwort: httpx.Response | None = None
         for versuch in range(versuche):
+            self._abruf_buchen(schluessel, url)  # jeder Versuch zählt (Tagesbudget, 15.12.2026)
             self._warten(host)
             try:
                 antwort = self.client.request(methode, url, **kwargs)
