@@ -2,7 +2,8 @@
 # Erkundung 15.11.2026 aus dem Kommunal-Scan (docs/kommunal-scan-2026-11.md): Walldürn, Donaueschingen, Baiersbronn,
 # Bühl, Kirchheim unter Teck, March, Neubulach, Reutlingen, Riegel am Kaiserstuhl, Weinstadt, Willstätt; aus dem
 # Generator-Abgleich aller 108 cEasy-Einheiten des Scans dazu Meersburg, Achern, Bad Bellingen und die Landkreise
-# Lörrach und Rottweil.
+# Lörrach und Rottweil. 15.12.2026: Achern zusätzlich „Öffentliche Ausschreibungen“ und „Beabsichtigte beschränkte
+# Ausschreibung“ (Art je Liste, Kommune.listen_art).
 # Artikelmodul cNews: Liste je Vergabeseite (ohne Seiten), Detailseite je Artikel, oft mit PDF (crawler/kommunal_ceasy.py).
 # Ein Adapter für alle Auftritte; Mindestabstand und robots.txt gelten je Host. robots.txt aller 16 Hosts erlaubt die
 # Vergabeseiten, Artikel und Anhänge (Sperren nur für einzelne fremde Bots). Nutzungsbedingungen nicht einzeln geprüft:

@@ -25,7 +25,8 @@ Bekanntmachungsart aus Überschrift, Text und Adresse der Veröffentlichungsseit
 vergebenen Aufträgen, Auftragsvergabe, Vergabeinformation, beauftragtem Unternehmen; ex ante (Vorinformation) bei
 Ankündigung, Vorabbekanntmachung oder beabsichtigter Ausschreibung (§ 20 Abs. 4 VOB/A); Auftragsbekanntmachung bei
 öffentlicher/beschränkter Ausschreibung, „schreibt … aus“ oder Angebotsfrist. Sagt der Artikel nichts (nur Titel und
-Anhang), gilt die Art der Vergabeseiten der Stelle (``Kommune.standard_art``).
+Anhang), gilt die Art der Vergabeseiten der Stelle (``Kommune.standard_art``), bei Listen mit eigener Art die der Liste
+(``Kommune.listen_art``, 15.12.2026 Achern „Öffentliche Ausschreibungen“ neben „Vergebene Aufträge“).
 """
 
 from __future__ import annotations
@@ -55,10 +56,26 @@ class Kommune:
     # Art, wenn der Artikel selbst nichts sagt (nur Titel und PDF): die Überschrift der Vergabeseiten, z. B. Achern
     # „Vergebene Aufträge“ / „Freihändige Vergabe“, Landkreis Lörrach „Vergebene Aufträge“
     standard_art: str = "auftragsbekanntmachung"
+    # Listen mit eigener Art (Befund 15.12.2026, Achern): Pfad der Liste → Art, wenn der Artikel nichts sagt. Alle Achern-Listen
+    # verlinken dieselbe Veröffentlichungsseite „…/Ausschreibung“, die Artikel haben oft nur Titel, Datum und PDF. Artikel dieser
+    # Listen lädt der Adapter über die Liste selbst (``<Liste>?view=publish&item=article&id=<n>``; cEasy zeigt dort den Artikel,
+    # ``link rel=canonical`` nennt diese Adresse): So trägt die Rohdatei ihre Liste, und der Parser liest daraus die Art. Die
+    # Pfade stehen auch in ``listen``.
+    listen_art: tuple[tuple[str, str], ...] = ()
 
     @property
     def basis(self) -> str:
         return f"https://www.{self.host}"
+
+    def eigene_liste(self, pfad: str) -> str | None:
+        """Pfad der Liste mit eigener Art, wenn ``pfad`` (Liste oder Veröffentlichungsseite) eine ist."""
+        pfad = pfad.rstrip("/").casefold()
+        return next((liste for liste, _ in self.listen_art if liste.casefold() == pfad), None)
+
+    def art_der_seite(self, pfad: str) -> str:
+        """Art für Artikel ohne eigene Angabe: die der Liste, über die er geladen ist, sonst die der Stelle."""
+        liste = self.eigene_liste(pfad)
+        return dict(self.listen_art)[liste] if liste else self.standard_art
 
 
 KOMMUNEN: tuple[Kommune, ...] = (
@@ -86,9 +103,14 @@ KOMMUNEN: tuple[Kommune, ...] = (
             ("/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Ausschreibungen",
              "/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Geplante-beschraenkte-Ausschreibungen-"),
             "vergabebekanntmachung"),
+    # Achern: 15.12.2026 dazu „Öffentliche Ausschreibungen“ (2 laufende) und „Beabsichtigte beschränkte Ausschreibung“ (leer);
+    # die Art der Stelle bleibt die der älteren Listen „Vergebene Aufträge“ / „Freihändige Vergabe“
     Kommune("achern.de", "Stadt Achern", "/de/Rathaus/Ausschreibungen/Ausschreibung",
-            ("/de/Rathaus/Ausschreibungen/Vergebene-Auftraege", "/de/Rathaus/Ausschreibungen/Freihaendige-Vergabe"),
-            "vergabebekanntmachung"),
+            ("/de/Rathaus/Ausschreibungen/Vergebene-Auftraege", "/de/Rathaus/Ausschreibungen/Freihaendige-Vergabe",
+             "/de/Rathaus/Ausschreibungen/oeffentliche-Ausschreibungen", "/de/Rathaus/Ausschreibungen/Beabsichtigte-beschraenkte-Ausschreibung"),
+            "vergabebekanntmachung",
+            (("/de/Rathaus/Ausschreibungen/oeffentliche-Ausschreibungen", "auftragsbekanntmachung"),
+             ("/de/Rathaus/Ausschreibungen/Beabsichtigte-beschraenkte-Ausschreibung", "vorinformation"))),
     Kommune("loerrach-landkreis.de", "Landkreis Lörrach", "/aktuell", ("/vergebene-auftraege",), "vergabebekanntmachung"),
     Kommune("landkreis-rottweil.de", "Landkreis Rottweil", "/de/aktuelles/aktuelle-nachrichten/nachricht", ("/Ausschreibungen",)),
     Kommune("gemeinde-bad-bellingen.de", "Gemeinde Bad Bellingen", "/de/Aktuelles/Gemeindenachrichten/Gemeindenachricht", ("/de/Ausschreibungen",)),
@@ -282,6 +304,8 @@ def trefferliste(inhalt: bytes, seiten_url: str) -> list[h.Eintrag]:
     die schlichte Liste ``#cNews_listPlain_article`` (nur Links, z. B. Achern); dort kommt das Datum aus dem Artikel."""
     doc = h.dokument(inhalt)
     host = host_kurz(seiten_url)
+    kommune = NACH_HOST.get(host)
+    eigene = kommune.eigene_liste(urlsplit(seiten_url).path) if kommune else None  # Liste mit eigener Art (Achern)
     eintraege: dict[str, h.Eintrag] = {}
     for liste in doc.xpath("//*[starts-with(@id,'cNews_')][not(starts-with(@id,'cNews_publish'))]"):
         for link in liste.xpath(".//a[@href][contains(@href,'item=article')][contains(@href,'view=publish')]"):
@@ -292,10 +316,12 @@ def trefferliste(inhalt: bytes, seiten_url: str) -> list[h.Eintrag]:
             qid = quell_id(host, m.group(1))
             zeile = h.erstes(link, "ancestor::div[contains(@class,'cCore-news-teaser')][1]")
             tag = h.datum_de(h.text(h.erstes(zeile, ".//div[contains(@class,'cNews_rowDate')]"))) if zeile is not None else None
+            # Liste mit eigener Art: Artikel über die Liste selbst laden, die kanonische Adresse nennt dann die Liste
+            url = f"{kommune.basis}{eigene}?view=publish&item=article&id={m.group(1)}" if eigene else urljoin(seiten_url, link.get("href"))
             eintraege.setdefault(qid, h.Eintrag(
                 schluessel=qid,
                 veroeffentlicht_am=datetime(tag.year, tag.month, tag.day, tzinfo=h.BERLIN) if tag else None,
-                daten={"titel": titel, "url": urljoin(seiten_url, link.get("href"))},
+                daten={"titel": titel, "url": url},
             ))
     return list(eintraege.values())
 
@@ -445,7 +471,7 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, veroeffentl
     rumpf = artikel if rumpf is None else rumpf
     zeilen = [z for z in (rein(x) for x in h.zeilen(rumpf)) if z and z != "^"]
     text = " ".join(zeilen)
-    art = bekanntmachungsart(titel or "", text, kanonisch, kommune.standard_art)
+    art = bekanntmachungsart(titel or "", text, kanonisch, kommune.art_der_seite(urlsplit(kanonisch).path))
     name, danach = _nach_beschriftung(zeilen, r"(?:Name\s+und\s+Anschrift\s+(?:des\s+)?)?Auftraggeber(?:in)?")
     if name:
         name = re.split(r",|\s+vertreten durch\s+", name)[0].strip() or None
