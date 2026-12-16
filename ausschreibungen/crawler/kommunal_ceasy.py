@@ -60,29 +60,43 @@ class Kommune:
     # verlinken dieselbe Veröffentlichungsseite „…/Ausschreibung“, die Artikel haben oft nur Titel, Datum und PDF. Artikel dieser
     # Listen lädt der Adapter über die Liste selbst (``<Liste>?view=publish&item=article&id=<n>``; cEasy zeigt dort den Artikel,
     # ``link rel=canonical`` nennt diese Adresse): So trägt die Rohdatei ihre Liste, und der Parser liest daraus die Art. Die
-    # Pfade stehen auch in ``listen``.
+    # Pfade stehen auch in ``listen``. Befund 16.12.2026: Das geht nur bei Achern; Meersburg, Giengen, Riegel, Weinstadt und
+    # Donaueschingen zeigen unter ``<Liste>?view=publish…`` die Artikelsuche (bzw. HTTP 404). Verlinkt die Liste eine eigene
+    # Veröffentlichungsseite unter ihrem Pfad (Giengen „…/Ausschreibungen/Ausschreibung“), bleibt der Link, und die kanonische
+    # Adresse darunter trägt die Art der Liste.
     listen_art: tuple[tuple[str, str], ...] = ()
+    # Befund 16.12.2026 (Meersburg „Aktuelle öffentliche Ausschreibungen“): Pfad der Liste → Regex auf den Titel in der Liste; Treffer
+    # sind keine Vergaben (Bieterverfahren für Grundstücke, Verkaufsstände des Weihnachtsmarkts) und fallen weg
+    ausschluss: tuple[tuple[str, str], ...] = ()
 
     @property
     def basis(self) -> str:
         return f"https://www.{self.host}"
 
     def eigene_liste(self, pfad: str) -> str | None:
-        """Pfad der Liste mit eigener Art, wenn ``pfad`` (Liste oder Veröffentlichungsseite) eine ist."""
+        """Pfad der Liste mit eigener Art, wenn ``pfad`` (Liste oder Veröffentlichungsseite) eine ist oder darunter liegt."""
         pfad = pfad.rstrip("/").casefold()
-        return next((liste for liste, _ in self.listen_art if liste.casefold() == pfad), None)
+        return next((liste for liste, _ in self.listen_art if pfad == liste.casefold() or pfad.startswith(liste.casefold() + "/")), None)
 
     def art_der_seite(self, pfad: str) -> str:
         """Art für Artikel ohne eigene Angabe: die der Liste, über die er geladen ist, sonst die der Stelle."""
         liste = self.eigene_liste(pfad)
         return dict(self.listen_art)[liste] if liste else self.standard_art
 
+    def ausgeschlossen(self, pfad: str, titel: str) -> bool:
+        """Titel einer Liste mit Ausschluss, der keine Vergabe ist."""
+        pfad = pfad.rstrip("/").casefold()
+        return any(liste.casefold() == pfad and re.search(muster, titel, re.I) for liste, muster in self.ausschluss)
+
 
 KOMMUNEN: tuple[Kommune, ...] = (
     Kommune("wallduern.de", "Stadt Walldürn", "/de/Rathaus-Leben/Aktuelles/Stadtnachrichten/Stadtnachricht",
             ("/ausschreibungen", "/ausschreibungen/Vergabeinformation")),
+    # 16.12.2026 dazu „Beabsichtigte beschränkte Ausschreibungen“ (zurzeit leer); die Listen verlinken je eine Veröffentlichungsseite
+    # darunter, deren Adresse („beschraenkte-Ausschreibung“) die Ankündigung zeigt
     Kommune("donaueschingen.de", "Stadt Donaueschingen", "/de/Stadt-Buerger/Rathaus/Ausschreibungen/Vergabebekanntmachungen/Vergabebekanntmachung",
-            ("/de/Stadt-Buerger/Rathaus/Ausschreibungen/oeffentliche-Ausschreibungen", "/de/Stadt-Buerger/Rathaus/Ausschreibungen/Vergabebekanntmachungen")),
+            ("/de/Stadt-Buerger/Rathaus/Ausschreibungen/oeffentliche-Ausschreibungen", "/de/Stadt-Buerger/Rathaus/Ausschreibungen/Vergabebekanntmachungen",
+             "/de/Stadt-Buerger/Rathaus/Ausschreibungen/Beabsichtigte-beschraenkte-Ausschreibungen")),
     Kommune("gemeinde-baiersbronn.de", "Gemeinde Baiersbronn", "/de/Aktuelles/oeffentliche-Ausschreibungen/oeffentliche-Ausschreibung",
             ("/de/Aktuelles/Oeffentliche-Ausschreibungen",)),
     Kommune("buehl.de", "Stadt Bühl", "/de/Stadt-Buerger/Unsere-Stadt/Aktuelles-Presse/Ausschreibungen/Ausschreibung",
@@ -92,17 +106,35 @@ KOMMUNEN: tuple[Kommune, ...] = (
     Kommune("march.de", "Gemeinde March", "/de/Aktuelles/Aktuelle-Meldungen/Aktuelle-Meldung", ("/de/Aktuelles/Ausschreibungen-Offenlagen/Auftragsvergaben",)),
     Kommune("neubulach.de", "Stadt Neubulach", "/de/Aktuelles/Stadtnachrichten/Stadtnachricht",
             ("/de/Aktuelles/Ausschreibungen/aktuelle-Ausschreibungen-", "/de/Aktuelles/Ausschreibungen/vergebene-Auftraege-")),
+    # Reutlingen: „Vergebene Aufträge“ liest der Textblock-Baustein (kommunal_textbloecke.ZUSATZ); „Öffentliche Ausschreibungen“
+    # (…/oeffentliche-Ausschreibungen) ist Freitext ohne cNews-Liste mit Verweis auf die Vergabeplattform (Befund 16.12.2026)
     Kommune("reutlingen.de", "Stadt Reutlingen", "/de/Rathaus/Aktuelles/Ausschreibungen/Ausschreibung", ("/de/Rathaus/Aktuelles/Ausschreibungen/Beschraenkte-Ausschreibungen",)),
+    # 16.12.2026 dazu „Öffentliche Ausschreibungen“ (zurzeit leer; Art der Stelle: Ausschreibung)
     Kommune("gemeinde-riegel.de", "Gemeinde Riegel am Kaiserstuhl", "/de/Aktuelles/Ausschreibungen/Vergebene-Auftraege/Vergebener-Auftrag",
-            ("/de/Aktuelles/Ausschreibungen/Beschraenkte-Ausschreibungen", "/de/Aktuelles/Ausschreibungen/Vergebene-Auftraege")),
-    Kommune("weinstadt.de", "Stadt Weinstadt", "/de/Aktuelles/Stadtnachrichten/Stadtnachricht", ("/de/Aktuelles/Ausschreibungen/Aktuelle-Ausschreibungen-der-Stadt-Weinstadt",)),
+            ("/de/Aktuelles/Ausschreibungen/Beschraenkte-Ausschreibungen", "/de/Aktuelles/Ausschreibungen/Vergebene-Auftraege",
+             "/de/Aktuelles/Ausschreibungen/oeffentliche-Ausschreibungen")),
+    # 16.12.2026 dazu „Beschränkte Ausschreibungen“ und „Bekanntmachung vergebener Aufträge“ (beide zurzeit leer); die Artikel stehen
+    # unter „Stadtnachricht“, die Art folgt ihrem Text
+    Kommune("weinstadt.de", "Stadt Weinstadt", "/de/Aktuelles/Stadtnachrichten/Stadtnachricht",
+            ("/de/Aktuelles/Ausschreibungen/Aktuelle-Ausschreibungen-der-Stadt-Weinstadt", "/de/Aktuelles/Ausschreibungen/Beschraenkte-Ausschreibungen",
+             "/de/Aktuelles/Ausschreibungen/Bekanntgabe-vergebene-Auftraege")),
+    # Willstätt: 16.12.2026 die neue Seite „/de/Aktuelles/Bekanntmachungen-und-Ausschreibungen“ ist nur eine Übersicht und verlinkt
+    # diese Liste (zurzeit leer)
     Kommune("willstaett.de", "Gemeinde Willstätt", "/de/Aktuelles-in-Willstaett/Ausschreibungen/Ausschreibung", ("/de/Aktuelles-in-Willstaett/Ausschreibungen",)),
     # 15.11.2026 aus dem Generator-Abgleich aller 108 cEasy-Einheiten des Kommunal-Scans (scan_results.jsonl)
     # Meersburg „Ausschreibungen“: fast nur Bekanntgaben von Vergaben („Vergabe …“), Titel und PDF
+    # 16.12.2026: „Ausschreibungen“ ist Archiv (jüngster Artikel 08/2024); laufend sind „Aktuelle öffentliche Ausschreibungen“ (Bauarbeiten
+    # nach VOB neben Bieterverfahren für Grundstücke und Verkaufsständen des Weihnachtsmarkts – die fallen weg) und „Aktuelle geplante
+    # beschränkte Ausschreibungen“ (Informationspflicht nach § 19 Abs. 5 VOB/A; zurzeit Artikel 1299, schon in der DB). Alle
+    # verlinken „Stadtnachricht“; die Art folgt dem Text („Bekanntmachung einer öffentlichen Ausschreibung …“)
     Kommune("meersburg.de", "Stadt Meersburg", "/de/Leben-Rathaus/Aktuelles/Stadtnachrichten/Stadtnachricht",
             ("/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Ausschreibungen",
-             "/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Geplante-beschraenkte-Ausschreibungen-"),
-            "vergabebekanntmachung"),
+             "/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Geplante-beschraenkte-Ausschreibungen-",
+             "/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Aktuelle-oeffentliche-Ausschreibungen-",
+             "/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Aktuelle-Geplante-beschraenkte-Ausschreibungen"),
+            "vergabebekanntmachung",
+            ausschluss=(("/de/Leben-Rathaus/Aktuelles/oeffentliche-Bekanntmachungen/Aktuelle-oeffentliche-Ausschreibungen-",
+              r"Bieterverfahren|Verkaufsstand|Weihnachtsmarkt|Wochenmarkt|Grundst[üu]ck|Verkauf|Verpacht|Pacht\b|Erbbau"),)),
     # Achern: 15.12.2026 dazu „Öffentliche Ausschreibungen“ (2 laufende) und „Beabsichtigte beschränkte Ausschreibung“ (leer);
     # die Art der Stelle bleibt die der älteren Listen „Vergebene Aufträge“ / „Freihändige Vergabe“
     Kommune("achern.de", "Stadt Achern", "/de/Rathaus/Ausschreibungen/Ausschreibung",
@@ -115,8 +147,10 @@ KOMMUNEN: tuple[Kommune, ...] = (
     Kommune("landkreis-rottweil.de", "Landkreis Rottweil", "/de/aktuelles/aktuelle-nachrichten/nachricht", ("/Ausschreibungen",)),
     Kommune("gemeinde-bad-bellingen.de", "Gemeinde Bad Bellingen", "/de/Aktuelles/Gemeindenachrichten/Gemeindenachricht", ("/de/Ausschreibungen",)),
     # Welle 16 (19.11.2026, Rechercheliste Klasse A): Giengen „Zuschlagserteilungen“ (Information gemäß § 20 Abs. 3 VOB/A)
+    # 16.12.2026 dazu „Ausschreibungen“ (1 öffentliche Ausschreibung, Umbau Naturrasen- in Kunststoffrasenspielfeld)
     Kommune("giengen.de", "Stadt Giengen an der Brenz", "/de/Stadt-Buerger/Aktuelles/Zuschlagserteilungen/Zuschlagserteilung",
-            ("/de/Stadt-Buerger/Aktuelles/Zuschlagserteilungen",), "vergabebekanntmachung"),
+            ("/de/Stadt-Buerger/Aktuelles/Zuschlagserteilungen", "/de/Stadt-Buerger/Aktuelles/Ausschreibungen"), "vergabebekanntmachung",
+            (("/de/Stadt-Buerger/Aktuelles/Ausschreibungen", "auftragsbekanntmachung"),)),
 )
 NACH_HOST = {k.host: k for k in KOMMUNEN}
 
@@ -313,11 +347,16 @@ def trefferliste(inhalt: bytes, seiten_url: str) -> list[h.Eintrag]:
             titel = rein(" ".join(link.itertext()))
             if not m or not titel or titel.casefold() == "weiterlesen":
                 continue
+            if kommune and kommune.ausgeschlossen(urlsplit(seiten_url).path, titel):  # 16.12.2026 Meersburg: Grundstücke, Markt
+                continue
             qid = quell_id(host, m.group(1))
             zeile = h.erstes(link, "ancestor::div[contains(@class,'cCore-news-teaser')][1]")
             tag = h.datum_de(h.text(h.erstes(zeile, ".//div[contains(@class,'cNews_rowDate')]"))) if zeile is not None else None
-            # Liste mit eigener Art: Artikel über die Liste selbst laden, die kanonische Adresse nennt dann die Liste
-            url = f"{kommune.basis}{eigene}?view=publish&item=article&id={m.group(1)}" if eigene else urljoin(seiten_url, link.get("href"))
+            # Liste mit eigener Art: Artikel über die Liste selbst laden, die kanonische Adresse nennt dann die Liste – außer der Link
+            # führt schon auf eine Veröffentlichungsseite unter der Liste (Giengen, 16.12.2026)
+            url = urljoin(seiten_url, link.get("href"))
+            if eigene and kommune.eigene_liste(urlsplit(url).path) != eigene:
+                url = f"{kommune.basis}{eigene}?view=publish&item=article&id={m.group(1)}"
             eintraege.setdefault(qid, h.Eintrag(
                 schluessel=qid,
                 veroeffentlicht_am=datetime(tag.year, tag.month, tag.day, tzinfo=h.BERLIN) if tag else None,

@@ -412,6 +412,13 @@ def bekanntmachung_aus_html(
         if name:
             felder["auftraggeber_name"] = name
             felder["auftraggeber"] = felder.get("auftraggeber") or adresse
+    if not felder.get("auftraggeber_name") and not AUFTRAGGEBER_MERKMALE.search(rohdaten):
+        # Befund 16.12.2026 (Nachtlauf 15.12., vergabe-landbw 54321-NetTender-1a18824decf-2e7396a2b2a36635, „Einfache BW-Prüfung an
+        # STWe SM Spaichngen …“): Die Seite „Vergebener Auftrag“ hat nur „b) Vergabeverfahren“ und „e) beauftragtes Unternehmen“,
+        # kein „a)“ mit Name und Anschrift, und nennt nirgends Auftraggeber oder Vergabestelle (nur die Trefferliste, die nicht
+        # gespeichert wird). Mangel der Quelle, kein Parser-Fehler (der Import zählt es als Quellenfehler). Nennt die Seite ein
+        # solches Merkmal, bleibt es beim Validierungsfehler (dann könnte der Parser etwas übersehen haben).
+        raise ValueError(f"{kennung}: {oid} ohne Angaben zur Vergabestelle, kein Auftraggeber in der Quelle (Detailseite ohne „Name und Anschrift“)")
     # Unausgefüllte Platzhalter der Plattform („$%string%VIRTUAL_PUBLISHING_PROCESS%aktenzeichen$“, Befund
     # 11.11.2026 bei Vorinformationen von tender24 und vergabe-vmstart) sind kein Wert
     felder = {k: (None if isinstance(v, str) and "$%" in v else v) for k, v in felder.items()}
@@ -430,6 +437,8 @@ def bekanntmachung_aus_html(
     )
 
 
+# Wörter, an denen eine Detailseite Angaben zum Auftraggeber erkennen lässt (16.12.2026; ohne sie: Quellenmangel, siehe oben)
+AUFTRAGGEBER_MERKMALE = re.compile(rb"Auftraggeber|Vergabestelle|Beschaffer|Bezeichnung|Official name|Anschrift|Adresse|Kontaktstelle", re.I)
 BESCHAFFER_ZEILEN = ("Beschaffer", "Vertragspartei und Dienstleister", "Öffentlicher Auftraggeber", "Sektorenauftraggeber")
 # Abschnitte mit „Offizielle Bezeichnung“, die nicht den Auftraggeber nennen
 NICHT_AUFTRAGGEBER = ("Nachprüfung", "Rechtsbehelf", "Schlichtung", "Review", "review", "Mediation", "mediation")

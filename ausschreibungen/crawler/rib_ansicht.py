@@ -65,14 +65,19 @@ class RibAnsichtAdapter(meinauftrag_rib.MeinauftragRibAdapter):
         self._status = None
         self._zuordnung: dict[str, str] = {}
         self._abschnitt: str | None = None
+        self._modus: Modus | None = None
         self.nicht_aufloesbar: list[str] = []
         self.abschnitt_fehler = []  # eigene Liste je Adapter (``_karten_seiten`` trägt einen Blätterabbruch ein)
+
+    # Portale, deren RIB-Liste neueste zuerst führt und im inkrementellen Lauf an der ersten Seite ohne Neues endet (Berlin)
+    rib_liste_inkrementell_sortiert = False
 
     @property
     def liste_sortiert(self) -> bool:
         # RIB-Liste: klein (SH 8 Seiten, Berlin 27), jede Nacht ganz gelesen, damit auch ältere Zeilen ihre Fundstelle
         # bekommen; abgefragt wird nur die Weiterleitung neuer Zeilen. Eigene Listen: neueste zuerst.
-        return self._abschnitt is not None
+        # Berlin seit 16.12.2026 nur im vollen Lauf ganz (siehe ``VergabeplattformBerlinAdapter``)
+        return self._abschnitt is not None or (self.rib_liste_inkrementell_sortiert and self._modus == "incremental")
 
     # --- portalspezifisch ---
 
@@ -157,7 +162,7 @@ class RibAnsichtAdapter(meinauftrag_rib.MeinauftragRibAdapter):
         return None
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-        self._abschnitt = abschnitt
+        self._abschnitt, self._modus = abschnitt, modus
         if abschnitt is not None:
             yield from self.eigene_seiten(abschnitt)
             return
@@ -384,6 +389,7 @@ class ESchleswigHolsteinAdapter(RibAnsichtAdapter):
 BE_BASIS = "https://www.berlin.de"
 BE_LISTE = f"{BE_BASIS}/vergabeplattform/veroeffentlichungen/bekanntmachungen/?start={{start}}"
 BE_SEITE = 10
+BE_INKREMENTELL_SEITEN = 8  # inkrementell höchstens 80 Zeilen je Liste (403 kam ab ?start=110, Befund 16.12.2026)
 BE_LINK = re.compile(r"platformId/(\d+)/tenderId/(\d+)")
 
 
@@ -497,6 +503,12 @@ class VergabeplattformBerlinAdapter(RibAnsichtAdapter):
     plattform_id = 2
     eigene_abschnitte = ("vorinformation",)
     eigene_kennzeichen = b"list--horizontal"
+    # Befund 16.12.2026 (Nachtläufe 14./15.12.): Die Bekanntmachungsliste (rund 27 Seiten zu 10, „Online seit“ neueste zuerst) wurde
+    # jede Nacht ganz gelesen; berlin.de antwortete ab ?start=110 (14.12.) bzw. ?start=190 (15.12.) mit HTTP 403 (BunnyCDN Shield),
+    # Kette rc=1. Am 15.12. waren unter 179 gesehenen Zeilen 4 neue Fundstellen und 3 neue Bekanntmachungen. Jetzt endet der
+    # inkrementelle Lauf an der ersten Seite ohne Neues und liest höchstens BE_INKREMENTELL_SEITEN Seiten (unter der früheren
+    # 403-Grenze); der volle Lauf (``--full``) liest weiter alles. Keine Umgehung der Sperre.
+    rib_liste_inkrementell_sortiert = True
 
     zeilen = staticmethod(be_zeilen)
     eigene_url = staticmethod(be_eigene_url)
@@ -508,7 +520,8 @@ class VergabeplattformBerlinAdapter(RibAnsichtAdapter):
         return be_eigene_id(url)
 
     def _karten_seiten(self, vorlage: str, zeilen) -> Iterator:
-        for nummer in range(MAX_SEITEN):
+        hoechstens = BE_INKREMENTELL_SEITEN if self._modus == "incremental" else MAX_SEITEN
+        for nummer in range(hoechstens):
             antwort = self.abrufer.get(vorlage.format(start=nummer * BE_SEITE))
             if nummer and antwort.status_code != 200:
                 # Befund 15.12.2026 (Nachtlauf 14.12.): ?start=110 kam mit HTTP 403 (BunnyCDN Shield), am Vormittag mit 200 und

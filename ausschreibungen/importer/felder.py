@@ -16,6 +16,7 @@ from ausschreibungen.importer.texterkennung import MARKE, echter_text
 from ausschreibungen.importer.gruppen import kennwoerter, normalisieren, referenz
 from ausschreibungen.model.schema import (
     _AN_AUS_ORT,
+    _AN_NUR_CO,
     AN_FELDNAME,
     AUFTRAGSWERT_MINDEST,
     CPV_ABTEILUNGEN,
@@ -496,6 +497,9 @@ def _an_eintrag(abschnitt: str, los: str | None, gesehen: set, feld: bool = Fals
         name, ort_aus = ao.group("n"), ao.group("o")
     name, ort_hinten = _an_name_ort(name.strip(" ,;:-–/"))
     ort_hinten = ort_hinten or ort_aus
+    if _AN_NUR_CO.match(name):
+        # Rest eines zerlegten „… GmbH & Co. KG“ (Ratssysteme, 16.12.2026): ``auftragnehmer_liste`` hängt ihn an den Eintrag davor
+        return Auftragnehmer(name=name.strip(), ort=ort_hinten, los_nr=los)
     name = auftragnehmer_name(name) or ""
     # Befund 14.12.2026 (fehler1412c, evergabe 108529 „1. Auftragnehmer: Die Glaser GmbH“ wurde leer): seit der Artikel am Namensanfang
     # bleibt (``schema._AN_DAVOR``), traf ``_AN_KEIN_NAME`` („die …“) den ganzen Namen. Groß geschriebener Artikel mit Rechtsform und ohne
@@ -641,6 +645,35 @@ def _plz_bekannt(plz: str) -> bool:
     return lade_verzeichnis().plz(plz) is not None
 
 
+# Titel nur ein Aktenzeichen (Befund 16.12.2026, Kevelaer über kommunal-ionas 180026 „3.3-03-25“): die Liste nennt nur den Dateinamen,
+# der Gegenstand steht im Vordruck des PDFs („Objekt: Lieferung eines Pritschenfahrzeuges mit Müllsammelaufbau für den Betriebshof der
+# Wallfahrtsstadt Kevelaer“; Vergabe-Informationen: „Maßnahme: …“). Nur Kommunalseiten und nur diese Beschriftungen am Zeilenanfang:
+# „Bezeichnung:“ bzw. „Leistung:“ sind in eForms-Texten Felder der Zuschlagskriterien („Bezeichnung: Preis“)
+_NUR_AKTENZEICHEN = re.compile(r"(?=.*\d)(?!.*[A-Za-zÄÖÜäöüß]{4})[\w.\-/ ]{3,30}")
+_GEGENSTAND_FELD = re.compile(r"^\s*(?:Objekt|Maßnahme|Auftragsgegenstand|Gegenstand\s+des\s+Auftrag(?:e)?s)\s*:\s*(?P<rest>.*)$")
+_FELD_ZEILE = re.compile(r"^\s*[A-ZÄÖÜ][\wäöüß\-/ ().]{1,40}:\s*$")  # Beschriftung allein auf der Zeile („Auftraggeber:“)
+
+
+def gegenstand_aus_vordruck(text: str) -> str | None:
+    """Gegenstand aus „Objekt:“/„Maßnahme:“ eines Vordrucks (auch über bis zu vier Zeilen bis zur nächsten Beschriftung); None, wenn
+    keiner dasteht oder er nur ein Platzhalter ist."""
+    zeilen = text.split("\n")
+    for i, z in enumerate(zeilen):
+        if (m := _GEGENSTAND_FELD.match(z)) is None:
+            continue
+        teile = [m.group("rest")]
+        for weiter in zeilen[i + 1: i + 5]:
+            if _FELD_ZEILE.match(weiter):
+                break
+            teile.append(weiter)
+        g = re.sub(r"\s+", " ", " ".join(teile)).strip(" ,;:-–")
+        g = re.sub(r"(?<=[a-zäöüß])- (?!(?:und|oder|bzw|sowie|u)\b)(?=[a-zäöüß])", "", g)  # Trennung am Zeilenende („Vergabenum- mer“)
+        if 8 <= len(g) <= 180 and re.search(r"[A-Za-zÄÖÜäöüß]{4}", g) and "./." not in g:
+            return g
+        return None
+    return None
+
+
 def fehlende_felder(modell: Bekanntmachung) -> dict:
     """Modellfelder, die der Volltext füllt; leer, wenn nichts fehlt oder nichts zu finden ist."""
     text = modell.volltext
@@ -653,6 +686,9 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
             return {"auftragswert": wert} if wert is not None else {}
         return {}
     neu: dict = {}
+    if (modell.quelle.startswith("kommunal-") and _NUR_AKTENZEICHEN.fullmatch(modell.titel.strip())
+            and (g := gegenstand_aus_vordruck(text)) is not None):
+        neu["titel"] = f"{modell.titel.strip()} {g}"  # „3.3-03-25 Lieferung eines Pritschenfahrzeuges …“ (16.12.2026)
     if not modell.referenznummer and modell.auftraggeber_name not in NUMMER_IST_HAUSHALTSSTELLE:
         wert = referenz_aus_text(text)
         if wert:
@@ -672,7 +708,7 @@ def fehlende_felder(modell: Bekanntmachung) -> dict:
         if modell.auftragswert is None:
             # beschrifteter Wert, sonst die Summe der Werte je Auftragnehmer (eForms, cosinex-Verfahrensangaben; 10.12.2026). Nicht aus
             # dem eForms-Text des Datenservice: dort steht der Wert in Feldern, der Text nennt nur Schwellen und Höchstmengen
-            wert = auftragswert_aus_text(text) if modell.quelle != "doe" else None
+            wert = auftragswert_aus_text(text) if not modell.quelle.startswith(WERT_NIE_AUS_TEXT) else None
             if wert is None and modell.auftragnehmer:
                 wert = auftragswert_aus_auftragnehmern(modell.auftragnehmer)
             if wert is not None:
@@ -695,7 +731,7 @@ def zeile_ergaenzen(zeile) -> dict:
         return {}
     modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | neu)
     frisch = zeile_aus_modell(modell, importiert_am=zeile.importiert_am)
-    for spalte in ("referenznummer", "auftraggeber_plz", "auftraggeber_ort", "cpv_haupt", "cpv_codes", "breite", "laenge", "ort_herkunft", "auftragnehmer", "auftragswert"):
+    for spalte in ("titel", "referenznummer", "auftraggeber_plz", "auftraggeber_ort", "cpv_haupt", "cpv_codes", "breite", "laenge", "ort_herkunft", "auftragnehmer", "auftragswert"):
         setattr(zeile, spalte, getattr(frisch, spalte))
     zeile.bundesland = zeile.bundesland or frisch.bundesland
     zeile.felder = frisch.felder
@@ -880,7 +916,13 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
 
 # Quellen, deren Parser den Wert aus eigenen Feldern setzt (eForms, Ratssysteme, Amtsblätter, Landesportal BW): dort korrigiert der
 # Bestand nur Platzhalter unter 100 EUR, keinen Wert, den der Textleser anders lesen würde
-WERT_AUS_QUELLFELDERN = ("doe", "ratssysteme-", "kommunal-amtsblatt", "vergabe-landbw")
+WERT_AUS_QUELLFELDERN = ("doe", "ratssysteme-", "kommunal-amtsblatt", "vergabe-landbw", "kommunal-wittich")
+# Quellen, deren leerer Wert nie aus dem Text gefüllt wird: doe (eForms-Felder; der Text nennt nur Schwellen und Höchstmengen) und
+# kommunal-wittich (Befund 16.12.2026, Waldlaubersheim 466_50_2026 S. 18): der Volltext trägt um den Beschluss bis zu 1.200 Zeichen
+# Umfeld; „Vergabe zur Installation des Schließsystems an EB Sicherheitssysteme GmbH“ (ohne Betrag im Satz) bekam so den
+# „Angebotspreis von 24.212,93 €“ der Vergabe an Teschner aus dem Tagesordnungspunkt davor (ebenso Trockenbau Münch, Schweich 49/2026,
+# 128.090,05 €). Der Parser liest den Betrag nur aus dem Satz bzw. Listenpunkt des Auftragnehmers (``kommunal_wittich.betrag_nach``).
+WERT_NIE_AUS_TEXT = ("doe", "kommunal-wittich")
 
 
 def neuer_auftragswert(quelle: str, alt: float | None, text: str | None, auftragnehmer: list[Auftragnehmer]) -> tuple[float | None, str | None]:
@@ -895,7 +937,7 @@ def neuer_auftragswert(quelle: str, alt: float | None, text: str | None, auftrag
         alt, grund = None, "schwelle_schaetzung_spanne"
     if alt is not None:
         return alt, None
-    aus_text = auftragswert_aus_text(text) if text and quelle != "doe" else None  # doe: Wert aus eForms-Feldern (fehlende_felder)
+    aus_text = auftragswert_aus_text(text) if text and not quelle.startswith(WERT_NIE_AUS_TEXT) else None  # siehe ``WERT_NIE_AUS_TEXT``
     aus_an = auftragswert_aus_auftragnehmern(auftragnehmer)
     neu = aus_text if aus_text is not None else aus_an
     if neu is not None:

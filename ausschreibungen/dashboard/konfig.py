@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 STANDARD_PFAD = Path(__file__).resolve().parents[2] / "config" / "dashboard.yaml"
-WarnArt = Literal["einbruch", "ausfall", "uebergabe", "platz", "validierung", "import_wenig"]
+WarnArt = Literal["einbruch", "ausfall", "uebergabe", "platz", "validierung", "import_wenig", "liste_leer"]
 
 
 class Einbruch(BaseModel):

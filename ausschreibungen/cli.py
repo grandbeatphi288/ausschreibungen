@@ -134,7 +134,8 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
     print(
         f"Lauf {ergebnis.lauf_id} ({modus}): Aufträge {ergebnis.auftraege}, verarbeitet {ergebnis.verarbeitet}, "
         f"neu {ergebnis.neu}, geändert {ergebnis.geaendert}, unverändert {ergebnis.unveraendert}, {fundstellen}Fehler {ergebnis.fehler}, "
-        f"Anfragen {abrufer.anfragen}, Status {ergebnis.status}; Rohdateien unter {ablage.raw / args.kennung}"
+        + (f"Quellenmängel {ergebnis.quellenmaengel}, " if ergebnis.quellenmaengel else "")
+        + f"Anfragen {abrufer.anfragen}, Status {ergebnis.status}; Rohdateien unter {ablage.raw / args.kennung}"
     )
     return 0 if ergebnis.status in ("ok", "limit") else 1
 
@@ -378,10 +379,9 @@ def _cmd_cleanup(args: argparse.Namespace) -> int:
     ablage = Ablage(args.daten)
     status = Status(ablage.state / "crawler.sqlite")
     ziel = sync.ziel_aus(args.ziel)
-    if not args.no_wake and not ziel.lokal and server.wecken() != 0:
-        print("Server nicht geweckt, nichts gelöscht", file=sys.stderr)
-        return 1
-    ergebnis = sync.aufraeumen(status, ablage, ziel, tage=args.tage, probelauf=args.probelauf, melden=print)
+    # 16.12.2026: geweckt wird erst in ``aufraeumen`` und nur, wenn es Kandidaten gibt (Wecken dauert rund 6 min)
+    wecker = None if args.no_wake or ziel.lokal else server.wecken
+    ergebnis = sync.aufraeumen(status, ablage, ziel, tage=args.tage, probelauf=args.probelauf, melden=lambda z: print(z, flush=True), wecker=wecker)
     text = f"Aufräumen #{ergebnis.lauf_id}: {ergebnis.kandidaten} Kandidaten, {ergebnis.im_archiv} im Archiv, {ergebnis.geloescht} gelöscht{' (Probelauf)' if args.probelauf else ''}"
     if ergebnis.fehlermeldung:
         text += f", {ergebnis.fehlermeldung}"

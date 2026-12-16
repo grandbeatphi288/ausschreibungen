@@ -411,7 +411,10 @@ KEIN_KANDIDAT = re.compile(r"straßenname|strassenname|bauplatz|bauplätze|grund
                            r"vergaberichtlinie|vergabegrundsätze|vergabekriterien|vergabe von (?:wohn)?baugrundst|zuschuss|zuwendung|kulturtopf|"
                            r"förderrichtlinie|bürgermedaille|preisvergabe|kulturpreis|jugendpreis|vergabe des .{0,30}preises|stipendi|haushalt|"
                            r"jahresabschluss|wertgrenze|zuständigkeit|hauptsatzung|dienstanweisung|platzvergabe|standplätze|mittelvergabe|"
-                           r"einleitung (?:und ausgestaltung )?(?:des|eines) vergabeverfahrens|markterkundung", re.I)
+                           r"einleitung (?:und ausgestaltung )?(?:des|eines) vergabeverfahrens|markterkundung|"
+                           # Stichprobe 16.12.2026 (Systeme ohne Treffer): Satzung und Verfahren statt Vergabe (Leverkusen, in jedem
+                           # Ausschuss beraten), Verpflichtung der Mitglieder des „Bau- und Vergabeausschusses“ (Eschweiler)
+                           r"vergabesatzung|verfahrens? bei (?:der )?vergaben?\b|einführung und verpflichtung", re.I)
 
 
 def ist_kandidat(p: Punkt) -> bool:

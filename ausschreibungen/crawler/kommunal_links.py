@@ -3289,6 +3289,9 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
         "/erfolgte-vergaben/", r"^/wp-content/uploads/.+\.pdf$", _V, titel_vorspann=r"341\s+Ex-?\s?Post\s+(?=\S)"),), www=False),
 ))
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
+    # 16.12.2026: „Auftragsvergaben“ (zuletzt gelesen am 13.12., 42 Einträge) antwortet im Nachtlauf 15.12. und am 16.12. mit HTTP 500
+    # („Oops, an error occurred!“ von TYPO3), auch bei Einzelabruf; die Seite steht weiter im Menü der Zentralen Vergabestelle. Fehler
+    # der Seite, die Adresse bleibt
     Stelle("hameln.de", "Stadt Hameln", "NI", (Liste(
         "/de/buergerservice-verwaltung/die-stadtverwaltung/zentrale-vergabestelle/auftragsvergaben", r"^/fileadmin/.*/Auftragsvergaben/.+\.pdf$", _V,
         titel_nachspann=r"[\s_]*[–-][\s_]*Verg\.?[\s_]*-?\s*Nr\..*$"),)),
@@ -3485,7 +3488,10 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
         ausschluss=r"Richtlinie"),)),
     # Barsbüttel: Ausschreibungen und Vergaben auf einer Seite (Hinweisseite davor), dazu Monatslisten „Erteilte Aufträge – Stand …“
     Stelle("barsbuettel.de", "Gemeinde Barsbüttel", "SH", (_no18("/buergerservice-politik/verwaltung/ausschreibungen/", hinweisseite=True),)),
-    # Amt Hagenow-Land „Erfolgte Auftragsvergaben“: Meldungen je Gemeinde; der Inhalt der Meldung steht in ``nolis_content_site``
+    # Amt Hagenow-Land „Erfolgte Auftragsvergaben“: Meldungen je Gemeinde; der Inhalt der Meldung steht in ``nolis_content_site``.
+    # 16.12.2026: vom 03. bis 14.12. meldete der Lauf „0 Einträge“, am 15.12. wieder 10; die Seite zeigt jetzt „Auswahl: letzte 6 Monate
+    # | 2026“ mit Monatsüberschriften, die Meldungen und Quell-IDs sind dieselben (tests/test_kommunen1612b.py). Ursache auf der Seite,
+    # nicht im Baustein (derselbe Code liest die Seite vom 16.12. vollständig); der Ausschluss „jahresansicht“ trifft nur den Jahreslink
     Stelle("amt-hagenow-land.de", "Amt Hagenow-Land", "MV", (_no18("/verwaltung-service/vergabewesen/erfolgte-auftragsvergaben/",
         ausschluss=r"jahresansicht", inhalt="//*[@id='nolis_content_site']"),)),
     # Amt Gadebusch „Abgeschlossene Vergaben“: Überschrift allgemein, der Gegenstand steht im Text („Hier: …“ bzw. bei EU-Vergaben in der

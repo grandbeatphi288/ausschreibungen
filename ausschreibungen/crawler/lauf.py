@@ -50,6 +50,7 @@ class Ergebnis:
     auftraege: int = 0
     begleitdateien: int = 0  # Bekanntmachungs-PDFs und Verfahrensangaben (zählen auch in verarbeitet und neu)
     entfallen: int = 0  # gelistet, Detailseite aber gelöscht (kein Fehler)
+    quellenmaengel: int = 0  # Rohdatei ohne Pflichtangabe schon in der Quelle (``quellenmangel``, 16.12.2026; kein Fehler)
     fundstellen_gesehen: int | None = None  # nur Spiegel: gelistet, aber schon bei einer anderen Plattform geladen
     fundstellen_neu: int | None = None  # davon erstmals vermerkt
     abgebrochen: bool = False
@@ -173,6 +174,7 @@ def lauf_ausfuehren(
             ergebnis.fehler,
             details={"unveraendert": ergebnis.unveraendert, "auftraege": ergebnis.auftraege, "begleitdateien": ergebnis.begleitdateien, "entfallen": ergebnis.entfallen, "limit": limit, "seit": seit.isoformat() if seit else None,
                      "zeitbudget_s": zeitbudget_s, "last": messer.ergebnis(),
+                     **({"quellenmaengel": ergebnis.quellenmaengel} if ergebnis.quellenmaengel else {}),
                      **({"listenfehler": ergebnis.listenfehler} if ergebnis.listenfehler else {}),
                      **({"abschnittsfehler": ergebnis.abschnittsfehler} if ergebnis.abschnittsfehler else {}),
                      **({"leere_listen": leere_listen} if leere_listen else {}),
@@ -203,6 +205,21 @@ def _auftraggeber_des_originals(adapter: Adapter, status: Status, ablage: Ablage
     return original.auftraggeber_name, original.auftraggeber
 
 
+def quellenmangel(fehler: Exception) -> str | None:
+    """Bezeichnung, wenn der Parser ausdrücklich meldet, dass die Quelle selbst eine Pflichtangabe nicht nennt (``ValueError`` mit
+    „kein Auftraggeber in der Quelle“ u. ä., wie ``importer.pipeline.quellenfehler``), sonst None.
+
+    Befund 16.12.2026 (Nachtlauf 15.12.): service.bund tender/30490 und 30491 (Lose der Stadt Halle ohne Vergabestelle, dasselbe
+    Verfahren steht mit Auftraggeber über ausschreibung-halle und doe im Bestand) erschienen als PARSE-FEHLER und zählten als Fehler
+    des Laufs, obwohl der Import sie als Quellenfehler ohne Fehlerstatus führt. Nur ``ValueError`` des Parsers: ein
+    Pydantic-Fehler wegen eines fehlenden Felds kann auch ein Parser-Mangel sein und bleibt PARSE-FEHLER."""
+    if type(fehler) is not ValueError:
+        return None
+    from ausschreibungen.importer.pipeline import quellenfehler
+
+    return quellenfehler(fehler)
+
+
 def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh: Rohdatei, ergebnis: Ergebnis, melden: Callable[[str], None]) -> None:
     ergebnis.verarbeitet += 1
     abgerufen_am = datetime.now(timezone.utc)
@@ -213,6 +230,7 @@ def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh:
         return
     pfad, _ = ablage.speichern(adapter.kennung, roh.tag, roh.dateiname, roh.inhalt, ohne_datum=roh.veroeffentlicht_am is None)
     parse_fehler: str | None = None
+    mangel: str | None = None
     kurz: dict | None = None
     if roh.begleitdatei:
         # Bekanntmachungs-PDF oder Verfahrensangaben: kein eigener Datensatz; der Server-Import setzt den
@@ -241,7 +259,11 @@ def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh:
         kurz = felder_kurz(modell)
     except Exception as fehler:  # Rohdatei bleibt, Fehler wird vermerkt
         parse_fehler = f"{type(fehler).__name__}: {str(fehler)[:500]}"
-        ergebnis.fehler += 1
+        mangel = quellenmangel(fehler)
+        if mangel:
+            ergebnis.quellenmaengel += 1
+        else:
+            ergebnis.fehler += 1
     art = status.merken(adapter.kennung, roh.quell_id, roh.version, hash_wert, ablage.relativ(pfad), abgerufen_am, roh.geaendert_am, parse_fehler)
     if art == "neu":
         ergebnis.neu += 1
@@ -255,5 +277,7 @@ def _rohdatei_verarbeiten(adapter: Adapter, status: Status, ablage: Ablage, roh:
             f"  {art:11s} {kurz['quell_id']} v{kurz['version']} {kurz['art']:22s} Ref={kurz['referenznummer'] or '-'} | "
             f"{(kurz['titel'] or '')[:50]} | {(kurz['auftraggeber'] or '')[:30]} | Frist={kurz['angebotsfrist'] or '-'}"
         )
+    elif mangel:
+        melden(f"  {art:11s} {roh.quell_id} v{roh.version} QUELLENMANGEL ({mangel}, kein Parse-Fehler) {parse_fehler}")
     else:
         melden(f"  {art:11s} {roh.quell_id} v{roh.version} PARSE-FEHLER {parse_fehler}")

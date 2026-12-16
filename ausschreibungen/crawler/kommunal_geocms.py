@@ -140,6 +140,9 @@ STELLEN: tuple[Stelle, ...] = (
     )),
     Stelle("leuna.de", "Stadt Leuna", "ST", (Liste("/de/vergebene-auftraege.html", "dateien", "vergabebekanntmachung"),),
            nummer=r"(\d{4}-[A-ZÄÖÜ][a-zäöü]?-\d{1,3})(?=\s)"),
+    # 16.12.2026: „Offene Verfahren …“ zeigt „Keine Daten gefunden …“ (seit 04.12. leer, die 7 Dateien sind entfernt); „EU-Auftrags-
+    # bekanntmachung (ex post)“ war vom 04. bis 15.12. leer und trägt seit dem 16.12. wieder eine Datei (EU_OV-02226-SO), der Baustein
+    # liest sie. Keine andere Einbindung der Dateien
     Stelle("bernburg.de", "Stadt Bernburg (Saale)", "ST", (
         Liste("/de/euvorinformation-38-vergabeverordnung-vgv-12-abs-1-eu-voba.html", "dateien", "vorinformation"),
         Liste("/de/offene-verfahren-oeffentliche-ausschreibungen-nach-voba-und-uvgo.html", "dateien", "auftragsbekanntmachung"),

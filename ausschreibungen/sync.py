@@ -410,9 +410,15 @@ def aufraeumen(
     probelauf: bool = False,
     starten: Starter = _starten,
     melden: Callable[[str], None] = lambda _: None,
+    wecker: Callable[[], int] | None = None,
 ) -> AufraeumErgebnis:
     """Löscht Rohdateien vom Notebook, die bestätigt, älter als die Vorhaltefrist und im Archiv des
-    Servers vorhanden sind (GOAL.md Abschnitt 6, Invariante 7). Nie etwas anderes."""
+    Servers vorhanden sind (GOAL.md Abschnitt 6, Invariante 7). Nie etwas anderes.
+
+    ``wecker`` (Befund 16.12.2026): weckt den Server vor der Archivprüfung, aber nur, wenn es Kandidaten gibt. Seit 13.12.
+    (erste Rohdateien älter als 30 Tage) scheiterte die Archivprüfung jede Nacht mit „ssh: … Connection timed out“: Der
+    Nachtlauf rief ``cleanup --no-wake`` gut zehn Minuten nach der Übergabe auf, der Server hatte sich nach dem Entfernen
+    der Sperrdatei schon abgeschaltet (13.12. 42.506, 14.12. 54.362, 15.12. 64.841 Kandidaten, nichts gelöscht)."""
     tage = vorhaltetage(tage)
     lauf_id = status.lauf_beginnen("cleanup", None, f"{tage} Tage{' (Probelauf)' if probelauf else ''}")
     ergebnis = AufraeumErgebnis(lauf_id=lauf_id, probelauf=probelauf)
@@ -420,6 +426,12 @@ def aufraeumen(
     ergebnis.kandidaten = len(kandidaten)
     melden(f"{len(kandidaten)} bestätigte Rohdatei(en) älter als {tage} Tage")
     try:
+        if kandidaten and wecker is not None:
+            melden("Server wecken …")
+            t0 = time.monotonic()
+            if wecker() != 0:
+                raise SyncFehler("Server nicht geweckt (wake-srv --wait fehlgeschlagen), nichts gelöscht")
+            melden(f"Server erreichbar nach {time.monotonic() - t0:.1f} s")
         if kandidaten:
             antwort = starten(ziel.fernbefehl(_archiv_skript(ziel)), "".join(f"{z.pfad}\n" for z in kandidaten))
             if antwort.returncode != 0:

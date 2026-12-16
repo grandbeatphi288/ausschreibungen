@@ -454,6 +454,8 @@ def auftragnehmer_name(name: str | None) -> str | None:
     name = re.sub(r"(?i)\b(Co)\s?:\s?(KG)\b", r"\1.\2", name)  # „Heiko Andresen GmbH&CO:KG“, „Raulf GmbH & Co:KG“ (13.12.2026)
     if _AN_PLATZHALTER.match(name) or _AN_NICHT_NAME.search(name) or _AN_STELLE.search(name):
         return None
+    if _AN_NUR_CO.match(name):
+        return None  # „Co. KG“ allein: Rest eines zerlegten „… GmbH & Co. KG“ (16.12.2026, siehe ``_co_zurueck``)
     name = _AN_BIEGE_HINTEN.sub(r"\g<n>", name)
     name = _AN_SATZ.sub("", name)
     vorher = None
@@ -568,11 +570,35 @@ def auftragswert_aus_auftragnehmern(liste: list[Auftragnehmer]) -> float | None:
     return round(sum(a.wert for a in liste), 2)
 
 
+# Befund 16.12.2026: „GmbH & Co. KG“ bzw. „GmbH u. Co. KG“ am „&“/„u.“ in zwei Auftragnehmer zerlegt (ratssysteme-sessionnet 152541
+# „Sportstättenbau Garten-Moser GmbH“ + „Co. KG“, 152576 „Rossaro Bauunternehmung GmbH“ + „Co. KG“, 180388 „Wilhelm Barth GmbH“ +
+# „Co. KG“; 3 Zeilen im Bestand, alle aus dem Ratssystem-Leser, der den Namen an der ersten Rechtsform beendet und „Co. KG“ als eigene
+# Rechtsform findet). Ein Eintrag, der nur aus „Co. KG“ (KGaA, OHG) besteht, ist der Rest des Eintrags davor: dorthin zurück, mit
+# „&“ verbunden; ohne passenden Eintrag davor ist er kein Name. „&“ in anderen Namen trennt nie („Kälte- & Klimatechnik Beichler GmbH“).
+_AN_NUR_CO = re.compile(r"(?i)^\s*(?:&|\+|und|u\.)?\s*(?P<co>Co\.?\s*(?:KGaA|KG|OHG))\s*$")
+_AN_VOR_CO = re.compile(r"\b(?:GmbH|mbH|AG|SE|UG(?:\s*\(haftungsbeschränkt\))?|Verwaltungs-?\s*GmbH)\s*(?:&|\+|und|u\.)?$")
+
+
+def _co_zurueck(liste: list[Auftragnehmer]) -> list[Auftragnehmer]:
+    """„X GmbH“ + „Co. KG“ (gleiches Los) → „X GmbH & Co. KG“ (siehe ``_AN_NUR_CO``)."""
+    aus: list[Auftragnehmer] = []
+    for a in liste:
+        m = _AN_NUR_CO.match(a.name or "")
+        if m and aus and aus[-1].los_nr == a.los_nr and _AN_VOR_CO.search((aus[-1].name or "").strip()):
+            v = aus[-1]
+            stamm = re.sub(r"\s*(?:&|\+|und|u\.)$", "", (v.name or "").strip())
+            aus[-1] = v.model_copy(update={"name": f"{stamm} & {m.group('co')}", "plz": v.plz or a.plz, "ort": v.ort or a.ort,
+                                           "land": v.land or a.land, "wert": v.wert if v.wert is not None else a.wert})
+            continue
+        aus.append(a)
+    return aus
+
+
 def auftragnehmer_liste(liste: list[Auftragnehmer]) -> list[Auftragnehmer]:
-    """Bereinigte Liste ohne Leere und ohne Doppelte (gleicher Name und Los)."""
+    """Bereinigte Liste ohne Leere und ohne Doppelte (gleicher Name und Los); „Co. KG“ allein gehört zum Eintrag davor."""
     aus: list[Auftragnehmer] = []
     gesehen: set[tuple[str, str | None]] = set()
-    for a in liste:
+    for a in _co_zurueck(liste):
         b = auftragnehmer_bereinigt(a)
         if b is None or (b.name.casefold(), b.los_nr) in gesehen:
             continue

@@ -10,6 +10,8 @@ Befunde für die Prüftage (``pruef_tage`` bis einschließlich gestern, Europe/B
 * **platz**: Notebook (aus der letzten Übergabe) oder Server (Datenverzeichnis) ≥ ``platz_schwelle_prozent``
 * **sperre**: ein Host sperrt uns (Sperrgedächtnis des Crawlers, 03.12.2026); bis zur nächsten Probe kein
   Abruf. Gibt die Probe ihn wieder frei, entsteht ein Hinweis
+* **liste_leer**: eine Liste eines Kommunal-Bausteins ist ``LEERE_LISTE_NAECHTE`` Nächte in Folge leer, hatte früher aber Einträge
+  (``details.leere_listen`` der Crawl-Läufe, 16.12.2026)
 * **validierung**: Validierungslauf abgebrochen (unterschrittene Schwellen und Golden-Abweichungen
   meldet ``validate`` selbst als Warnung bzw. Hinweis)
 
@@ -22,6 +24,8 @@ blockiert kein Crawling.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -147,6 +151,7 @@ def _befunde(sitzung: Session, konfig: DashboardKonfig, plattformen: list[str], 
             if tag > erster_tag and tag not in zahlen.get(quelle, {}):
                 befunde.append(Befund("ausfall", quelle, tag, "mindestens 1 Crawl-Lauf", "0", "kein Laufeintrag der Plattform an diesem Tag", f"ausfall|{quelle}|{tag}"))
     befunde.extend(_sperr_befunde(sitzung, tage))
+    befunde.extend(_leere_listen_befunde(sitzung, tage))
     uebergaben = list(sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.art == "uebergabe").order_by(LaufprotokollZeile.gestartet_am.desc()).limit(konfig.uebergabe_fehlschlaege)))
     n = konfig.uebergabe_fehlschlaege
     if len(uebergaben) >= n and all(u.status == "fehler" for u in uebergaben):
@@ -187,6 +192,48 @@ def _sperr_befunde(sitzung: Session, tage: list[date]) -> list[Befund]:
             befunde.append(Befund("sperre", lauf.quelle, tag, "Abruf möglich", "wieder frei", f"{e['host']} wieder frei ({e['grund']})",
                                   f"sperre-frei|{e['host']}|{tag}", "info"))
     return befunde
+
+
+LEERE_LISTE_NAECHTE = 3  # so viele Nächte (Crawl-Tage) in Folge leer → Warnung
+LEERE_LISTE = re.compile(r"^(?P<liste>.+): 0 Einträge, zuletzt (?P<anzahl>\d+) am (?P<datum>\d{2}\.\d{2}\.\d{4})$")
+
+
+def _leere_listen_befunde(sitzung: Session, tage: list[date], naechte: int = LEERE_LISTE_NAECHTE) -> list[Befund]:
+    """Listen, die mehrere Nächte in Folge leer sind (16.12.2026). Die Crawl-Läufe der Kommunal-Bausteine tragen in
+    ``details.leere_listen`` jede Liste ein, die ohne Fehler keinen Eintrag lieferte, früher aber welche hatte („<URL>: 0 Einträge,
+    zuletzt 1 am 03.12.2026“, ``ListenAdapter.listen_waechter``). Eine einzelne leere Nacht ist oft echt (nichts ausgeschrieben),
+    ab ``naechte`` Nächten in Folge eher ein Umbau der Seite oder eine neue Adresse: eine Warnung je Liste und Leerphase (der
+    Schlüssel trägt das letzte Datum mit Einträgen), Bezugstag ist die Nacht, in der die Folge die Schwelle erreicht. Je Plattform
+    und Tag zählt der letzte reguläre Lauf (``incremental``/``full``); ein Lauf ohne die Liste unterbricht die Folge."""
+    beginn = datetime.combine(min(tage) - timedelta(days=naechte + 7), datetime.min.time(), tzinfo=timezone.utc)
+    laeufe = sitzung.scalars(select(LaufprotokollZeile).where(LaufprotokollZeile.art == "crawl", LaufprotokollZeile.gestartet_am >= beginn,
+                                                              LaufprotokollZeile.modus.in_(("incremental", "full")))
+                             .order_by(LaufprotokollZeile.quelle, LaufprotokollZeile.gestartet_am))
+    je_tag: dict[tuple[str, date], LaufprotokollZeile] = {}
+    for lauf in laeufe:
+        if lauf.quelle:
+            je_tag[(lauf.quelle, berliner_tag(lauf.gestartet_am))] = lauf  # der letzte Lauf des Tages
+    folge: dict[tuple[str, str], int] = {}
+    befunde: dict[str, Befund] = {}
+    for (quelle, tag), lauf in sorted(je_tag.items(), key=lambda x: (x[0][0], x[0][1])):
+        leer = {}
+        for text in (lauf.details or {}).get("leere_listen") or ():
+            if m := LEERE_LISTE.match(str(text)):
+                leer[m.group("liste")] = m
+        # Lücke von mehr als einem Tag ohne Lauf (Ausfall) zählt nicht als Unterbrechung, ein Lauf ohne die Liste schon
+        for schluessel in [s for s in folge if s[0] == quelle and s[1] not in leer]:
+            del folge[schluessel]
+        for liste, m in leer.items():
+            n = folge[(quelle, liste)] = folge.get((quelle, liste), 0) + 1
+            if n >= naechte and tag in tage:
+                kurz = hashlib.sha1(liste.encode("utf-8")).hexdigest()[:12]
+                s = f"liste_leer|{quelle}|{kurz}|{m.group('datum')}"
+                if s not in befunde:
+                    befunde[s] = Befund(
+                        "liste_leer", quelle, tag, f"Einträge (zuletzt {m.group('anzahl')} am {m.group('datum')})"[:64], f"0 in {n} Nächten in Folge",
+                        f"Liste {liste} seit {n} Nächten leer, zuletzt {m.group('anzahl')} Einträge am {m.group('datum')} – Seite umgebaut, neue "
+                        "Adresse oder wirklich nichts ausgeschrieben?", s)
+    return list(befunde.values())
 
 
 def betriebswerte(sitzung: Session, datenpfad: Path) -> dict:

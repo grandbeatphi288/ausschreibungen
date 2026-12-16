@@ -31,7 +31,8 @@ Tabellen (``quer``), Spalten über feste x-Grenzen je Wort (``spalten_x``), ``<b
 ``textmuster`` und Hosts ohne www (``ohne_www``).
 
 Quell-ID ``<host><Pfad der Vergabeseite>#<Prüfsumme>``; die Prüfsumme geht über Auftraggeber, Maßnahme, Gegenstand, Umfang,
-Ort, Unternehmen, Nummer und Datumsspalte (nur Buchstaben und Ziffern), so behält dieselbe Zeile in einer neuen „Stand“-Datei ihre Quell-ID. Rohdatei: ZIP mit
+Ort, Unternehmen, Nummer und Datumsspalte (nur Buchstaben und Ziffern), so behält dieselbe Zeile in einer neuen „Stand“-Datei ihre Quell-ID
+(hat die Quelle den Text der Zeile geändert: ``Stelle.ids_alt``, 16.12.2026). Rohdatei: ZIP mit
 ``seite.url``, ``datei.url``, ``linktext.txt``, ``eintrag.txt`` (Quell-ID) und ``liste.pdf`` (unverändert).
 """
 
@@ -112,6 +113,10 @@ class Stelle:
     # ``spalten_x_datei``: nur für Dateien, deren „Adresse | Linktext“ dazu passt (andere Dateien derselben Stelle normal)
     spalten_x: tuple[tuple[str, float, str], ...] = ()
     spalten_x_datei: str | None = None
+    # 16.12.2026 (Dataport): Prüfsummen von Zeilen, deren Text die Quelle in einer neuen Fassung geändert hat (oder die die alte
+    # Fassung verwürfelt lieferte), auf die Prüfsumme der schon gespeicherten Zeile abbilden: (neu, alt). Sonst entstünde neben der
+    # alten Zeile eine Dublette mit neuer Quell-ID
+    ids_alt: tuple[tuple[str, str], ...] = ()
 
     @property
     def basis(self) -> str:
@@ -221,9 +226,20 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("konzern.wiro.de", "WIRO Wohnen in Rostock Wohnungsgesellschaft mbH", "MV", "/ausschreibungen-rechnungen/vergebene-auftraege.html",
            r"/Vergebene_Auftr[^/|]*/Stand_[^/|]*\.pdf", strategie="lines_strict", ohne_www=True),
     # 040 Dataport AöR „Vergabeverfahren“: „Gesamtliste Vergabebekanntmachung ab 25.000 Euro“ (11 Seiten Querformat, Felder in Zeilen,
-    # Vergaben in Spalten: ``quer``); Auftragsdatum ist kein Veröffentlichungsdatum. Auftraggeber immer Dataport
+    # Vergaben in Spalten: ``quer``); Auftragsdatum ist kein Veröffentlichungsdatum. Auftraggeber immer Dataport. Seit 10.12.2026 die
+    # barrierefreie Fassung „…_barrierefreier.pdf“ als gewöhnliche Tabelle (Kopf in der ersten Zeile): ``quer`` kippt nur noch, wenn
+    # der Kopf in der ersten Spalte steht (Befund 16.12.2026); die Quell-IDs bleiben, die Prüfsumme hängt nicht an der Lage.
+    # Abgleich alte Liste (Stand 13.10., 72 Zeilen = Bestand) gegen neue (Stand 10.12., 78 Zeilen): 32 gleich, 40 entfallen,
+    # 46 neu, davon 6 dieselbe Vergabe (Auftragsdatum, Unternehmen) mit geändertem Text: Wortfolge der alten, gedrehten Fassung
+    # verwürfelt („Operativer Einkäufer für (m/w/d) Handelswaren“) bzw. Ort ergänzt (LeSS „Hamburg und Online“): ``ids_alt``
     Stelle("dataport.de", "Dataport AöR", "SH", "/vergabeverfahren/", r"vergabebekanntmachungen_ab_25\.000_euro[^/|]*\.pdf",
-           strategie="lines_strict", quer=True, koepfe=((r"Ausführungs-?\s*ort", "ort"),)),
+           strategie="lines_strict", quer=True, koepfe=((r"Ausführungs-?\s*ort", "ort"),),
+           ids_alt=(("b6580d5d8141", "fcebc4f8a379"),  # Lizenz Roads Regio, 11.08.2026
+                    ("cbe293601bc8", "151812a49970"),  # LeSS Grundlagen, 02.07.2026 (Ort ergänzt)
+                    ("79c4d78a6088", "8d720f7f11cf"),  # Operativer Einkäufer Handelswaren, 24.09.2026
+                    ("7da5319f0ddf", "15aebcaf9ed3"),  # Operativer Einkäufer Handelswaren, 25.09.2026
+                    ("937f593c332b", "d160d26f1951"),  # Rahmenvertrag Zeiterfassungs- und Zutrittshardware, 07.10.2026
+                    ("9fd9c15e6502", "910675a3163f"))),  # CPSA Advanced Level SWARC4AI, 13.08.2026
     # 045 GFZ Helmholtz-Zentrum für Geoforschung „Vergabebekanntmachungen und Ausschreibungen“: zwei Sammel-PDFs auf media.gfz.de
     # (§ 30 UVgO und § 20 Abs. 3 VOB/A) mit Spalte „veröffentlicht am“ (und „löschen am“), nur waagrechte Linien: ``lines_strict``
     Stelle("gfz.de", "GFZ Helmholtz-Zentrum für Geoforschung", "BB",
@@ -337,10 +353,22 @@ def _zuordnung(kopf: list[str], koepfe: tuple[tuple[str, str], ...] = ()) -> dic
     return felder
 
 
+def _gekippt(daten: list[list[str]]) -> bool:
+    """Steht die Tabelle gekippt (Kopf in der ersten Spalte statt in der ersten Zeile)? Bei Gleichstand (Folgeseite ohne Kopf)
+    bleibt es beim Kippen wie vor dem 16.12.2026. Befund 16.12.2026 (Dataport): Die alte Gesamtliste (Ghostscript, Hochformat-
+    Seiten mit gedrehtem Text) liefert die Felder in Zeilen (Kopfwörter 0 in der ersten Zeile, 5 in der ersten Spalte); die
+    barrierefreie Fassung seit 10.12.2026 (Word, echtes Querformat) eine gewöhnliche Tabelle (5 zu 1). Gekippt wurde sie zu
+    Unsinn ohne Kopf: 0 Einträge in den Nachtläufen ab 10./11.12."""
+    in_zeile = sum(bool(KOPFWORT.search(c)) for c in daten[0])
+    in_spalte = sum(bool(z and KOPFWORT.search(z[0])) for z in daten)
+    return in_spalte >= in_zeile
+
+
 def _rohtabellen(seite, silbentrennung: bool = False, strategie: str | None = None, quer: bool = False) -> list[list[list[str]]]:
     """Tabellen der Seite mit allen Spalten (``find_tables``, nur bei Tabellenraster wie ``pdf_struktur._tabellen``). Leere
     Hilfsspalten bleiben stehen, damit die Spaltennummern auf allen Seiten gleich sind (Mettlach: Folgeseiten ohne Kopf).
-    Mit ``strategie`` (Welle 54) ohne Vorprüfung des Rasters; ``quer`` kippt die Tabelle (Zeile i = Spalte i)."""
+    Mit ``strategie`` (Welle 54) ohne Vorprüfung des Rasters; ``quer`` kippt die Tabelle (Zeile i = Spalte i), wenn der Kopf in
+    der ersten Spalte steht (``_gekippt``, 16.12.2026)."""
     from ausschreibungen.importer import pdf_struktur as ps
 
     if strategie is None:
@@ -354,7 +382,7 @@ def _rohtabellen(seite, silbentrennung: bool = False, strategie: str | None = No
     tabellen = []
     for tab in gefunden:
         daten = [[_zelle(c, silbentrennung) for c in z] for z in tab.extract()]
-        if quer and daten:
+        if quer and daten and _gekippt(daten):
             breite = max(len(z) for z in daten)
             daten = [[z[i] if i < len(z) else "" for z in daten] for i in range(breite)]
         daten = [z for z in daten if any(z)]
@@ -509,12 +537,13 @@ def eintraege_der_datei(pdf: bytes, stelle: Stelle, url: str, linktext: str) -> 
     listenjahr = jahr_der_liste(linktext, url)
     alle_zum_stand = bool(stelle.stand_fuer_alle and re.search(stelle.stand_fuer_alle, linktext, re.I))
     ergebnis: dict[str, Eintrag] = {}
+    alt = dict(stelle.ids_alt)
     for z in tabellen_zeilen(pdf, stelle, f"{url} | {linktext}"):
         if z.datum is None:
             jahr = z.jahr or listenjahr or (stand.year if alle_zum_stand and stand else None)
             if jahr is None or jahr < JAHR_AB:
                 continue  # Zeile ohne Datum und ohne Jahr ab 2026: nicht datierbar
-        qid = f"{stelle.host}{stelle.pfad}#{z.schluessel}"
+        qid = f"{stelle.host}{stelle.pfad}#{alt.get(z.schluessel, z.schluessel)}"
         ergebnis.setdefault(qid, Eintrag(qid, z, z.veroeffentlicht))
     if len(_ZWISCHENSPEICHER) >= 8:
         _ZWISCHENSPEICHER.pop(next(iter(_ZWISCHENSPEICHER)))

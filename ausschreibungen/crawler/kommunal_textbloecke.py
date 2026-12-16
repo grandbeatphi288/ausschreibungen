@@ -254,7 +254,9 @@ DATUM_ALLEIN = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4})$")
 OHNE_DATUM = frozenset({"edewecht.de", "sg-niedernwoehren.de", "lg-buttstaedt.de", "amt-loecknitz-penkun.de", "altheim-info.de", "bezirk-schwaben.de",
                         # Welle 53: catalysis.de Zuschlagsdatum im Kopf, entsorgung.luebeck.de „Information zur Auftragsvergabe vom …“
                         # (Tag der Vergabe, steht teils unter einem späteren Monat), hhva.de Spalte „Datum“ ohne Erklärung
-                        "catalysis.de", "entsorgung.luebeck.de", "hhva.de"})
+                        "catalysis.de", "entsorgung.luebeck.de", "hhva.de",
+                        # 16.12.2026: schrozberg.de Spalte „Datum“ ohne Erklärung unter „Aktuell wurden folgende Aufträge vergeben“
+                        "schrozberg.de"})
 
 
 _MONATE = {m: i for i, m in enumerate(("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september",
@@ -681,6 +683,7 @@ STELLEN: tuple[Stelle, ...] = (
         "/rathaus-service/aktuelles/ausschreibungen", r"<p\b[^>]*>\s*<strong>\s*Amtliche Bekanntmachung zum",
         bereich=(r"Beschränkte Ausschreibungen und Sonstige", r"TYPO3SEARCH_end"), titel=(r"Bauvorhaben",), art=_A),)),
     # 073 Ilshofen: ein Textblock "Öffentliche Ausschreibung <Gegenstand>" mit Gewerken und Angebotsfrist im Fließtext; kein Datum
+    # (16.12.2026: seit 09.12. leer, die Seite sagt „Derzeit liegen keine öffentlichen Ausschreibungen vor.“ – kein Fehler)
     Stelle("ilshofen.de", "Stadt Ilshofen", "BW", (Liste(
         "/rathaus-service/ausschreibungen", r'<p\b[^>]*>\s*Öffentliche Ausschreibung ', bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"),
         titel_vorspann=r"Öffentliche Ausschreibung\s+", art=_A),)),
@@ -760,7 +763,8 @@ STELLEN: tuple[Stelle, ...] = (
         "/rathaus-service/gemeindeverwaltung/ausschreibungen", r'<h3 class="uid-\d+ frame-title">\s*(?:<a\b[^>]*>)?\s*Information über', titel=(r"Auftragsgegenstand",),
         art=_P),)),
     # 160 Belgern-Schildau: Ausschreibung mit Link zu evergabe.de (Titel = Linktext), Vergabe-ID/-nummer, Ort + Datum am
-    # Ende; der Verkauf von Hackschnitzel hat keinen Plattform-Link und fällt weg
+    # Ende; der Verkauf von Hackschnitzel hat keinen Plattform-Link und fällt weg. 16.12.2026: neuer NOLIS-Auftritt, die Seite gibt HTTP
+    # 404, jede Adresse führt auf eine Vorschaltseite („Neuer Internetauftritt …“) – nicht umgangen, siehe docs/sperren.md
     Stelle("belgernschildau.de", "Stadt Belgern-Schildau", "SN", (Liste(
         "/seite/303905/ausschreibungen.html", r'<p class="tiny_p"><a href="https://login\.evergabe\.de', art=_A),)),
     # 172 Elsfleth: Sammelbekanntmachung, je Maßnahme ein Absatz mit fetter Überschrift (Sportanlage, Feuerwehr, Schützenweg);
@@ -1644,7 +1648,9 @@ STELLEN: tuple[Stelle, ...] = (
         "/vergebene-auftraege.html", r"beauftragten Unternehmens", tabelle=True, titel=(r"Auftragsgegenstand",),
         datum_muster=r"^Datum der Veröffentlichung:.*", art=_V, auftraggeber=()),)),
     # 042 Fachhochschule Westküste „Auftragsvergaben“: Tabelle „Übersicht über vergebene Aufträge gem. § 30 Abs. 1 UVgO“
-    # (Vergabeverfahren | Auftragnehmer | Art und Umfang der Leistung | Zeitraum); kein Datum
+    # (Vergabeverfahren | Auftragnehmer | Art und Umfang der Leistung | Zeitraum); kein Datum. 16.12.2026: Seite entfernt (leitet auf
+    # „/rechtliches“ um, seit 08.12. leer); Startseite und „Aktuelles“ (jetzt /presse) verlinken keine Vergabeseite mehr; die 4 Zeilen
+    # der DB bleiben
     Stelle("fh-westkueste.de", "Fachhochschule Westküste", "SH", (Liste(
         "/hochschulprofil/aktuelles/auftragsvergaben/", r"Auftragnehmer", tabelle=True, titel=(r"Art und Umfang der Leistung",),
         art=_V, auftraggeber=()),)),
@@ -2134,6 +2140,32 @@ STELLEN: tuple[Stelle, ...] = (
         "/portal/seiten/auftragsvergaben-aktuell-900000194-25410.html?rubrik=900000009",
         r"<p[^>]*>\s*<strong>(?:(?!</p>).)+?</strong>\s*</p>\s*<ul", bereich=(r'class="managerboxmain"', r"<h2[^>]*>\s*Navigation|</main>|<footer"),
         ende=r"</ul>", titel_nachspann=r"\s*Stand:?\s*\d{1,2}/\d{4}\s*$", titel_zusatz=r"Auftragsgegenstand", art=_V),)),
+    # Schrozberg „Ausschreibungen und Bekanntmachungen“ (WordPress, TablePress; Befund 16.12.2026): Tabelle „Aktuelle Vergaben“ unter
+    # „Aktuell wurden folgende Aufträge vergeben:“, je Auftrag Datum | Gewerk | Firma (63 Zeilen bis 12/2023 zurück). Das Datum ist
+    # ohne Erklärung (Tag der Vergabe oder der Meldung), deshalb keine Veröffentlichung (OHNE_DATUM). Die Rubriken „Öffentliche“ und
+    # „Beschränkte Ausschreibungen“ darüber sind zurzeit leer bzw. eine Datei (WP File Download) und bleiben außen vor
+    Stelle("schrozberg.de", "Stadt Schrozberg", "BW", (Liste(
+        "/ausschreibungen/", r"Firma", tabelle=True, bereich=(r">\s*Aktuelle Vergaben\s*</h2>", r"<h2\b|</main>|<footer"), titel=(r"Gewerk",),
+        titel_vorspann=r"Vergabe\s+", pflicht=r"^Firma:\s*\S", art=_V, auftraggeber=()),), www=False),
+    # Neuenstadt am Kocher „Vergaben“ (TYPO3, Befund 16.12.2026): je Auftrag Absätze Ansprechpartner, Vergabeverfahren,
+    # Auftragsgegenstand, Ort der Ausführung, Unternehmen, getrennt durch eine Sternchenzeile; kein Datum. Aufträge des Zweckverbands
+    # Wasserversorgung Unteres Kochertal stehen mit auf der Seite
+    Stelle("neuenstadt.de", "Stadt Neuenstadt am Kocher", "BW", (Liste(
+        "/buergerservice-verwaltung/ausschreibungen-vergabe/vergaben", r"<p>\s*<strong>\s*Ansprechpartner\s*(?:</strong>\s*)?:",
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), ende=r"<p>\s*\*{10,}", titel=(r"Auftragsgegenstand",), pflicht=r"^Unternehmen\s*:",
+        art=_V, auftraggeber=(),
+        auftraggeber_text=((r"Zweckverband Wasserversorgung Unteres Kochertal", "Zweckverband Wasserversorgung Unteres Kochertal"),)),)),
+    # Weilheim an der Teck „Informationen über vergebene öffentliche Aufträge“ (TYPO3, Befund 16.12.2026): je Auftrag eine hervorgehobene
+    # Zeile mit dem Gegenstand, darunter Unternehmen und Ausführungszeitraum (kein Datum der Veröffentlichung)
+    Stelle("weilheim-teck.de", "Stadt Weilheim an der Teck", "BW", (Liste(
+        "/rathaus-gemeinderat/ausschreibungen/informationen-ueber-vergebene-oeffentliche-auftraege", r'<p>\s*<span class="text-highlight">',
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_nachspann=r"\s*:\s*$", art=_V, auftraggeber=()),)),
+    # Trochtelfingen „vergebene Aufträge“ (cEasy ohne cNews-Liste, wie Stadtwerke Metzingen hier; Befund 16.12.2026): Aufklappliste wie
+    # Reutlingen, Kopf = Maßnahme, darin „Dokumentation nach § 20 Abs. 3 VOB/A“ mit Auftraggeber, Verfahren, Auftragsgegenstand und
+    # beauftragtem Unternehmen bzw. einer Tabelle Gewerk | Unternehmen. Kein Datum. Die Ausschreibungen stehen auf vergabeportal-bw.de
+    Stelle("trochtelfingen.de", "Stadt Trochtelfingen", "BW", (Liste(
+        "/de/Rathaus/Aktuelles/vergebene-Auftraege-", r'<div\b[^>]*class="cCore_swapList ', bereich=(r"<h1>vergebene Auftr", r"</article>|</main>"),
+        titel_html=r'class="cCore_swapListHeadline">(.*?)</label>', art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
