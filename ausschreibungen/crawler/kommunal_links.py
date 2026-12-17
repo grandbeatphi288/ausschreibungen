@@ -1710,8 +1710,11 @@ NOLIS = Familie(
             linktext_ohne_endung=True, kontext="ueberschrift",
             art_muster=((r"§ 20 Abs\. 3\b", "vergabebekanntmachung"), (r".", "vorinformation"))),)),
         Stelle("herdecke.de", "Stadt Herdecke", "NW", (_no("/rathaus/aktuelles/ausschreibungen/"),)),
+        # 17.12.2026 (Nachtläufe seit 13.12. „Liste leer“, Freigabe des Nutzers 17.12.): Jede Seite leitet mit 307 auf eine reine
+        # Hinweisseite („In der Weihnachtszeit … bleibt die Amtsverwaltung vom 24.12.2026 - 31.12.2026 geschlossen“, Link „Zur
+        # aufgerufenen Seite »“ mit ``?vs=1``, keine Bot-Prüfung); dahinter die unveränderte Liste (8 Vergaben)
         Stelle("amtboizenburgland.de", "Amt Boizenburg-Land", "MV", (_no("/bekanntmachungen/auftragsvergaben/",
-            bereich=_OHNE_KAESTEN),)),  # 29.11.2026: Sitzungen und Satzungen stehen in den Kästen der Seitenleiste
+            bereich=_OHNE_KAESTEN, hinweisseite=True),)),  # 29.11.2026: Sitzungen und Satzungen stehen in den Kästen der Seitenleiste
         Stelle("varel.de", "Stadt Varel", "NI", (_no("/verwaltung-politik/bekanntmachungen/vergaben/", "vergabebekanntmachung"),)),
         Stelle("auetal.de", "Gemeinde Auetal", "NI", (_no("/aktuelles/ausschreibungen-und-vergaben/"),)),
         Stelle("bassum.de", "Stadt Bassum", "NI", (_no("/rathaus-politik/aktuelles/auftragsvergaben/", "vergabebekanntmachung", ausschluss=r"Flyer|fyler"),)),
@@ -3291,7 +3294,8 @@ WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     # 16.12.2026: „Auftragsvergaben“ (zuletzt gelesen am 13.12., 42 Einträge) antwortet im Nachtlauf 15.12. und am 16.12. mit HTTP 500
     # („Oops, an error occurred!“ von TYPO3), auch bei Einzelabruf; die Seite steht weiter im Menü der Zentralen Vergabestelle. Fehler
-    # der Seite, die Adresse bleibt
+    # der Seite, die Adresse bleibt. 17.12.2026: weiter HTTP 500 (Nachtlauf 16.12. nach 4 Versuchen, Einzelabruf 10:44); einen
+    # Weg, eine bekannte Störung nur als Warnung zu führen, gibt es im Baustein nicht – bleibt Abschnittsfehler (Bestand 42 Zeilen)
     Stelle("hameln.de", "Stadt Hameln", "NI", (Liste(
         "/de/buergerservice-verwaltung/die-stadtverwaltung/zentrale-vergabestelle/auftragsvergaben", r"^/fileadmin/.*/Auftragsvergaben/.+\.pdf$", _V,
         titel_nachspann=r"[\s_]*[–-][\s_]*Verg\.?[\s_]*-?\s*Nr\..*$"),)),

@@ -52,7 +52,10 @@ keine Verbindung mehr an. Die Grenze gilt also je Tag (oder länger), nicht je L
   gezählt im Sperrgedächtnis, jeder Versuch zählt); die Validierung ruft nichts ab (``validierung_ohne_abruf``: Golden-Set
   aus den Rohdateien, keine Gesamtzahl);
 * je Nacht die Abfrage ohne Filter, jeden zweiten Tag dazu das Gewerk des Tages (an den anderen Tagen, wenn
-  ``optionen.suche_bundeslaender`` gesetzt ist, ein Bundesland als ``suche=<Land>``; standardmäßig aus, ungetestet), und
+  ``optionen.suche_bundeslaender`` gesetzt ist, ein Bundesland als ``suche=<Land>``; standardmäßig aus, ungetestet – Befund
+  17.12.2026: ``suche`` ist der freie Suchtext der Seite (``#params``, „Ort, Gewerk, PLZ, CPV-Code...“), das Feld „Bundesland“
+  ein deaktiviertes Textfeld ohne Auswahl, seine Übergabe auskommentiert; ein Landesname wäre Volltext, kein Landesfilter. Der
+  Live-Test scheiterte am ersten POST mit ``ConnectTimeout`` (IP-Sperre, siehe docs/sperren.md); Option bleibt aus), und
   höchstens ``max_details`` (10) Detailseiten, nie mehr als das Restbudget des Tages;
 * Reihenfolge der Detailseiten: Ex post zuerst, dann Unbekanntes, dann was der Datenservice oder service.bund schon führen
   (Datei ``aumass-av-bestand.txt`` aus der Übergabe, ``ausschreibungen aumass-av``), Fristplatzhalter zuletzt; innerhalb
@@ -86,6 +89,8 @@ LEISTUNGSBEREICHE = ("Bauleistung", "Lieferleistung", "Dienstleistung")
 SCHLUESSEL = re.compile(rb"kennung=([A-Za-z0-9]+)&")
 GEWERK_FELD = re.compile(rb'<select[^>]*id="search-gewerk"[^>]*>(.*?)</select>', re.S)
 OPTION = re.compile(rb'<option[^>]*value="([^"]+)"')
+# 17.12.2026: die Suchseite hat kein Element ``#limit`` (ihr Skript schickt dann ``limit=undefined``); der Adapter nimmt 500. Ob ein
+# größeres ``limit`` mehr Treffer liefert, ist ungetestet (Test am 17.12. an der IP-Sperre gescheitert)
 LIMIT = re.compile(rb'id="limit"[^>]*value="(\d+)"|value="(\d+)"[^>]*id="limit"')
 MAX_DETAILS = 10  # Detailseiten je Lauf (15.12.2026: mit höchstens 2 POST zusammen 12 = Tagesbudget)
 FRIST_PLATZHALTER = re.compile(r"^\s*31\.12\.(?:2040|2099)")  # Übernahmen aus dem Datenservice (siehe plattform_aumass)

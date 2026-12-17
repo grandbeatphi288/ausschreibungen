@@ -12,6 +12,7 @@ Für Tests kann ein ``httpx.MockTransport`` und eine Schlaffunktion ohne Warteze
 from __future__ import annotations
 
 import os
+import re
 import time
 import urllib.robotparser
 from collections.abc import Callable
@@ -27,6 +28,8 @@ STANDARD_USER_AGENT = f"ausschreibungen-crawler/{__version__} (Testphase; nicht-
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
 WIEDERHOLUNGEN = 3
 BACKOFF_SEKUNDEN = (2.0, 5.0, 15.0)
+# Sperrseite mit HTTP 5xx (Komm.ONE 04.12.2026: „Anfrage blockiert … Muster erkannt“, HTTP 500): sofort Sperre, keine Wiederholung
+SPERRSEITE_5XX = re.compile(rb"Anfrage\s+blockiert", re.I)
 
 
 def user_agent() -> str:
@@ -279,6 +282,11 @@ class Abrufer:
                     # Befund 26.11.2026: evergabe.de antwortet mit HTTP 418 der CloudWAF – eine Bot-Sperre
                     self._sperre_eintragen(schluessel, "HTTP 418 (Bot-Sperre der WAF)")
                     raise BotSperre(f"{host}: HTTP 418 (Bot-Sperre der WAF), keine Umgehung")
+                if antwort.status_code >= 500 and SPERRSEITE_5XX.search(antwort.content[:20000]):
+                    # Befund 04.12.2026 (Komm.ONE-Ratssysteme): „Anfrage blockiert … Muster erkannt“ mit HTTP 500 – eine Sperre, kein
+                    # Serverfehler; Wiederholungen würden sie nur verlängern (17.12.2026)
+                    self._sperre_eintragen(schluessel, f"Sperrseite „Anfrage blockiert“ (HTTP {antwort.status_code})")
+                    raise BotSperre(f"{host}: Sperrseite „Anfrage blockiert“ (HTTP {antwort.status_code}), keine Umgehung")
                 if antwort.status_code == 429 or antwort.status_code >= 500:
                     letzter_fehler = AbrufFehler(f"HTTP {antwort.status_code} für {url}")
                 else:

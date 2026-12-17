@@ -480,6 +480,12 @@ def auftraggeber_bestimmt(stelle: Stelle, vorher: str, satz: str = "") -> tuple[
         elif staedte:
             letzte = (m.start(), f"Stadt {staedte[-1]}")
     vg = [m.start() for m in VG_KOPF.finditer(vorher)]
+    # Befund 17.12.2026 (Prüm 49/2026, S. 12, 180287 Hansen Bau): im Bericht „Ergebnisse aus der Sitzung des Ortsgemeinderates
+    # Kleinlangenfeld“ zitiert TOP 1 „Der Verbandsgemeinderat hat in seiner Sitzung am 22.09.2026 … beschlossen“; danach „Der
+    # Ortsgemeinderat stimmt … zu“ und „Der Ortsgemeinderat beschloss die Auftragserteilung an die Fa. Hansen Bau“ – Auftraggeber wurde die
+    # Verbandsgemeinde. Beschließt nach der Nennung des Verbandsgemeinderates wieder der Ortsgemeinderat, gilt der Kopf davor
+    if vg and letzte is not None and max(vg) > letzte[0] and OG_BESCHLIESST.search(vorher, max(vg)):
+        vg = []
     if vg and (letzte is None or max(vg) > letzte[0]):
         return stelle.name, True
     if letzte is not None:
@@ -498,30 +504,55 @@ OG_UMFELD = re.compile(r"\bDer\s+Ortsgemeinderat\s+(?:beschlo|beschlie|hat\b|ver
 # Rengsdorf-Waldbreitbach 50/2026 S. 20). Gilt nur, wenn im Umfeld vor dem Satz – ab dem letzten Artikelzeichen „■“ – und im Satz genau
 # eine Ortsgemeinde genannt ist (bekannter Ort in RP); sonst bleibt ``ohne_ortsgemeinde`` (nichts raten).
 ARTIKEL = "■"
+OG_BESCHLIESST = re.compile(r"\bDer\s+Ortsgemeinderat\s+(?:beschlie|beschlo|stimmt|vergab|vergibt|hat\s+(?:einstimmig\s+)?beschlossen)")
+
+# Befund 17.12.2026 (11 Vergaben blieben „Ortsgemeinde in der Verbandsgemeinde …“): Steht der Satz am Anfang der Seite, setzt er einen
+# Bericht der Seite davor fort; die Ortsgemeinde steht dann erst danach im selben Bericht – genannt („… kann die Ortsgemeinde Riedelberg
+# insgesamt 3.000,00 Euro …“, Zweibrücken-Land 45/2026 S. 16, 184214/184217) oder als Unterschrift unter dem Bericht („Obernheim-
+# Kirchenarnbach, 21.10.2026 Katharina Bäcker, Ortsbürgermeisterin“, Thaleischweiler-Wallhalben 45/2026 S. 12, 184206–184209). Gelesen
+# wird der Text nach dem Satz bis zum nächsten Artikelzeichen, Sitzungskopf oder bis zur Unterschrift; zusammen mit dem Umfeld davor muss
+# es genau eine Ortsgemeinde sein
+UNTERSCHRIFT = re.compile(rf"(?P<n>{_ORT}),\s*(?:den\s+)?\d{{1,2}}\.\s?\d{{1,2}}\.\s?\d{{4}}\s+(?:[A-ZÄÖÜ][\wäöüß.\-]*\s+){{1,3}}?"
+                          r"[A-ZÄÖÜ][\wäöüß\-]+,?\s+Ortsbürgermeister(?:in)?\b")
+NACHHER = 3000
 
 
-def ortsgemeinde_im_umfeld(umfeld: str, satz: str = "") -> str | None:
-    """Die einzige im Artikel vor dem Satz und im Satz genannte Ortsgemeinde (siehe oben); None bei keiner oder mehreren."""
-    bereich = (umfeld or "").rsplit(ARTIKEL, 1)[-1] + " " + (satz or "")
+def _bis_zum_naechsten_bericht(nachher: str) -> tuple[str, str | None]:
+    """(Text nach dem Satz bis zum nächsten Artikel bzw. Bericht, Ort der Unterschrift darin)."""
+    t = (nachher or "")[:NACHHER].split(ARTIKEL, 1)[0]
+    ende = min([m.start() for muster in (KOPF, KOPF_OHNE_NAME, VG_KOPF) if (m := muster.search(t))] or [len(t)])
+    t = t[:ende]
+    if (u := UNTERSCHRIFT.search(t)) is not None:
+        return t[:u.start()], u.group("n")
+    return t, None
+
+
+def ortsgemeinde_im_umfeld(umfeld: str, satz: str = "", nachher: str = "") -> str | None:
+    """Die einzige im Artikel vor dem Satz, im Satz und im selben Bericht danach (``nachher``, siehe oben) genannte Ortsgemeinde; None bei
+    keiner oder mehreren."""
+    danach, unterschrift = _bis_zum_naechsten_bericht(nachher)
+    bereich = (umfeld or "").rsplit(ARTIKEL, 1)[-1] + " " + (satz or "") + " " + danach
     namen = {g.group("n").strip(" ,.-") for g in NENNUNG.finditer(bereich)}
+    if unterschrift:
+        namen.add(unterschrift.strip(" ,.-"))
     namen = {n for n in namen if n and not _KEIN_NAME.match(n.split()[0]) and ort_bekannt(n)}
     return next(iter(namen)) if len(namen) == 1 else None
 
 
-def rueckfall(stelle: Stelle, satz: str, beim_abruf: str | None = None, umfeld: str = "") -> str:
+def rueckfall(stelle: Stelle, satz: str, beim_abruf: str | None = None, umfeld: str = "", nachher: str = "") -> str:
     """Auftraggeber ohne Kopf auf der Seite: der beim Abruf bestimmte (Kopf auf der Seite davor), wenn er ein bekannter Ort ist; sonst die
     herausgebende Stelle – beschließt laut Satz (oder dem Bericht davor, ``umfeld``) aber ein Ortsgemeinderat und nennt der Satz keine
     Verbandsgemeinde, ``ohne_ortsgemeinde`` (Altenkirchen 47/2026: „Der Ortsgemeinderat beschloss … Weiteres Thema war die Erneuerung
     der Streugutbehälter der Ortsgemeinde … Ein Angebot der Firma Chaco GmbH … wurde … beauftragt“)."""
     if beim_abruf and beim_abruf != stelle.name:
         art, _, name = beim_abruf.partition(" ")
-        if art == "Ortsgemeinde" and name.startswith("in der ") and (og := ortsgemeinde_im_umfeld(umfeld, satz)):
+        if art == "Ortsgemeinde" and name.startswith("in der ") and (og := ortsgemeinde_im_umfeld(umfeld, satz, nachher)):
             return f"Ortsgemeinde {og}"
         if art not in ("Ortsgemeinde", "Stadt") or name.startswith("in der ") or (name and ort_bekannt(name)):
             return beim_abruf  # beim Abruf mit der Seite davor bestimmt (mehr Umfeld als die eine Seite der Rohdatei)
     if stelle.name.startswith("Verbandsgemeinde ") and not VG_SATZ.search(satz or ""):
         if OG_SATZ.search(satz or "") or OG_UMFELD.search(umfeld or ""):
-            og = ortsgemeinde_im_umfeld(umfeld, satz)
+            og = ortsgemeinde_im_umfeld(umfeld, satz, nachher)
             return f"Ortsgemeinde {og}" if og else ohne_ortsgemeinde(stelle)
         if STADT_SATZ.search(satz or ""):
             return stelle.stadt or f"Stadt in der {stelle.name}"
@@ -659,10 +690,33 @@ def gegenstand_im_absatz(t: ka.Treffer, text: str | None) -> str | None:
     return None
 
 
+# Befund 17.12.2026 (Thaleischweiler-Wallhalben 45/2026, S. 12, 184207/184209): der Satz läuft über nummerierte Tagesordnungspunkte
+# („… an die Firma espas GmbH … vergeben. 4. Bekanntgabe einer Eilentscheidung … Auftragsvergabe für den Austausch … des KNX Servers …
+# bekannt.“; „Der Auftrag wurde an die Fa. Elektro Poller … vergeben. 5. Kindertagesstätte …; hier: … Beauftragung der Instandsetzung
+# der Nebeneingangstür Der Ortsgemeinderat hat … beschlossen, den Auftrag … an die Firma Niehues GmbH …“) – der Titel nahm den Gegenstand
+# eines anderen Punkts. Für den Titel gilt nur der Punkt mit dem Namen
+_PUNKT_GRENZE = re.compile(r"(?<=\.)\s+(?=\d{1,2}\.\s+[A-ZÄÖÜ])")
+
+
+def _nur_der_punkt(t: ka.Treffer) -> ka.Treffer:
+    teile = _PUNKT_GRENZE.split(t.satz)
+    if len(teile) < 2:
+        return t
+    bis = ka._vor_dem_namen(t.satz, t.auftragnehmer)
+    pos = 0
+    for teil in teile:
+        anfang = t.satz.find(teil, pos)
+        if anfang <= bis < anfang + len(teil):
+            return ka.Treffer(t.seite, t.auftragnehmer, t.ort, t.betrag, teil, t.nummer, t.jahr, t.beschluss)
+        pos = anfang + len(teil)
+    return t
+
+
 def titel(t: ka.Treffer, text: str | None = None) -> str:
     """Titel wie ``kommunal_amtsblatt.titel``, Gegenstand aus dem Punkt einer Aufzählung (``_titel``); ohne das Verb vor „an <Firma>“
     („… Kita Fließem wurde an Gangolf“, „… Objekte beauftragt an Ternis“, Probe 14.12.2026). Ohne Gegenstand im Satz der Gegenstand
     davor im Artikel (``gegenstand_im_absatz``, 16.12.2026)."""
+    t = _nur_der_punkt(t)
     roh = re.sub(r"\s+(?:wurden?|wird|werden|beauftragt|erteilt|vergeben)\s+an\s+", " an ", _titel(t, text), count=1)
     ende = f" an {t.auftragnehmer}"
     roh = re.sub(r"\s+(?:incl|inkl|zzgl|bzw|ca)\.?(?=" + re.escape(ende) + r"$)", "", roh)  # am Satzende abgeschnitten („… Küche incl.“)
@@ -964,6 +1018,21 @@ def fenster(text: str, satz: str) -> str:
 # --- Rohdatei, Parser ------------------------------------------------------------------------------------------------------
 
 
+# Befund 17.12.2026 (Prüm 49/2026, 180287 „… die Auftragserteilung an die Fa. Hansen Bau, Kleinlangenfeld.“): der Ort hinter dem Komma
+# fiel weg (``kommunal_amtsblatt._ort`` nimmt nur „aus …“ oder eine Postleitzahl). Beim Lesen gilt er, wenn es ihn als Ort gibt (GeoNames)
+# und der Satz dahinter endet bzw. weitergeht („, zu …“, „, mit …“)
+def ort_nach_komma(satz: str, name: str) -> str | None:
+    if not name or (m := re.search(re.escape(name) + r"\s*,\s*(?P<o>" + rs.ORTSNAME + r")\s*(?=[,.;]|$|\s+(?:zu|zum|zur|mit|für|in\s+Höhe)\b)",
+                                   satz)) is None:
+        return None
+    o = m.group("o").rstrip(".")
+    from ausschreibungen.importer.felder import _ort_bekannt
+    return o if not _STRASSE_ODER_FELD.search(o) and _ort_bekannt(o) else None
+
+
+_STRASSE_ODER_FELD = re.compile(r"(?:straße|str|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Los|Gewerk|Inh|Inhaber|Niederlassung)$", re.I)
+
+
 def buendel(meta: dict, seite: bytes) -> bytes:
     return ka.buendel(meta, seite, False)
 
@@ -978,18 +1047,24 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
                    meta.get("jahr"), meta.get("beschluss"))
     rumpf = fenster(text, t.satz)
     nr = t.nummer or t.beschluss
-    kopf = [f"Beauftragtes Unternehmen: {t.auftragnehmer}" + (f", {t.ort}" if t.ort else ""), f"Beschluss: {t.satz}",
+    ort = t.ort or ort_nach_komma(t.satz, t.auftragnehmer)
+    kopf = [f"Beauftragtes Unternehmen: {t.auftragnehmer}" + (f", {ort}" if ort else ""), f"Beschluss: {t.satz}",
             f"Fundstelle: {meta['titel']}, Ausgabe {meta['ausgabe_nr']}, Seite {t.seite}" + (f", Beschluss-Nr. {nr}" if nr else "")]
-    if ka.NACHTRAG.search(t.satz):
+    if ka.NACHTRAG.search(_nur_der_punkt(t).satz):  # 17.12.2026: nicht der Nachtrag eines anderen Punkts (Anhausen 50/2026, 180296)
         kopf.insert(0, "Nachtrag zu einem bestehenden Auftrag")
     datum = date.fromisoformat(meta["ausgabe_datum"]) if meta.get("ausgabe_datum") else None
     ti = titel(t, text)
     # Auftraggeber (15.12.2026): aus der Seite neu, wenn sie selbst einen Kopf oder eine Rubrik vor dem Satz hat; sonst der beim Abruf
     # (mit der Seite davor) bestimmte, geprüft (``rueckfall``)
-    i = text.find(t.satz[:60])
+    # Befund 17.12.2026 (Zweibrücken-Land 45/2026, S. 16, 184215 Holzbau Müller): erst den ganzen Satz suchen – „Der Ortsgemeinderat stimmt
+    # der Auftragserteilung an die Fa. “ (die ersten 60 Zeichen) stand schon am Seitenanfang vor einer anderen Vergabe, vor dem Kopf
+    # „Sitzung des Ortsgemeinderates Riedelberg“ (wie ``kommunal_amtsblatt._treffer``, 09.12.2026)
+    i = text.find(t.satz)
+    i = text.find(t.satz[:60]) if i < 0 else i
     ag, bestimmt = auftraggeber_bestimmt(stelle, text[:i + ka._vor_dem_namen(t.satz, t.auftragnehmer)], t.satz) if i >= 0 else ("", False)
     if not bestimmt:
-        ag = rueckfall(stelle, t.satz, meta.get("auftraggeber"), text[max(0, i - UMFELD):i] if i >= 0 else "")
+        ag = rueckfall(stelle, t.satz, meta.get("auftraggeber"), text[max(0, i - UMFELD):i] if i >= 0 else "",
+                       text[i + len(t.satz):] if i >= 0 else "")
     return h.bekanntmachung(
         rohdaten,
         quelle=KENNUNG,

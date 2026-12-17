@@ -1,0 +1,24 @@
+# ratssysteme-kommone: Vergabebeschlüsse aus den SessionNet-Ratssystemen bei Komm.ONE (<ort>-sitzungsdienst.komm.one), 17.12.2026
+# (crawler/ratssysteme_kommone.py, Abläufe und Regeln wie ratssysteme-sessionnet). Komm.ONE blockierte am 04.12.2026 nach einem Abruf
+# von 9 Hosts gleichzeitig („Anfrage blockiert“, HTTP 500); am 17.12.2026 antworteten Kalender, Tagesordnung, robots.txt und zwei
+# Vorlage-PDFs einzeln abgerufen wieder normal (Nutzerauftrag 17.12.2026: langsam und einzeln). 178 Systeme aus dem Probelauf vom
+# 26.11.2026, 177 davon auf derselben Adresse (194.76.38.34). Deshalb: 30 s Abstand über alle Hosts, eine Kette, höchstens 150 Abrufe
+# je Tag (sperren.TAGESBUDGET), Host für Host ab dem Stand der letzten Nacht; eine Sperre gilt für alle Hosts (sperren.KOMMONE) und
+# beendet den Lauf. Sitzungen ab Oktober 2026. Keines der Systeme liest ein anderer Baustein (Datenbank 17.12.2026: 0 Zeilen mit
+# sitzungsdienst.komm.one; Mandanten, die ein anderer Ratssystem-Baustein liest, werden übergangen).
+kennung: ratssysteme-kommone
+name: Ratsinformationssysteme bei Komm.ONE (SessionNet), Vergabebeschlüsse
+basis_url: https://buchen-sitzungsdienst.komm.one/bi/si0040.asp
+land: DE
+region: Baden-Württemberg (Gemeinden, Städte, Landkreise)
+zugangsart: html
+produktfamilie: SessionNet (Somacos)
+rate_limit_sekunden: 30.0
+prioritaet: 3
+welle: 56
+status: aktiv
+befund_nutzung: unbekannt
+befund_robots: erlaubt  # 17.12.2026 (buchen-sitzungsdienst.komm.one/robots.txt): sperrt nur benannte fremde Bots (Semrush, Ahrefs, GPTBot …), keine Regel für alle
+befund_datum: 2026-12-17
+befund_quelle: https://buchen-sitzungsdienst.komm.one/robots.txt
+freigabe: testphase

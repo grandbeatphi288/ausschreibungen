@@ -417,6 +417,7 @@ def _fabriken() -> dict:
         plattform_aumass,
         ratssysteme,
         ratssysteme_allris,
+        ratssysteme_kommone,
         ratssysteme_oparl,
         kommunal_amtsblatt,
         kommunal_wittich,
@@ -467,6 +468,7 @@ def _fabriken() -> dict:
         ratssysteme.KENNUNG: ratssysteme.RatssystemeAdapter,  # Welle 56
         ratssysteme_allris.KENNUNG: ratssysteme_allris.AllrisAdapter,  # Welle 58
         ratssysteme_oparl.KENNUNG: ratssysteme_oparl.OparlAdapter,  # Welle 64 (14.12.2026)
+        ratssysteme_kommone.KENNUNG: ratssysteme_kommone.KommoneAdapter,  # 17.12.2026: Komm.ONE langsam (30 s, 150 Abrufe je Tag)
         kommunal_amtsblatt.KENNUNG: kommunal_amtsblatt.AmtsblattAdapter,  # Welle 59
         kommunal_wittich.KENNUNG: kommunal_wittich.WittichAdapter,  # 14.12.2026: RLP-Amtsblätter (ePaper LINUS WITTICH)
         rib_ansicht.ESchleswigHolsteinAdapter.kennung: rib_ansicht.ESchleswigHolsteinAdapter,

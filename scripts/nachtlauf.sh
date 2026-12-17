@@ -161,9 +161,9 @@ echo "== cleanup ($(date '+%T'))"
 # 16.12.2026: ohne --no-wake. Seit 13.12. gibt es Rohdateien über der Vorhaltefrist, und der Server hatte sich nach der Übergabe
 # (Sperrdatei entfernt) bis zum Aufräumen schon abgeschaltet: Archivprüfung per ssh „Connection timed out“. cleanup weckt ihn
 # jetzt selbst (wake-srv --wait), aber nur, wenn es Kandidaten gibt.
-# Bis der Nutzer das erste echte Löschen (rund 65.000 archivierte Rohdateien) freigibt, nur als Probelauf: zeigt, was gelöscht
-# würde, löscht nichts. Zum Freigeben --probelauf entfernen.
-cli cleanup --probelauf || echo "cleanup mit Fehler beendet (rc=$?), Rohdateien bleiben"
+# 17.12.2026: vom Nutzer freigegeben (Probelauf der Nacht 16./17.12.: 66.881 Kandidaten, alle im Server-Archiv). Gelöscht wird
+# nur, was im Server-Archiv liegt; der Rest bleibt.
+cli cleanup || echo "cleanup mit Fehler beendet (rc=$?), Rohdateien bleiben"
 
 echo "== Nachtlauf beendet $(date '+%F %T') rc=$rc_gesamt"
 exit $rc_gesamt

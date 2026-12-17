@@ -4,7 +4,8 @@ Befund der Recherche-Sitzung (Probelauf 04.12.2026, Notiz ``ratssysteme-probelau
 ihre Ausschüsse beschließen Vergaben öffentlich („Der Gemeinderat beschließt die Vergabe der Bauleistung … an die Firma Elektro
 Weber aus Iffezheim in Höhe von 83.441,63 €“). Aus 18 Systemen kamen 277 vergebene Aufträge mit Auftragnehmer (Januar bis
 Dezember 2026), nur rund 6 % davon standen als Vergabe in der Datenbank. Vergaben aus Ratsberichten zählen als vergebene Aufträge
-(Nutzer 26.11.2026). Komm.ONE (``<ort>-sitzungsdienst.komm.one``) blockiert seit dem Probelauf und ist nicht angebunden.
+(Nutzer 26.11.2026). Komm.ONE (``<ort>-sitzungsdienst.komm.one``) blockierte nach dem Probelauf; seit 17.12.2026 eigene, langsame
+Quelle ``ratssysteme-kommone`` (``ratssysteme_kommone.py``, eigene Liste ``KommoneAdapter.stellen``), nicht in ``STELLEN``.
 
 Ablauf je System (``Stelle``, Basis-Adresse bis vor ``si0040.asp``):
 
@@ -38,7 +39,7 @@ import re
 import time
 import zipfile
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -66,6 +67,8 @@ class Stelle:
     gruppe: str | None = None  # gemeinsamer Server: Abstand über alle Hosts der Gruppe
     alt: bool = False  # Welle 61: ältere Fassung (Tagesordnung ``to0040``, Beratungen ``vo0051``)
     sammel: bool = False  # Welle 61: Sammel-Bekanntgaben nicht öffentlich gefasster Beschlüsse in Vergaben teilen
+    # 17.12.2026 (Komm.ONE, ``ratssysteme_kommone.py``): Auftraggeber aus der Spalte „Mandant“ des Kalenders („Stadt Buchen“), nicht ``name``
+    mandant: bool = False
 
     @property
     def tagesordnung(self) -> str:
@@ -233,14 +236,16 @@ NACH_HOST = {s.host: s for s in STELLEN}
 QUELL_ID = re.compile(r"^(?P<host>.+?)/(?P<art>vo|si)/(?P<nr>.+)$")
 
 
-def stelle_der_url(url: str) -> Stelle:
+def stelle_der_url(url: str, stellen: tuple[Stelle, ...] | None = None) -> Stelle:
     """Stelle zu einer Adresse: die längste passende Basis. Welle 57: mehrere Systeme auf einem Server
-    (``sessionnet.owl-it.de/<ort>/bi/``); deren ``host`` ist dann Server und Mandant (``sessionnet.owl-it.de/hermeskeil``)."""
+    (``sessionnet.owl-it.de/<ort>/bi/``); deren ``host`` ist dann Server und Mandant (``sessionnet.owl-it.de/hermeskeil``).
+    ``stellen``: andere Liste als ``STELLEN`` (17.12.2026, Komm.ONE)."""
+    stellen = STELLEN if stellen is None else stellen
     ohne = url.split("://", 1)[-1].lower()
-    passend = [s for s in STELLEN if ohne.startswith(s.basis.split("://", 1)[-1].lower())]
+    passend = [s for s in stellen if ohne.startswith(s.basis.split("://", 1)[-1].lower())]
     if passend:
         return max(passend, key=lambda s: len(s.basis))
-    return NACH_HOST[urlsplit(url).netloc.lower()]
+    return (NACH_HOST if stellen is STELLEN else {s.host: s for s in stellen})[urlsplit(url).netloc.lower()]
 
 
 # --- Kalender und Tagesordnung -----------------------------------------------------------------------------------------
@@ -251,6 +256,7 @@ class Sitzung:
     ksinr: str
     tag: date
     gremium: str
+    mandant: str | None = None  # 17.12.2026: Spalte „Mandant“ des Kalenders (nur ``sitzungen(..., mit_mandant=True)``)
 
 
 @dataclass(frozen=True)
@@ -286,15 +292,27 @@ LINK = re.compile(r'<a\b[^>]*?\bhref="([^"]*)"[^>]*>(.*?)</a\s*>', re.S | re.I)
 # Sitzungslink im Kalender: ``si0057…__ksinr=``; ältere SessionNet-Fassung (Welle 60, Halle) ``to0040…__ksinr=``
 SITZUNGSLINK = re.compile(r'<a\b([^>]*?\bhref="[^"]*(?:si0057|to0040)\.\w+\?__ksinr=\d+[^"]*"[^>]*)>(.*?)</a\s*>', re.S | re.I)
 _TITEL_DATUM = re.compile(r'\btitle="Details anzeigen:[^"]*?\s(\d{1,2})\.(\d{1,2})\.(\d{4})"')
+# Komm.ONE (17.12.2026, Kalender buchen-sitzungsdienst.komm.one): je Zeile die Zelle „Mandant“ („Stadt Buchen“), oben die Auswahl
+# „Mandant auswählen“ mit dem eingestellten Mandanten
+_MANDANT_ZELLE = re.compile(r'<td\b[^>]*\bdata-label="Mandant"[^>]*>(.*?)</td\s*>', re.S | re.I)
+_MANDANT_AUSWAHL = re.compile(r'<a\b[^>]*\btitle="Mandant ausw(?:ä|&auml;|&#228;)hlen"[^>]*>(.*?)<(?:span|/a)\b', re.S | re.I)
 
 
-def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
+def mandant_der_seite(roh: bytes) -> str | None:
+    """Der eingestellte Mandant einer SessionNet-Seite (Auswahl „Mandant auswählen“ in der Kopfzeile), sonst None."""
+    m = _MANDANT_AUSWAHL.search(roh.decode("utf-8", "replace"))
+    return (_text(m.group(1)) or None) if m else None
+
+
+def sitzungen(roh: bytes, url: str, mit_mandant: bool = False) -> list[Sitzung]:
     """Sitzungen der Kalenderseite eines Monats: je Zeile mit Sitzungslink der Tag aus der ersten Zelle („9 Mo“). Ohne Tag dort
     (Welle 60: weitere Sitzung am selben Tag mit leeren Tageszellen – Cottbus 13 von 30 Sitzungen im November 2026; Halle mit
-    Bildzelle vorn) gilt das Datum im Linktitel „Details anzeigen: <Gremium> TT.MM.JJJJ“."""
+    Bildzelle vorn) gilt das Datum im Linktitel „Details anzeigen: <Gremium> TT.MM.JJJJ“. ``mit_mandant`` (Komm.ONE, 17.12.2026):
+    je Sitzung der Mandant der Zeile, ohne Zelle der eingestellte Mandant der Seite."""
     q = parse_qs(urlsplit(url).query)
     jahr, monat = int(q["__cjahr"][0]), int(q["__cmonat"][0])
     seite = roh.decode("utf-8", "replace")
+    mandant_seite = mandant_der_seite(roh) if mit_mandant else None
     aus: dict[str, Sitzung] = {}
     for z in ZEILE.finditer(seite):
         zeile = z.group(1)
@@ -303,6 +321,10 @@ def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
             continue
         zellen = ZELLE.findall(zeile)
         tag = re.match(r"\s*(\d{1,2})\b", _text(zellen[0][1])) if zellen else None
+        mandant = None
+        if mit_mandant:
+            mz = _MANDANT_ZELLE.search(zeile)
+            mandant = (_text(mz.group(1)) if mz else "") or mandant_seite
         for attribute, t in links:
             nr = re.search(r"__ksinr=(\d+)", attribute).group(1)
             if tag:
@@ -311,7 +333,7 @@ def sitzungen(roh: bytes, url: str) -> list[Sitzung]:
                 datum = date(int(d.group(3)), int(d.group(2)), int(d.group(1)))
             else:
                 continue
-            aus.setdefault(nr, Sitzung(nr, datum, _text(t)))
+            aus.setdefault(nr, Sitzung(nr, datum, _text(t), mandant))
     return list(aus.values())
 
 
@@ -508,16 +530,31 @@ BESCHLUSS = re.compile(r"(?:Beschluss(?:vorschlag|antrag|empfehlung|fassung|text
 NAMENSKUERZEL = ("Fa", "Co", "Nr", "Dr", "Ed", "St", "Str", "Ing", "Dipl", "Inh", "Gebr", "Joh", "Jos", "Wilh", "Heinr", "Friedr", "Chr",
                  "Gg", "Aug", "Ferd", "Gust", "Phil", "Rud", "Th", "Wwe", "Nachf", "Kfm", "Prof", "Mstr")
 _NICHT_NACH_KUERZEL = "".join(rf"(?<!\b{k})" for k in NAMENSKUERZEL)
+# 17.12.2026 (Aufgabe B): auch „GmbH u. Co. KG“, „GmbH u. Co.KG“, „GmbH und Co. KG“ (wie „GmbH & Co. KG“ seit 16.12. in schema.py/felder.py)
+_RF = (r"(?:GmbH\s*(?:&|u\.|und)\s*Co\.?\s*KG|GmbH|gGmbH|mbH|Aktiengesellschaft|AG|KGaA|KG|OHG|e\.\s?K\.|eGbR|GbR|UG\s*\(haftungsbeschränkt\)|UG|"
+       r"PartG\s*mbB|PartGmbB|eG)")
 # „Firma Tief-, Straßen- & Pflasterbau Jörg Sube“ (Markkleeberg 10.12.2026): Komma nach Bindestrich endet den Namen nicht
-_ENDE_NAME = (r"(?=\s*(?:(?<!-),|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|\bfür\b|\bmit\s+einer?\b|"
+# Befund 17.12.2026 (Halle-RIS 184372 „an das Ingenieurbüro S&P Sahlmann Planungsgesellschaft für Gebäudetechnik mbH - mit Firmensitz
+# in Leipzig“ → „Ingenieurbüro S&P Sahlmann Planungsgesellschaft“): „für“ endet den Namen nicht, wenn dahinter nur groß geschriebene
+# Wörter und die Rechtsform folgen; 184366 „an das Ingenieurbüro ATELIER . SCHMELZER . WEBER Architekten PartGmbB“ → „Ingenieurbüro
+# ATELIER“: ein frei stehender Punkt („ATELIER . SCHMELZER“) endet ihn auch nicht
+_ENDE_NAME = (r"(?=\s*(?:(?<!-),|;|\(|\baus\b|\bmit\s+(?:Firmen|Geschäfts)?[Ss]itz\b|\bin Höhe\b|\bzum\b|\bzu\s+(?:einem|den|der|brutto|netto|\d)|"
+              r"\bfür\b(?!(?:\s+[A-ZÄÖÜ][\w&+.'\-]*){1,3}\s+" + _RF + r"(?![\wäöü]))|\bmit\s+einer?\b|"
               r"\bgemäß\b|\bauf\s+(?:der|Grundlage|Basis)\b|\büber\b|\bvergeben\b|\bbeauftragt\b|\bübertragen\b|\bzu\s+vergeben\b|\bzu\s+beauftragen\b|"
               # 15.12.2026 (OParl Dresden 176842 „Firma tischlerei G. u. T. GmbH“ → „tischlerei G.“ und „T. GmbH“): nicht nach „u.“
-              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|" + _NICHT_NACH_KUERZEL + r"(?<!\b[A-ZÄÖÜ])(?<!\bu)\.(?:\s|$)|$))")
-FIRMA = re.compile(r"\b(?:Firma|Fa\.)\s+(?P<n>(?:[^,;:()]|(?<=-),){2,100}?)" + _ENDE_NAME)
+              r"\bals\b|\bwird\b|\bwerden\b|\bhat\b|" + _NICHT_NACH_KUERZEL + r"(?<!\b[A-ZÄÖÜ])(?<!\bu)(?<!\s)\.(?:\s|$)|$))")
+# Befund 17.12.2026 (Halle-RIS: „an das Unternehmen pmp INFRA GmbH aus Erfurt“ → „INFRA GmbH“, „an das Unternehmen Unify Software and
+# Solutions GmbH & Co.KG aus München“ → „Solutions GmbH & Co.KG“): „an das Unternehmen“ leitet den Namen ein wie „Firma“, wenn ein groß
+# geschriebenes Wort (bzw. nach einem kurzen kleinen Wort wie „pmp“) folgt – nicht „… ist das Unternehmen als fachkundig bekannt“
+FIRMA = re.compile(r"(?:\b(?:Firma|Fa\.)\s+|(?<=\ban\sdas\s)Unternehmen\s+(?=[A-ZÄÖÜ0-9]|[a-zäöü]{2,8}\s+[A-ZÄÖÜ0-9]))"
+                   r"(?P<n>(?:[^,;:()]|(?<=-),){2,100}?)" + _ENDE_NAME)
 BUERO = re.compile(r"\b(?P<n>(?:(?:Ingenieur|Planungs|Architektur|Architekten|Vermessungs|Landschaftsarchitektur|Stadtplanungs|Sachverständigen)"
                    r"(?:büro|gesellschaft|gemeinschaft)|Ing\.\s*Büro|(?<=das\s)Büro|(?<=dem\s)Büro)\s+[^,;:()]{2,80}?)" + _ENDE_NAME)
-_RF = (r"(?:GmbH\s*&\s*Co\.?\s*KG|GmbH|gGmbH|mbH|Aktiengesellschaft|AG|KGaA|KG|OHG|e\.\s?K\.|eGbR|GbR|UG\s*\(haftungsbeschränkt\)|UG|"
-       r"PartG\s*mbB|PartGmbB|eG)")
+# Befund 17.12.2026 (Komm.ONE Buchen vo 5047 „… stimmt der Beauftragung des Planer Büros faktorgruen, Schockenriedstraße 4, 70565
+# Stuttgart … zu“): Büro im Genitiv, der klein geschriebene Name direkt dahinter und vor dem Komma der Anschrift. Groß geschriebene
+# Namen lesen die übrigen Muster („des Ingenieurbüros Klaus Weber, 08280 Aue“ → „Ingenieurbüro Klaus Weber“, Stützengrün)
+BUERO_GENITIV = re.compile(r"\bdes\s+(?:(?:Planer|Planungs|Ingenieur|Architektur|Architekten|Landschaftsarchitektur(?:-)?)\s?-?)?[Bb]üros\s+"
+                           r"(?P<n>[a-zäöü][\w&+.'\-]{2,39}(?:\s+[A-ZÄÖÜ][\w&+.'\-]*){0,3})(?=\s*,)")
 # Wörter vor der Rechtsform: groß, Ziffer oder klein mit Großbuchstaben/Ziffer darin („thinkRED GmbH“, „deZem GmbH“, „ahoch4“)
 # Befund 14.12.2026 (OParl-Probelauf): „Institut für nachhaltige Energieversorgung GmbH“ wurde „Energieversorgung GmbH“ – nach „für“ ein
 # klein geschriebenes Beiwort, nur hinter einem Wort wie Institut, Gesellschaft, Zentrum (sonst „Auftrag für neue Kita Müller GmbH“)
@@ -525,7 +562,8 @@ _EINRICHTUNG_FUER = (r"(?=[A-ZÄÖÜ])[\wäöüß\-]*(?:[Ii]nstitut|[Zz]entrum|[
                      r"\s+für\s+(?:(?!(?:die|der|das|den|dem|des|eine?[nmrs]?)\b)[a-zäöüß]{3,}\s+){1,2}")
 # Befund 15.12.2026 (OParl Dresden 176881): „WTU Wasser-, Tiefbau-, Umwelttechnik GmbH“ wurde „Umwelttechnik GmbH“ – Komma nach
 # Bindestrich gehört zum Namen
-RECHTSFORM = re.compile(r"(?P<n>(?:" + _EINRICHTUNG_FUER + r")?(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)(?:(?<=-),)?\s+(?:(?:und|für|der|von|de|&|\+)\s+)?){1,6}"
+# 17.12.2026: auch „and“ („Lendex Security and Consulting GmbH“, Halle-RIS 184356/184382: es blieb „Consulting GmbH“)
+RECHTSFORM = re.compile(r"(?P<n>(?:" + _EINRICHTUNG_FUER + r")?(?:(?:[A-ZÄÖÜ0-9][\w&+.'\-]*|[a-zäöü]+[A-Z0-9][\w&+.'\-]*)(?:(?<=-),)?\s+(?:(?:und|and|für|der|von|de|&|\+)\s+)?){1,6}"
                         + _RF + r")(?![\wäöü])")
 # „… an das IB Mäder Ingenieure, Engen, …“: Name ohne Rechtsform vor „, Ort“ (Vorschlag der Recherche-Sitzung, hier geprüft)
 AN_ORT = re.compile(r"\ban\s+(?:die|den|das)\s+(?P<n>[A-ZÄÖÜ][\w&.'\-]*(?:\s+[A-ZÄÖÜ&][\w&.'\-]*){0,5})\s*,\s*(?=(?:\d{5}\s+)?[A-ZÄÖÜ][a-zäöüß\-]+\b)")
@@ -588,9 +626,14 @@ ORTSNAME = (r"(?:" + _ORT_VORWORT + r"(?=[A-ZÄÖÜ]))?[A-ZÄÖÜ][\wäöüß.\-
             # kein Land in der Klammer („Rotex, Kägiswil (Schweiz)“: der Leser trennte sonst Name und Ort nicht mehr)
             r"|\s*/\s*[A-ZÄÖÜ][\wäöüß.\-]+|\s*\((?!Schweiz|Österreich|Austria|Frankreich|Italien|Polen|Niederlande|Dänemark|Belgien|Tschechien|"
             r"Luxemburg|Spanien|Ungarn|Slowenien|Kroatien|Deutschland|CH\b|AT\b|NL\b|PL\b|DK\b|BE\b|CZ\b|FR\b|IT\b|LU\b)[A-ZÄÖÜ][\wäöüß.\-]+\))?")
-ORT = re.compile(r"^\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag|Inh|Inhaber(?:in)?|In|Im|"
-                 r"Am|An|Auf|Zum|Zur|Niederlassung|NL)\b)(?P<o>(?:D-)?(?:\d{5}\s+)?" + ORTSNAME + r")(?P<danach>\s+\S+)?")
-_STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
+# Befund 17.12.2026 (Halle-RIS 184367 „Firma Ed. Züblin AG, Direktion Bauwerkserhaltung mit Firmensitz in 70567 Stuttgart“ → Ort
+# „Direktion“; 184381 „… GmbH & Co. KG, Niederlassung Berlin aus Berlin“): ein Firmenzusatz („Direktion …“, „Niederlassung …“) ist kein
+# Ort; folgt dahinter „aus“/„in“/„mit Firmensitz in“, gilt der Ort dort. 184366/184372 „… PartGmbB - mit Firmensitz in Dresden“: Strich davor
+_FIRMENZUSATZ = r"(?:Direktion|Niederlassung|Zweigniederlassung|NL|Filiale|Geschäftsbereich|Geschäftsstelle|Bereich|Region|Werk|Standort)"
+ORT = re.compile(r"^(?:\s*,\s*" + _FIRMENZUSATZ + r"\s+[^,;]{1,60}?(?=\s+(?:aus|in|mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in)\s))?(?:\s+[-–](?=\s))?"
+                 r"\s*(?:,\s*|\s+aus\s+|\s+mit\s+(?:Firmen|Geschäfts)?[Ss]itz\s+in\s+|\s+in\s+)(?!(?:Los|Lose|Gewerk|Pos|Position|Nr|Angebot|Auftrag|Inh|Inhaber(?:in)?|In|Im|"
+                 r"Am|An|Auf|Zum|Zur|" + _FIRMENZUSATZ[3:-1] + r")\b)(?P<o>(?:D-)?(?:\d{5}\s+)?" + ORTSNAME + r")(?P<danach>\s+\S+)?")
+_STRASSE = re.compile(r"(?:straße|str\.?|weg|platz|allee|gasse|ring|damm|ufer|pfad|steig)$|^(?:Straße|Strasse|Str\.?|Weg|Platz|Allee|Gasse|Ring)$", re.I)
 BETRAG = re.compile(r"(?:in\s+Höhe\s+von|Angebots(?:preis|summe)\s+(?:von|in\s+Höhe\s+von)|Auftragssumme\s+von|Gesamtpreis\s+von|zu(?:m|\s+einem)\s+"
                     r"(?:Brutto|Netto)?-?(?:Angebots)?(?:preis|betrag|summe)\s+von|von)\s*(?P<b>\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)", re.I)
 _NICHT_NAME = re.compile(r"^(?:der|die|das|den|dem|des|ein|eine|einen|günstigste[nr]?|wirtschaftlichste[nr]?|beauftragte[nr]?|bisherige[nr]?|"
@@ -635,7 +678,8 @@ def _saetze(text: str, trenner: re.Pattern | None = None) -> list[str]:
     ``NAMENSKUERZEL``; „i. H. v.“); ein neuer Beschluss mit Nummer beginnt einen neuen Satz. ``trenner``: weitere Satzgrenzen
     (Muster ohne Gruppen, z. B. ``kommunal_amtsblatt.BESCHLUSS_GRENZE``)."""
     aus: list[str] = []
-    for teil in re.split(r"(?<=[.;])\s+(?=[A-ZÄÖÜ„\"])", text):
+    # 17.12.2026: kein Satzende an einem frei stehenden Punkt („Ingenieurbüro ATELIER . SCHMELZER . WEBER Architekten PartGmbB“, Halle-RIS)
+    for teil in re.split(r"(?<=\S[.;])\s+(?=[A-ZÄÖÜ„\"])", text):
         if aus and (_ABK.search(aus[-1]) or (_ABK_KLEIN.search(aus[-1]) and _ABK_GROSS_DANACH.match(teil))):
             aus[-1] = f"{aus[-1]} {teil}"
         else:
@@ -651,9 +695,19 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
     # 15.12.2026 (Bingen vo 12077, PDF mit Lücke nach Umlauten: „Firma H. u. M. Dä mmtechniken GmbH“, „Bü ro“): Wort wieder zusammen
     name = re.sub(r"(?<=[A-Za-zÄÖÜäöü][äöü]) (?!(?:und|u|für|der|die|das|den|dem|des|von|in|im|aus|mit|zu|zum|zur|an|am|als|bei)\b)(?=[a-zäöüß]{2,})",
                   "", name)
-    ausdruecklich = m.re is FIRMA  # „Firma heiner ranzenberger“: nach „Firma“ zählt auch ein klein geschriebener Name
-    if re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+[a-zäöü]", name):
+    # „Firma heiner ranzenberger“: nach „Firma“ zählt auch ein klein geschriebener Name; ebenso nach „des Planer Büros“ (``BUERO_GENITIV``)
+    ausdruecklich = m.re is FIRMA or m.re is BUERO_GENITIV
+    # 17.12.2026 (Komm.ONE Buchen vo 5044): „Ingenieurbüro für Bauwesen und Umwelttechnik GmbH“ – „für“ mit groß geschriebenem Fach
+    # dahinter gehört zum Namen, wenn er auf die Rechtsform endet (sonst nicht: „Ingenieurbüro für Tiefbau“, Zittau; „Ingenieurbüro für
+    # Gebäudetechnik Thomas Schröder“, Zschopau – dort lesen andere Muster den Namen)
+    if re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+[a-zäöü]", name) and not (
+            re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+für\s+[A-ZÄÖÜ]", name) and re.search(r"\b" + _RF + r"$", name)):
         return None  # „Planungsbüro zwei neue Vergabeverfahren durchzuführen“
+    # 17.12.2026 (Buchen vo 5044 „vergibt den Auftrag an Klinger und Partner – Ingenieurbüro für Bauwesen und Umwelttechnik GmbH, …“):
+    # der Inhabername „X und Partner –“ vor dem Büro gehört zum Namen
+    if (re.match(r"[\wäöüß]*(?:[Bb]üro|gesellschaft)\b", name) and m.start("n") > 0
+            and (v := re.search(r"(?:^|\s)(?P<v>[A-ZÄÖÜ][\w\-]+(?:\s+[A-ZÄÖÜ][\w\-]+)?\s+(?:und|&|\+)\s+Partner)\s+[–-]\s+$", satz[:m.start("n")]))):
+        name = f"{v.group('v')} – {name}"
     name = re.sub(r"^\d{1,2}\.\d{1,2}\.\d{2,4}\s+", "", name)  # „12.11.2026 der GovConnect GmbH“
     # „Bietergemeinschaft“ vor „Bieter“ (10.12.2026: aus „Bietergemeinschaft Omnibus Fischinger GmbH“ wurde „gemeinschaft Omnibus …“)
     # fehler1412c (ratssysteme-allris 160625): auch „an die Mindestbietende Firma Diaplan GmbH“
@@ -661,10 +715,13 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
                   r"(?:Bietergemeinschaft|Bieter(?:in)?\b|Firma\b|Fa\.)?\s*",
                   "", name, flags=re.I)
     name = re.sub(r"^(?:Anbieter(?:in)?|Auftragnehmer(?:in)?|Unternehmen)\s+", "", name)  # Welle 61: „an das Unternehmen AWO SPI GmbH“
+    # 17.12.2026 (ALLRIS Planegg vo 7477, seit die Spans keine Wörter mehr trennen: „mit Unterstützung von Baustein GmbH“ → „Unterstützung
+    # von Baustein GmbH“): ein Verbalsubstantiv mit „von“ davor gehört nicht zum Namen
+    name = re.sub(r"^(?!Stiftung\b|Vereinigung\b)[A-ZÄÖÜ][a-zäöüß]+ung\s+von\s+(?=[A-ZÄÖÜ0-9])", "", name)
     if re.match(r"(?:Planungs)?[Bb]üros?\s+", name) and re.search(r"Ingenieur|Architekt|GmbH|mbH|\bAG\b|\bKG\b|Partner", name):
         name = re.sub(r"^(?:Planungs)?[Bb]üros?\s+", "", name)  # „Büro Sack & Partner GmbH“ → „Sack & Partner GmbH“
     rest = satz[m.end("n"):]
-    if re.search(r"&\s*Co\.?$", name) and (k := re.match(r"\s*KG\b", rest)):
+    if re.search(r"(?:&|\bu\.|\bund)\s*Co\.?$", name) and (k := re.match(r"\s*KG\b", rest)):
         name, rest = f"{name.rstrip('.')}. KG", rest[k.end():]
     if r := _RECHTSFORM_ENDE.match(name):
         name = r.group(1)  # „Gauss Ingenieurtechnik GmbH mit den Leistungsphasen 1 bis 4“
@@ -696,7 +753,7 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
         # Welle 57 (Schömberg): „das Büro ebök mit …“ – nach „Büro“ zählt auch ein klein geschriebenes Wort zum Namen
         ab = 2 if len(woerter) > 1 and re.fullmatch(r"(?i)\w*büro", woerter[0]) else 1
         for i, w in enumerate(woerter[ab:], start=ab):
-            if re.match(r"[a-zäöü]", w) and w not in ("und", "für", "der", "de", "von", "van", "mbH", "gGmbH", "u.", "&") and not re.search(r"[A-Z0-9]", w):
+            if re.match(r"[a-zäöü]", w) and w not in ("und", "and", "für", "der", "de", "von", "van", "mbH", "gGmbH", "u.", "&") and not re.search(r"[A-Z0-9]", w):
                 # Befund 14.12.2026 (OParl-Probelauf): „Kauer in Farbe GmbH“ wurde „Kauer“ mit Ort „Farbe“, „Institut für nachhaltige
                 # Energieversorgung GmbH“ „Institut für“: ein einzelnes kleines Wort, dahinter nur noch groß geschriebene Wörter und die
                 # Rechtsform, gehört zum Namen („Firma Gebr. Stumpp in Balingen“ ohne Rechtsform wird weiter geteilt)
@@ -755,7 +812,7 @@ def _in_saetzen(bereich: str, satz_ok, je_satz: bool = False, trenner: re.Patter
     for satz in _saetze(bereich, trenner):
         if not satz_ok(satz) or keine_vergabe(satz):
             continue
-        for muster in (FIRMA, BUERO, RECHTSFORM, AN_ORT):
+        for muster in (FIRMA, BUERO, BUERO_GENITIV, RECHTSFORM, AN_ORT):
             for m in muster.finditer(satz):
                 n = _name(m, satz)
                 if n is None or any((not je_satz or e.satz == satz) and (kern(n[0]) in kern(e.auftragnehmer) or kern(e.auftragnehmer) in kern(n[0]))
@@ -786,6 +843,11 @@ def alle_auftragnehmer(text: str, titel: str = "") -> list[Ergebnis]:
                 aus.append(e)
     if aus:
         return aus
+    # Befund 17.12.2026 (Komm.ONE Buchen vo 5013, „Beschlussempfehlung: Eine Beschlussempfehlung und der Vergabevorschlag werden im Rahmen
+    # der Sitzung vorgetragen.“): der Gewinner steht noch nicht fest. Im Sachverhalt las der Vergabe-Titel sonst einen Abstimmungspartner
+    # („… mit Vertretern der BRN-Busverkehr, Rhein-Neckar GmbH und den kommunalen Beauftragten …“)
+    if any(VORSCHLAG_IN_SITZUNG.search(a) for a in abschnitte):
+        return []
     locker = not abschnitte or bool(titel and TITEL_VERGABE.search(titel))
     if not locker:
         return _in_saetzen(t[:8000], ENTSCHEIDUNG.search)
@@ -798,6 +860,8 @@ def alle_auftragnehmer(text: str, titel: str = "") -> list[Ergebnis]:
     return _in_saetzen(t[:8000], VERB.search if stark else _vergabe_satz)
 
 
+VORSCHLAG_IN_SITZUNG = re.compile(r"(?:(?:Vergabe|Beschluss)vorschlag\w*|Beschlussempfehlung)\b[^.]{0,120}?\b(?:(?:in|im\s+Rahmen)\s+der\s+\w*[Ss]itzung\s+"
+                                  r"(?:vorgetragen|vorgestellt|bekannt\s*gegeben|nachgereicht|vorgelegt)|als\s+Tischvorlage|nachgereicht)", re.I)
 _TITEL_BESCHAFFUNG = re.compile(r"\b(?:ersatz)?beschaffung\s+(?:eines|einer|von|der|des)\b", re.I)
 _ENTSCHEIDUNG_BESCHAFFUNG = re.compile(r"beschlie(?:ß|ss)t|beschlossen|\bstimm(?:t|en)\b.{0,250}?\bzu\b|zugestimmt", re.I)
 
@@ -895,6 +959,59 @@ def _anschriftenliste(zeilen: Iterable[str], satz: str) -> list[Ergebnis]:
     return aus
 
 
+# Befund 17.12.2026 (Halle-RIS, Nacht 16./17.12.): Lose bzw. Partner je Zeile – „Los 3:“ / „Nagel Landschaftspflege GmbH, Landsberg“ /
+# „40.273,35 €“ (184379: von fünf Unternehmen blieben zwei), „Los 2:“ / „Lendex Security and Consulting GmbH, Kirchplatz 8, 08451
+# Crimmitschau“ (184356), Mehr-Partner-Rahmenvereinbarung „Black Knight GmbH, Hamburger Straße 3, 04129 Leipzig“ je Zeile (184382: dort
+# wurde „08451 Crimmitschau HMS Gruppe GmbH & Co. KG“ mit Ort „Alter“ gelesen). „Halle“ / „(Saale)“ über zwei Zeilen gehört zusammen
+_LOS_MARKE = re.compile(r"^Los\s+\d{1,3}\s*:\s*(?P<rest>.*)$")
+_ANSCHRIFT_ZEILE = re.compile(r"^(?P<n>[^,]{3,120}),\s*[^,]{3,60}?\s\d{1,4}\s?[a-z]?(?:\s*[-–/]\s*\d{1,4}\s?[a-z]?)?,\s*(?P<o>(?:D-)?\d{5}\s+\S.*)$")
+
+
+def _zeilenliste(zeilen: Iterable[str], satz: str) -> list[Ergebnis]:
+    """Unternehmen je Zeile hinter „Los n:“ („Name, Ort“ bzw. „Name, Straße, PLZ Ort“, Betrag dahinter oder auf der nächsten Zeile)
+    oder als Anschrift in einer Zeile („Name, Straße Nr, PLZ Ort“); je Name einmal (siehe oben)."""
+    z = [x for x in zeilen if x]
+    aus: list[Ergebnis] = []
+    for i, zeile in enumerate(z):
+        nach = i + 1
+        if (lm := _LOS_MARKE.match(zeile)) is not None:
+            eintrag = lm.group("rest").strip()
+            if not eintrag and i + 1 < len(z):
+                eintrag, nach = z[i + 1], i + 2
+        elif _ANSCHRIFT_ZEILE.match(zeile):
+            eintrag = zeile
+        else:
+            continue
+        if nach < len(z) and re.fullmatch(r"\([A-ZÄÖÜ][\wäöüß.\-]+\)", z[nach]):
+            eintrag = f"{eintrag} {z[nach]}"  # „06112 Halle“ / „(Saale)“
+        eintrag = _BETRAG_NACH_NAME.sub("", eintrag).strip(" ,;")
+        teile = [t.strip() for t in eintrag.split(",")]
+        if len(teile) < 2:
+            continue
+        name = re.sub(r"^(?:Firma|Fa\.)\s+", "", teile[0])
+        plz_ort = next((t for t in teile[1:] if re.match(r"(?:D-)?\d{5}\s+[A-ZÄÖÜ]", t)), None)
+        ort = plz_ort or (teile[1] if len(teile) == 2 and re.fullmatch(ORTSNAME, teile[1]) else None)
+        if ort is None or len(name) < 3 or not re.search(r"[A-Za-zÄÖÜäöüß]{2}", name) or _NICHT_NAME.match(name) or _STRASSE_ZEILE.match(name):
+            continue
+        if name not in [e.auftragnehmer for e in aus]:
+            aus.append(Ergebnis(name, ort, None, satz))
+    return aus
+
+
+# Befund 17.12.2026 (Halle-RIS 184350 AWO SPI „Los 1 … 279.984,61 € … Los 2 … 65.364,97 € … Die Gesamtbruttosumme beträgt 345.349,58 €“,
+# 184371 Telekom „Die Gesamtauftragssumme für die o. g. Lose beträgt 1.151.672,11 €“): ein Unternehmen für mehrere Lose – der Wert war
+# der erste Betrag (Los 1). Nennt der Beschluss die Gesamtsumme ausdrücklich („… beträgt …“), gilt sie. Nicht „erhöht sich die
+# Gesamtauftragssumme … von bisher … auf …“ (Nachtrag 184349: der Wert ist der des Nachtrags)
+_GESAMTSUMME = re.compile(r"Gesamt(?:brutto|netto|auftrags)?summe\b[^€]{0,80}?\bbeträgt\s+(?P<b>\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*(?:€|EUR\b|Euro\b)")
+
+
+def gesamtsumme(beschluss: str, betrag: float | None) -> float | None:
+    """Ausdrücklich genannte Gesamtsumme des Beschlusses (siehe oben), sonst ``betrag``."""
+    if (m := _GESAMTSUMME.search(beschluss)) is not None:
+        return float(m.group("b").replace(".", "").replace(",", "."))
+    return betrag
+
+
 def block_titel(b: Block) -> str:
     """Gegenstand des Blocks ohne vorangestelltes „Vergabebeschluss:“."""
     return re.sub(r"^(?:Vergabe)?beschluss\s*:\s*", "", b.kopf, flags=re.I).strip() or b.kopf
@@ -918,6 +1035,9 @@ def sammel_auftragnehmer(b: Block) -> list[Ergebnis]:
     # Mehrere Partner als Anschriftenliste (Name / Straße / PLZ Ort): vollständiger als die Sätze; der Satz mit dem Vergabe-Wort gilt
     # als Beschluss
     satz = next((s for s in _saetze(b.beschluss) if _SAMMEL_VERB.search(s)), None)
+    zeilen = _zeilenliste(b.beschluss_zeilen, satz[:600]) if satz else []
+    if len(zeilen) >= 2:
+        return zeilen
     liste = _anschriftenliste(b.beschluss_zeilen, satz[:600]) if satz else []
     if len(liste) >= 2:
         return liste
@@ -927,18 +1047,23 @@ def sammel_auftragnehmer(b: Block) -> list[Ergebnis]:
 # --- Parser ------------------------------------------------------------------------------------------------------------
 
 
-def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
+def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, *, kennung: str = KENNUNG,
+                             nach_host: dict[str, Stelle] | None = None, **_) -> Bekanntmachung:
+    """``kennung``/``nach_host``: andere Quelle mit eigener Liste (17.12.2026, ``ratssysteme-kommone``). Auftraggeber ist bei
+    ``Stelle.mandant`` der Mandant aus ``eintrag.json`` (Kalenderzeile), sonst ``Stelle.name``."""
     meta, pdf, top = entbuendeln(rohdaten)
-    stelle = NACH_HOST.get(meta["host"])
+    stelle = (NACH_HOST if nach_host is None else nach_host).get(meta["host"])
     if stelle is None:
-        raise ValueError(f"{KENNUNG}: {meta['host']} ist keine angebundene Stelle")
+        raise ValueError(f"{kennung}: {meta['host']} ist keine angebundene Stelle")
+    if stelle.mandant and meta.get("mandant"):
+        stelle = replace(stelle, name=meta["mandant"])
     if meta.get("block"):
-        return _bekanntmachung_block(rohdaten, meta, pdf, stelle, abgerufen_am)
+        return _bekanntmachung_block(rohdaten, meta, pdf, stelle, abgerufen_am, kennung)
     titel = meta["titel"]
     text = text_des_eintrags(pdf, top)
     alle = alle_auftragnehmer(text, titel)
     if not alle:
-        raise ValueError(f"{KENNUNG}: {meta['quell_id']} ohne Auftragnehmer im Beschluss(vorschlag)")
+        raise ValueError(f"{kennung}: {meta['quell_id']} ohne Auftragnehmer im Beschluss(vorschlag)")
     e = alle[0]
     kopf = [f"Beauftragtes Unternehmen: {x.auftragnehmer}" + (f", {x.ort}" if x.ort else "") for x in alle]
     kopf += [f"Beschluss: {s}" for s in dict.fromkeys(x.satz for x in alle)]
@@ -949,7 +1074,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     ordnung = h.vergabeordnung(fliesstext(text)[:3000])
     return h.bekanntmachung(
         rohdaten,
-        quelle=KENNUNG,
+        quelle=kennung,
         quell_id=meta["quell_id"],
         quell_url=meta.get("vo_url") or meta["sitzung_url"],
         abgerufen_am=abgerufen_am,
@@ -968,17 +1093,18 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     )
 
 
-def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle: Stelle, abgerufen_am: datetime) -> Bekanntmachung:
+def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle: Stelle, abgerufen_am: datetime,
+                          kennung: str = KENNUNG) -> Bekanntmachung:
     """Ein Block einer Sammel-Bekanntgabe (Welle 61): Titel = Gegenstand, Volltext = der Block. Kein Veröffentlichungsdatum (der Tag
     der Bekanntgabe-Sitzung und der Beschlusstag stehen im Volltext, Nutzerentscheidung 05.12.2026)."""
     if pdf is None:
-        raise ValueError(f"{KENNUNG}: {meta['quell_id']} ohne Bekanntgabe-PDF")
+        raise ValueError(f"{kennung}: {meta['quell_id']} ohne Bekanntgabe-PDF")
     b = next((x for x in sammel_bloecke(pdf_text(pdf, SAMMEL_SEITEN)) if x.nummer == meta["block"]), None)
     if b is None:
-        raise ValueError(f"{KENNUNG}: {meta['quell_id']}: Block „zu {meta['block']}“ nicht im PDF")
+        raise ValueError(f"{kennung}: {meta['quell_id']}: Block „zu {meta['block']}“ nicht im PDF")
     alle = sammel_auftragnehmer(b)
     if not alle:
-        raise ValueError(f"{KENNUNG}: {meta['quell_id']} ohne Auftragnehmer im Beschluss")
+        raise ValueError(f"{kennung}: {meta['quell_id']} ohne Auftragnehmer im Beschluss")
     e, titel = alle[0], block_titel(b)
     vom = re.search(r"\bvom\s+(\d{1,2}\.\d{1,2}\.\d{4})", meta.get("bekanntgabe_titel") or "")
     kopf = [f"Beauftragtes Unternehmen: {x.auftragnehmer}" + (f", {x.ort}" if x.ort else "") for x in alle]
@@ -991,7 +1117,7 @@ def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle
     ordnung = h.vergabeordnung(b.beschluss[:3000])
     return h.bekanntmachung(
         rohdaten,
-        quelle=KENNUNG,
+        quelle=kennung,
         quell_id=meta["quell_id"],
         quell_url=meta.get("vo_url") or meta["sitzung_url"],
         abgerufen_am=abgerufen_am,
@@ -1001,7 +1127,7 @@ def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle
         referenznummer=block_referenz(b),
         vergabeordnung=ordnung,
         auftragsart=wb._auftragsart(ordnung, titel, e.satz),
-        auftragswert=e.betrag if len(alle) == 1 else None,  # mehrere Lose/Auftragnehmer: kein gemeinsamer Wert
+        auftragswert=gesamtsumme(b.beschluss, e.betrag) if len(alle) == 1 else None,  # mehrere Lose/Auftragnehmer: kein gemeinsamer Wert
         veroeffentlicht_am=None,
         volltext=volltext,
         volltext_quelle="pdf",
@@ -1013,8 +1139,8 @@ def _bekanntmachung_block(rohdaten: bytes, meta: dict, pdf: bytes | None, stelle
 # --- Adapter -----------------------------------------------------------------------------------------------------------
 
 
-def _monate(bis: date) -> list[tuple[int, int]]:
-    j, m = START
+def _monate(bis: date, start: tuple[int, int] = START) -> list[tuple[int, int]]:
+    j, m = start
     aus = []
     while (j, m) <= (bis.year, bis.month):
         aus.append((j, m))
@@ -1041,6 +1167,10 @@ class RatssystemeAdapter(h.ListenAdapter):
     abschnitte_einzeln = True
     # Eine Sitzung ohne Vergabe ist erledigt (kein „leer“, das jede Nacht neu geladen würde)
     leer_ist_fertig = True
+    # 17.12.2026: eigene Liste und erster Monat (``ratssysteme_kommone.KommoneAdapter`` liest Komm.ONE); None: ``STELLEN``/``START``
+    # des Moduls, beim Aufruf gelesen
+    stellen: tuple[Stelle, ...] | None = None
+    start: tuple[int, int] | None = None
 
     def __init__(self, *a, **k) -> None:
         super().__init__(*a, **k)
@@ -1048,10 +1178,22 @@ class RatssystemeAdapter(h.ListenAdapter):
         self._gesehen: set[str] = set()  # Vorlagen dieses Laufs (Ausschuss und Rat)
         self._status = None
         self._fertig: set[str] = set()  # erledigte Sitzungen und Monate
+        self._eigene_nach_host = {s.host: s for s in self.stellen} if self.stellen is not None else None
+
+    @property
+    def _nach_host(self) -> dict[str, Stelle]:
+        eigene = getattr(self, "_eigene_nach_host", None)  # Tests bauen den Adapter auch ohne ``__init__``
+        return NACH_HOST if eigene is None else eigene
+
+    def _liste(self) -> tuple[Stelle, ...]:
+        return STELLEN if self.stellen is None else self.stellen
+
+    def _stelle(self, url: str) -> Stelle:
+        return stelle_der_url(url, self.stellen)
 
     def _get(self, url: str):
         """Abruf über den Abrufer (Abstand je Host, robots.txt); zusätzlich Abstand über alle Hosts derselben Gruppe."""
-        stelle = stelle_der_url(url)
+        stelle = self._stelle(url)
         if stelle.gruppe:
             uhr = getattr(self.abrufer, "uhr", time.monotonic)
             rest = self.abrufer.mindestabstand - (uhr() - self._gruppe_zuletzt.get(stelle.gruppe, -1e9))
@@ -1064,7 +1206,8 @@ class RatssystemeAdapter(h.ListenAdapter):
         # Monat für Monat über alle Stellen: aufeinanderfolgende Anfragen gehen an verschiedene Server
         self._nachholen: list[str] = []
         self._letzter_versuch: set[str] = set()
-        yield from [monats_url(s, j, m) for j, m in _monate(h.heute_berlin()) for s in STELLEN]
+        monate = _monate(h.heute_berlin()) if self.start is None else _monate(h.heute_berlin(), self.start)
+        yield from [monats_url(s, j, m) for j, m in monate for s in self._liste()]
         # Befund 15.12.2026 (Nachtlauf 14.12.): digitalfabrix-Kalender, die auch nach der Pause 404 melden, ein letztes Mal am Ende
         while self._nachholen:
             abschnitt = self._nachholen.pop(0)
@@ -1072,7 +1215,7 @@ class RatssystemeAdapter(h.ListenAdapter):
             yield abschnitt
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
-        stelle = stelle_der_url(abschnitt)
+        stelle = self._stelle(abschnitt)
         q = parse_qs(urlsplit(abschnitt).query)
         jahr, monat = int(q["__cjahr"][0]), int(q["__cmonat"][0])
         schluessel = monat_schluessel(stelle, jahr, monat)
@@ -1092,15 +1235,20 @@ class RatssystemeAdapter(h.ListenAdapter):
                 return
         h.antwort_pruefen(antwort, f"Kalender {abschnitt}")
         heute = h.heute_berlin()
-        vergangen = [s for s in sitzungen(antwort.content, abschnitt) if s.tag < heute]
+        vergangen = [s for s in sitzungen(antwort.content, abschnitt, stelle.mandant) if s.tag < heute and self._sitzung_lesen(s)]
         if self._status is not None and monat_abgeschlossen(jahr, monat, heute) and all(
                 f"{stelle.host}/si/{s.ksinr}" in self._fertig for s in vergangen):
             self._status.fortschritt_setzen(self.kennung, schluessel, "fertig", 0)
             self._fertig.add(schluessel)
         yield [h.Eintrag(schluessel=f"{stelle.host}/si/{s.ksinr}",
                          daten={"host": stelle.host, "ksinr": s.ksinr, "tag": s.tag.isoformat(), "gremium": s.gremium,
-                                "url": sitzungs_url(stelle, s.ksinr), "quell_id_aus_detail": True})
+                                "url": sitzungs_url(stelle, s.ksinr), "quell_id_aus_detail": True,
+                                **({"mandant": s.mandant} if s.mandant else {})})
                for s in vergangen]
+
+    def _sitzung_lesen(self, s: Sitzung) -> bool:
+        """Ob eine Sitzung des Kalenders gelesen wird (Komm.ONE: nicht die Mandanten, die eine andere Stelle schon liest)."""
+        return True
 
     def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
         self._status = status
@@ -1113,7 +1261,7 @@ class RatssystemeAdapter(h.ListenAdapter):
         antwort = self._get(d["url"])
         h.antwort_pruefen(antwort, f"Sitzung {auftrag.schluessel}")
         aus = []
-        stelle = NACH_HOST[d["host"]]
+        stelle = self._nach_host[d["host"]]
         for p in punkte(antwort.content, d["url"]):
             if stelle.sammel and ist_sammel(p):
                 aus += self._sammel_rohdateien(d, p, self._gesehen)
@@ -1128,14 +1276,13 @@ class RatssystemeAdapter(h.ListenAdapter):
                 aus.append(roh)
         return aus
 
-    @staticmethod
-    def _qid(d: dict, p: Punkt) -> str:
-        host = NACH_HOST[d["host"]].host
+    def _qid(self, d: dict, p: Punkt) -> str:
+        host = self._nach_host[d["host"]].host
         return f"{host}/vo/{p.kvonr}" if p.kvonr else f"{host}/si/{d['ksinr']}/{p.nummer.replace(' ', '')}"
 
     def _rohdatei(self, d: dict, p: Punkt) -> Rohdatei | None:
         """TOP-Seite und Vorlage-PDF eines Kandidaten; None, wenn die Regeln keinen Auftragnehmer finden."""
-        stelle, qid = NACH_HOST[d["host"]], self._qid(d, p)
+        stelle, qid = self._nach_host[d["host"]], self._qid(d, p)
         top = None
         if p.to_url:  # TOP-Seite mit Beschlusstext
             a = self._get(p.to_url)
@@ -1154,14 +1301,15 @@ class RatssystemeAdapter(h.ListenAdapter):
         if (pdf is None and top is None) or auftragnehmer(text_des_eintrags(pdf, top), p.titel) is None:
             return None  # kein Auftragnehmer im Beschluss(vorschlag): keine Bekanntmachung
         meta = {"quell_id": qid, "host": stelle.host, "titel": p.titel, "nummer": p.nummer, "vo_nr": p.vo_nr, "vo_url": p.vo_url,
-                "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"], "gremium": d["gremium"], "sitzung_url": d["url"]}
+                "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"], "gremium": d["gremium"], "sitzung_url": d["url"],
+                **({"mandant": d["mandant"]} if d.get("mandant") else {})}
         return Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf, top), dateiname=self.dateiname(qid),
                         quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"]))
 
     def _sammel_rohdateien(self, d: dict, p: Punkt, gesehen: set[str] | None) -> list[Rohdatei]:
         """Sammel-Bekanntgabe (Welle 61): Vorlage-PDF in Blöcke teilen, je Block mit Auftragnehmer eine Rohdatei (Quell-ID der Vorlage
         bzw. des Punkts plus Block-Nummer). ``gesehen``: Quell-IDs, die übergangen und ergänzt werden (None: alle, Golden-Prüfung)."""
-        stelle, basis = NACH_HOST[d["host"]], self._qid(d, p)
+        stelle, basis = self._nach_host[d["host"]], self._qid(d, p)
         dateien = list(p.dateien)
         if not dateien and p.vo_url:
             a = self._get(p.vo_url)
@@ -1183,7 +1331,7 @@ class RatssystemeAdapter(h.ListenAdapter):
                 gesehen.add(qid)
             meta = {"quell_id": qid, "host": stelle.host, "titel": block_titel(b), "block": b.nummer, "bekanntgabe_titel": p.titel,
                     "nummer": p.nummer, "vo_nr": p.vo_nr, "vo_url": p.vo_url, "to_url": p.to_url, "datei_url": datei, "sitzung": d["tag"],
-                    "gremium": d["gremium"], "sitzung_url": d["url"]}
+                    "gremium": d["gremium"], "sitzung_url": d["url"], **({"mandant": d["mandant"]} if d.get("mandant") else {})}
             aus.append(Rohdatei(quell_id=qid, version=1, inhalt=buendel(meta, pdf), dateiname=self.dateiname(qid),
                                 quell_url=p.vo_url or d["url"], tag=date.fromisoformat(d["tag"])))
         return aus
@@ -1194,8 +1342,8 @@ class RatssystemeAdapter(h.ListenAdapter):
         dieselbe Rohdatei wie im Lauf. Nur Quell-IDs mit Vorlage."""
         m = QUELL_ID.match(qid)
         if m is None or m["art"] != "vo":
-            raise ValueError(f"{KENNUNG}: Golden-Prüfung nur für Quell-IDs mit Vorlage, nicht {qid!r}")
-        stelle = NACH_HOST[m["host"]]
+            raise ValueError(f"{self.kennung}: Golden-Prüfung nur für Quell-IDs mit Vorlage, nicht {qid!r}")
+        stelle = self._nach_host[m["host"]]
         kvonr, _, block = m["nr"].partition("/")  # Welle 61: Block einer Sammel-Bekanntgabe „<kvonr>/<Nummer>“
         url = f"{stelle.basis}{stelle.beratungen}.{stelle.ext}?__kvonr={kvonr}"
         antwort = self._get(url)
@@ -1223,14 +1371,14 @@ class RatssystemeAdapter(h.ListenAdapter):
     def einzel_url(self, qid: str, version: int | None = None) -> str:
         m = QUELL_ID.match(qid)
         if m is None:
-            raise ValueError(f"{KENNUNG}: Quell-ID {qid!r} unbekannter Form")
+            raise ValueError(f"{self.kennung}: Quell-ID {qid!r} unbekannter Form")
         art, nr = m["art"], m["nr"]
-        stelle = NACH_HOST[m["host"]]
+        stelle = self._nach_host[m["host"]]
         nr = nr.split("/")[0]  # Welle 61: Block einer Sammel-Bekanntgabe („<kvonr>/<Nummer>“) bzw. Punkt der Sitzung
         return f"{stelle.basis}vo0050.{stelle.ext}?__kvonr={nr}" if art == "vo" else sitzungs_url(stelle, nr)
 
     def gesamtzahl(self) -> tuple[int, str, int]:
-        return 0, f"Ratssysteme (SessionNet), {len(STELLEN)} Systeme: keine Gesamtzahl (Vergaben nur über die Tagesordnungen)", 0
+        return 0, f"Ratssysteme (SessionNet), {len(self._liste())} Systeme: keine Gesamtzahl (Vergaben nur über die Tagesordnungen)", 0
 
     @classmethod
     def parse(cls, rohdaten: bytes, abgerufen_am: datetime, quell_url: str, **kwargs) -> Bekanntmachung:

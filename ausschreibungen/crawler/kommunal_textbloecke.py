@@ -132,6 +132,43 @@ class Liste:
     # Befund 15.12.2026 (Weissach im Tal): (Regex auf den Text des Eintrags, Art), vor ``art`` und ``art_muster``; die erste passende
     # Regel gilt. Dieselbe Liste trägt Ankündigungen und, mit „Vergabe an: <Firma>“ nachgetragen, vergebene Aufträge
     art_text: tuple[tuple[str, str], ...] = ()
+    # Befund 17.12.2026 (Schrozberg, Neuenstadt, Weilheim an der Teck, Trochtelfingen; 98 Vergaben der Nacht 16./17.12. ohne Auftragnehmer):
+    # Beschriftungen, deren Wert das beauftragte Unternehmen ist („Firma: Fa. Meyer Landschaftsbau GmbH, Weihenzell“, „Unternehmen:“ /
+    # „Algeco GmbH, Max-Planck-Straße 15, 72800 Eningen u. A.“); die erste mit Wert gilt
+    unternehmen: tuple[str, ...] = ()
+    # (Regex auf die Zeile, ab der gesucht wird, oder None; Regex auf eine Zeile mit Gruppe ``n`` bzw. ``n2`` = Unternehmen): je Treffer ein
+    # Unternehmen, die Postleitzahl mit Ort aus den nächsten Zeilen (Trochtelfingen: Tabelle „Auftragsgegenstand | Name des beauftragten
+    # Unternehmens“, Winterdienst „- Bart Bau GbR, Am Kressenberg 16, 72818 Trochtelfingen“; Weilheim: Zeile „Sindlinger GmbH, 73235 …“)
+    unternehmen_zeile: tuple[tuple[str | None, str], ...] = ()
+
+
+def unternehmen_zeilen(liste: Liste, z: list[str]) -> list[str]:
+    """„Beauftragtes Unternehmen: …“ je Unternehmen aus ``unternehmen`` und ``unternehmen_zeile`` (siehe ``Liste``); leer ohne Treffer."""
+    aus: list[str] = []
+    for muster in liste.unternehmen:
+        if (w := wert(z, muster)) and re.search(r"[A-Za-zÄÖÜäöü]{2}", w):
+            aus.append(w.strip(" ,;"))
+            break
+    for ab, muster in liste.unternehmen_zeile:
+        rx = re.compile(muster)
+        start = next((i + 1 for i, x in enumerate(z) if re.search(ab, x)), None) if ab else 0
+        if start is None:
+            continue
+        for i in range(start, len(z)):
+            if (m := rx.match(z[i])) is None:
+                continue
+            name = (m.groupdict().get("n") or m.groupdict().get("n2") or "").strip(" ,;-–")
+            if not name:
+                continue
+            if not re.search(r"\b\d{5}\s+\S", name):
+                for folge in z[i + 1:i + 4]:
+                    if rx.match(folge):
+                        break
+                    if re.match(r"(?:D-)?\d{5}\s+[A-ZÄÖÜ]", folge):
+                        name = f"{name}, {folge.strip()}"
+                        break
+            aus.append(name)
+    return [f"Beauftragtes Unternehmen: {n}" for n in dict.fromkeys(aus)]
 
 
 @dataclass(frozen=True)
@@ -764,7 +801,8 @@ STELLEN: tuple[Stelle, ...] = (
         art=_P),)),
     # 160 Belgern-Schildau: Ausschreibung mit Link zu evergabe.de (Titel = Linktext), Vergabe-ID/-nummer, Ort + Datum am
     # Ende; der Verkauf von Hackschnitzel hat keinen Plattform-Link und fällt weg. 16.12.2026: neuer NOLIS-Auftritt, die Seite gibt HTTP
-    # 404, jede Adresse führt auf eine Vorschaltseite („Neuer Internetauftritt …“) – nicht umgangen, siehe docs/sperren.md
+    # 404, jede Adresse führt auf eine Vorschaltseite („Neuer Internetauftritt …“). 17.12.2026: reine Hinweisseite, der neue Auftritt
+    # hat keine Vergabeseite – Liste entfallen (``ENTFALLENE_LISTEN``), Stelle bleibt für den Reparse
     Stelle("belgernschildau.de", "Stadt Belgern-Schildau", "SN", (Liste(
         "/seite/303905/ausschreibungen.html", r'<p class="tiny_p"><a href="https://login\.evergabe\.de', art=_A),)),
     # 172 Elsfleth: Sammelbekanntmachung, je Maßnahme ein Absatz mit fetter Überschrift (Sportanlage, Feuerwehr, Schützenweg);
@@ -2146,26 +2184,29 @@ STELLEN: tuple[Stelle, ...] = (
     # „Beschränkte Ausschreibungen“ darüber sind zurzeit leer bzw. eine Datei (WP File Download) und bleiben außen vor
     Stelle("schrozberg.de", "Stadt Schrozberg", "BW", (Liste(
         "/ausschreibungen/", r"Firma", tabelle=True, bereich=(r">\s*Aktuelle Vergaben\s*</h2>", r"<h2\b|</main>|<footer"), titel=(r"Gewerk",),
-        titel_vorspann=r"Vergabe\s+", pflicht=r"^Firma:\s*\S", art=_V, auftraggeber=()),), www=False),
+        titel_vorspann=r"Vergabe\s+", pflicht=r"^Firma:\s*\S", art=_V, auftraggeber=(), unternehmen=(r"Firma",)),), www=False),
     # Neuenstadt am Kocher „Vergaben“ (TYPO3, Befund 16.12.2026): je Auftrag Absätze Ansprechpartner, Vergabeverfahren,
     # Auftragsgegenstand, Ort der Ausführung, Unternehmen, getrennt durch eine Sternchenzeile; kein Datum. Aufträge des Zweckverbands
     # Wasserversorgung Unteres Kochertal stehen mit auf der Seite
     Stelle("neuenstadt.de", "Stadt Neuenstadt am Kocher", "BW", (Liste(
         "/buergerservice-verwaltung/ausschreibungen-vergabe/vergaben", r"<p>\s*<strong>\s*Ansprechpartner\s*(?:</strong>\s*)?:",
         bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), ende=r"<p>\s*\*{10,}", titel=(r"Auftragsgegenstand",), pflicht=r"^Unternehmen\s*:",
-        art=_V, auftraggeber=(),
+        art=_V, auftraggeber=(), unternehmen=(r"Unternehmen",),
         auftraggeber_text=((r"Zweckverband Wasserversorgung Unteres Kochertal", "Zweckverband Wasserversorgung Unteres Kochertal"),)),)),
     # Weilheim an der Teck „Informationen über vergebene öffentliche Aufträge“ (TYPO3, Befund 16.12.2026): je Auftrag eine hervorgehobene
     # Zeile mit dem Gegenstand, darunter Unternehmen und Ausführungszeitraum (kein Datum der Veröffentlichung)
     Stelle("weilheim-teck.de", "Stadt Weilheim an der Teck", "BW", (Liste(
         "/rathaus-gemeinderat/ausschreibungen/informationen-ueber-vergebene-oeffentliche-auftraege", r'<p>\s*<span class="text-highlight">',
-        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_nachspann=r"\s*:\s*$", art=_V, auftraggeber=()),)),
+        bereich=(r"TYPO3SEARCH_begin", r"TYPO3SEARCH_end"), titel_nachspann=r"\s*:\s*$", art=_V, auftraggeber=(),
+        unternehmen_zeile=((None, r"^(?P<n>[^:]{3,120},\s*\d{5}\s+[A-ZÄÖÜ][^:]*)$"),)),)),
     # Trochtelfingen „vergebene Aufträge“ (cEasy ohne cNews-Liste, wie Stadtwerke Metzingen hier; Befund 16.12.2026): Aufklappliste wie
     # Reutlingen, Kopf = Maßnahme, darin „Dokumentation nach § 20 Abs. 3 VOB/A“ mit Auftraggeber, Verfahren, Auftragsgegenstand und
     # beauftragtem Unternehmen bzw. einer Tabelle Gewerk | Unternehmen. Kein Datum. Die Ausschreibungen stehen auf vergabeportal-bw.de
     Stelle("trochtelfingen.de", "Stadt Trochtelfingen", "BW", (Liste(
         "/de/Rathaus/Aktuelles/vergebene-Auftraege-", r'<div\b[^>]*class="cCore_swapList ', bereich=(r"<h1>vergebene Auftr", r"</article>|</main>"),
-        titel_html=r'class="cCore_swapListHeadline">(.*?)</label>', art=_V, auftraggeber=()),)),
+        titel_html=r'class="cCore_swapListHeadline">(.*?)</label>', art=_V, auftraggeber=(),
+        unternehmen_zeile=((r"^Auftragsgegenstand\s*:\s*Name des beauftragten Unternehmens\s*$", r"^[^:]{3,80}:\s+(?P<n2>[A-ZÄÖÜ0-9].*)$"),
+                           (None, r"^[-–]\s*(?P<n>[^,:]{3,80},[^:]*\b\d{5}\s+[A-ZÄÖÜ].*)$"))),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -2303,6 +2344,12 @@ def listen_der_quell_id(qid: str) -> list[tuple[Stelle, Liste]]:
 ENTFALLENE_LISTEN = frozenset({
     "https://www.stadtwerke-nordhausen.de/entsorgung/suedharzwerke/auftragsvergabe",
     "https://www.stadtwerke-nordhausen.de/verkehr/parken/auftragsvergabe",
+    # Befund 17.12.2026 (Freigabe des Nutzers 17.12. zum Überspringen der Hinweisseite): Belgern-Schildau hat einen neuen NOLIS-Auftritt,
+    # die alte Seite antwortet HTTP 404 („Datei nicht gefunden“, ohne Weiterleitung). Die Vorschaltseite („Neuer Internetauftritt
+    # der Stadt Belgern-Schildau“, Link „Zur aufgerufenen Seite »“ mit ``?vs=1``) ist eine reine Hinweisseite ohne Bot-Prüfung;
+    # Navigation und Schnellzugriffe der neuen Startseite führen keine Seite für Ausschreibungen oder Vergaben mehr
+    # (Wirtschaft & Bauen: nur Publizitätspflichten, Abwasser, Projekt „ANK TABS“). Ein Eintrag im Bestand (zuletzt 21.11.)
+    "https://www.belgernschildau.de/seite/303905/ausschreibungen.html",
 })
 
 
@@ -2432,6 +2479,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     verfahren = wb._verfahren(wert(z, VERFAHREN_LABEL), text[:1500])
     ordnung = h.vergabeordnung(text[:1500])
     frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin") if art == _A else None
+    an = unternehmen_zeilen(liste, z) if art == _V else []  # 17.12.2026: beauftragte Unternehmen ohne allgemeine Beschriftung
     return h.bekanntmachung(
         rohdaten,
         quelle=QUELLE_NACH_HOST.get(stelle.host, KENNUNG),
@@ -2449,7 +2497,7 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         auftragsart=wb._auftragsart(ordnung, titel, text[:800]),
         angebotsfrist=frist,
         veroeffentlicht_am=veroeffentlichung(z, liste.datum_muster, stelle.host, veroeffentlicht_am, lang=liste.datum_lang),
-        volltext=text,
+        volltext="\n".join([text, *an]) if an else text,  # am Ende: davor stehende Zeilen („Datum:“, „Ansprechpartner:“) hingen sonst am Namen
         volltext_quelle="seite",
         bundesland=stelle.land,
         land="DE",

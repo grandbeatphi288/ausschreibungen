@@ -280,6 +280,8 @@ AKKORDEON = re.compile(rb'<div\b[^>]*\bclass="[^"]*\bsingleview\s+accordion\b')
 # Befund 13.12.2026 (lkjl.de seit Nachtlauf 11./12.12.): ohne Artikel steht statt des Akkordeons nur das Modul
 # „btp_article … view-singleview_no_result“ mit „<h3>Keine Daten gefunden ...</h3>“ – leere Liste, kein Umbau
 ARTIKEL_LEER = re.compile(rb'\bview-singleview_no_result\b[^>]*>.{0,800}?<h3>\s*Keine Daten gefunden', re.S)
+# 17.12.2026: eine leere Artikelliste kommt bei lkjl.de mit HTTP 404, aber als vollständige Seite (Titel, Hauptbereich)
+LEER_MIT_404 = re.compile(rb"<main\b", re.I)
 # Befund 15.12.2026 (Weischlitz): Artikel in der Einzelansicht ohne Akkordeon („row singleview mb-2“)
 EINZELANSICHT = re.compile(rb'<div\b[^>]*\bclass="[^"]*\bsingleview\b')
 # Befund 15.12.2026 (Vorharz): Freitext-Modul im Hauptbereich, darin die Tabelle aus dem Seiteneditor; ein Block je Vergabe ab
@@ -559,6 +561,11 @@ class KommunalGeocmsAdapter(h.ListenAdapter):
 
     def _seite(self, url: str) -> bytes:
         antwort = self.abrufer.get(url)
+        if antwort.status_code == 404 and antwort.content and LEER_MIT_404.search(antwort.content) and ARTIKEL_LEER.search(antwort.content):
+            # Befund 17.12.2026 (lkjl.de, Nachtlauf 16.12. „HTTP 404“): Die Seite „Vergaben und Ausschreibungen“ besteht weiter
+            # (Menüpunkt, /de/vergaben_ausschreibungen.html leitet dorthin), GeoCMS liefert sie aber mit Status 404, solange das
+            # Artikelmodul nichts zeigt („Keine Daten gefunden ...“). Vollständige Seite ohne Artikel: leere Liste, kein Fehler
+            return antwort.content
         h.antwort_pruefen(antwort, f"Vergabeseite {url}")
         return antwort.content
 

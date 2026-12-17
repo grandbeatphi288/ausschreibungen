@@ -30,6 +30,7 @@ die Abrufe je Kalendertag (Tabelle ``tagesabrufe``); ist das Budget erreicht, gi
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -44,10 +45,17 @@ SPERRE_403_FOLGE = 3
 # 2 POST + 12 Detailseiten, Validierung mit 5 Golden-Seiten + 2 POST) am 15.12. ab 09:40 keine Verbindung mehr an – die
 # Grenze gilt je Tag oder länger, nicht je Lauf. Höchstens so viele Abrufe je Kalendertag (deutsche Zeit) über alle
 # Quellen, Prozesse und Validierungen, die das Gedächtnis teilen; jeder Versuch zählt, auch Wiederholungen und die Probe.
-TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12}
+# Komm.ONE-Ratssysteme (17.12.2026, ``ratssysteme-kommone``): 150 Abrufe je Tag über alle ``<ort>-sitzungsdienst.komm.one``
+# zusammen (``KOMMONE``) – der Nachtlauf liest den Rückstand in kleinen Schritten; bei 30 s Abstand rund 75 min.
+TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 150}
 # Hosts auf demselben Server zählen gegen dasselbe Budget (DNS 15.12.2026: die aumass-Regionalportale haben dieselbe Adresse
 # 168.119.89.201 wie plattform.aumass.de; www.aumass.de mit der Suchseite liegt auf einem anderen Server, 78.46.19.195)
 GLEICHES_BUDGET: dict[str, str] = {h: "plattform.aumass.de" for h in ("mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de")}
+# Komm.ONE (Befund 04.12.2026: „Anfrage blockiert“ für alle ``<ort>-sitzungsdienst.komm.one`` zugleich, nachdem 9 davon gleichzeitig
+# abgerufen wurden; 177 der 178 Hosts haben dieselbe Adresse 194.76.38.34): ein Betreiber, ein Schlüssel für Sperre und Budget. Eine
+# Sperre eines Hosts gilt so für alle, die Probe nach 20 h ist eine Anfrage für alle.
+KOMMONE = "sitzungsdienst.komm.one"
+_KOMMONE_HOST = re.compile(r"^(?:[a-z0-9-]+-sitzungsdienst|gremieninfo-[a-z0-9-]+)\.komm\.one$")
 _BERLIN = ZoneInfo("Europe/Berlin")
 
 _SCHEMA_TAG = """
@@ -77,8 +85,10 @@ def _jetzt() -> datetime:
 
 
 def host_schluessel(host: str) -> str:
-    """Host ohne Port, klein, ohne ``www.`` (www.beispiel.de und beispiel.de sind derselbe Server)."""
-    return host.rsplit("@", 1)[-1].split(":", 1)[0].lower().removeprefix("www.")
+    """Host ohne Port, klein, ohne ``www.`` (www.beispiel.de und beispiel.de sind derselbe Server); alle Komm.ONE-Ratssysteme
+    gemeinsam ``KOMMONE`` (17.12.2026)."""
+    schluessel = host.rsplit("@", 1)[-1].split(":", 1)[0].lower().removeprefix("www.")
+    return KOMMONE if _KOMMONE_HOST.match(schluessel) else schluessel
 
 
 def tagesbudget(host: str) -> tuple[str, int] | None:

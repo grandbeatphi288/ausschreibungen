@@ -258,13 +258,16 @@ _KEIN_ORT = frozenset({"Ort", "Straße", "Strasse", "Hausnummer", "PLZ", "Deutsc
 _RECHTSFORM = re.compile(r"\b(?:GmbH|mbH|AG|KG|e\.\s?K\.|GbR|OHG|UG|eG|e\.\s?V\.|PartG|SE|Inc\.|Ltd\.?|N\.V\.|B\.V\.|S\.A\.)(?![\wäöü])")
 _AN_ORT_NACH_RF = re.compile(r"^(?P<n>.*\b(?:GmbH|mbH|AG|KG|GbR|OHG|UG|eG|SE|e\.\s?K\.)\)?)\s+(?P<o>[A-ZÄÖÜ][\wäöüß\-]+)$")
 _KEIN_ORT_NACH_RF = frozenset({"Nord", "Süd", "Ost", "West", "Mitte", "Deutschland", "Germany", "Holding", "Niederlassung", "Gruppe"})
-_AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?)$")
+# Befund 17.12.2026 (Halle-RIS 184357/184358/184365/184374/184377/184378/184379: „HASTRA-Service GmbH, Halle (Saale)“ blieb ganz der
+# Name): Zusatz des Orts in Klammern („Halle (Saale)“, „Frankfurt (Oder)“) gehört zum Ort
+_AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?"
+                            r"(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?)$")
 
 
 def _ort_bekannt(name: str) -> bool:
     from ausschreibungen.geo import lade_verzeichnis
 
-    return bool(lade_verzeichnis().kandidaten(name))
+    return bool(lade_verzeichnis().kandidaten(name) or lade_verzeichnis().kandidaten(re.sub(r"\s*\([^)]*\)$", "", name)))
 
 
 def _an_name_ort(name: str) -> tuple[str, str | None]:

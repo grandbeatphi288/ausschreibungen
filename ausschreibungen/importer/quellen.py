@@ -48,6 +48,7 @@ from ausschreibungen.crawler import (
     plattform_aumass,
     ratssysteme,
     ratssysteme_allris,
+    ratssysteme_kommone,
     ratssysteme_oparl,
     kommunal_amtsblatt,
     kommunal_wittich,
@@ -144,6 +145,7 @@ registrieren(kommunal_rss.KENNUNG, kommunal_rss.bekanntmachung_aus_datei)  # Wel
 registrieren(ratssysteme.KENNUNG, ratssysteme.bekanntmachung_aus_datei)  # Welle 56: Vergabebeschluss aus SessionNet (ZIP mit Vorlage)
 registrieren(ratssysteme_allris.KENNUNG, ratssysteme_allris.bekanntmachung_aus_datei)  # Welle 58: Vergabebeschluss aus ALLRIS 4 (ZIP mit Vorlage)
 registrieren(ratssysteme_oparl.KENNUNG, ratssysteme_oparl.bekanntmachung_aus_datei)  # Welle 64: Vergabebeschluss aus OParl (ZIP mit Paper-Objekt)
+registrieren(ratssysteme_kommone.KENNUNG, ratssysteme_kommone.bekanntmachung_aus_datei)  # 17.12.2026: Vergabebeschluss aus SessionNet bei Komm.ONE
 registrieren(kommunal_amtsblatt.KENNUNG, kommunal_amtsblatt.bekanntmachung_aus_datei)  # Welle 59: Vergabebeschluss aus einem Amtsblatt (ZIP mit Seite)
 registrieren(kommunal_wittich.KENNUNG, kommunal_wittich.bekanntmachung_aus_datei)  # 14.12.2026: Vergabe aus einem RLP-Amtsblatt (Wittich-ePaper, ZIP mit Seite)
 for _eva in eva_coindms.ADAPTER:  # e-VA-Bieterportale (Welle 9): Rohdatei ist die Tabellenzeile

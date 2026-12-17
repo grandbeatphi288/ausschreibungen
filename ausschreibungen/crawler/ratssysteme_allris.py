@@ -246,9 +246,16 @@ def _bloecke(seite: str, klasse: str) -> list[str]:
     return aus
 
 
+# Befund 17.12.2026 (ratssysteme-allris 155237, Groß Grönau: „an die Fa. Kemp, Groß Grö nau, mit einer Auftragssumme in Hö he von 1
+# 96.170,62 €“ → Auftragnehmer „Kemp, Groß Grö“ ohne Betrag): Word-Ausgaben trennen Wörter in mehrere ``<span>`` („Gr<span>ö</span>
+# <span>nau</span>“ als „…Grö</span><span>nau…“). Inline-Elemente trennen kein Wort, nur Block-Elemente werden Leerraum
+_INLINE = re.compile(r"(?i)</?(?:span|a|b|i|u|em|strong|font|sup|sub|small|big|mark|abbr|s|strike|ins|del|o:p)\b[^>]*>")
+
+
 def _absaetze(block: str) -> str:
     t = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", block)
     t = re.sub(r"(?i)<(?:br|/p|/div|/tr|/h\d|/li)\b[^>]*>", "\n", t)
+    t = _INLINE.sub("", t)
     t = html_modul.unescape(re.sub(r"<[^>]+>", " ", t))
     return "\n".join(z for z in (h.norm(x) for x in t.split("\n")) if z)
 

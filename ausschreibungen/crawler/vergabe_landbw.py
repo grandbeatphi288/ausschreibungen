@@ -412,7 +412,7 @@ def bekanntmachung_aus_html(
         if name:
             felder["auftraggeber_name"] = name
             felder["auftraggeber"] = felder.get("auftraggeber") or adresse
-    if not felder.get("auftraggeber_name") and not AUFTRAGGEBER_MERKMALE.search(rohdaten):
+    if not felder.get("auftraggeber_name") and not AUFTRAGGEBER_MERKMALE.search(PLATTFORM_HINWEISBOX.sub(b"", rohdaten)):
         # Befund 16.12.2026 (Nachtlauf 15.12., vergabe-landbw 54321-NetTender-1a18824decf-2e7396a2b2a36635, „Einfache BW-Prüfung an
         # STWe SM Spaichngen …“): Die Seite „Vergebener Auftrag“ hat nur „b) Vergabeverfahren“ und „e) beauftragtes Unternehmen“,
         # kein „a)“ mit Name und Anschrift, und nennt nirgends Auftraggeber oder Vergabestelle (nur die Trefferliste, die nicht
@@ -439,6 +439,12 @@ def bekanntmachung_aus_html(
 
 # Wörter, an denen eine Detailseite Angaben zum Auftraggeber erkennen lässt (16.12.2026; ohne sie: Quellenmangel, siehe oben)
 AUFTRAGGEBER_MERKMALE = re.compile(rb"Auftraggeber|Vergabestelle|Beschaffer|Bezeichnung|Official name|Anschrift|Adresse|Kontaktstelle", re.I)
+# Befund 17.12.2026 (Nachtlauf 16.12., vergabe-hessen 54321-NetTender-1a2115aea7a-6ac60d95d4bdcdb5, „B 49 Taubensteinbrücke bei
+# Wetzlar“, nur „b)“ und „e)“): Die Hessen-Instanz setzt auf jede Detailseite (476 von 476 Rohdateien, keine bei vergabe-landbw) eine
+# feste Hinweisbox der Plattform („Hinweise zum vergebenen Auftrag“ / „zur Bekanntmachung“ / „zur Vorinformation“: „… reine
+# Auskunft der Vergabestellen …“). Deren Wort „Vergabestelle“ ist kein Hinweis auf einen Auftraggeber in der Bekanntmachung; ohne
+# diese Box zu prüfen, blieb die Seite PARSE-FEHLER statt Quellenmangel. Die Box enthält nie ein weiteres <div> (476 geprüft).
+PLATTFORM_HINWEISBOX = re.compile(rb'<div class="row rounded section bg-info b-info">.*?</div>', re.S)
 BESCHAFFER_ZEILEN = ("Beschaffer", "Vertragspartei und Dienstleister", "Öffentlicher Auftraggeber", "Sektorenauftraggeber")
 # Abschnitte mit „Offizielle Bezeichnung“, die nicht den Auftraggeber nennen
 NICHT_AUFTRAGGEBER = ("Nachprüfung", "Rechtsbehelf", "Schlichtung", "Review", "review", "Mediation", "mediation")
