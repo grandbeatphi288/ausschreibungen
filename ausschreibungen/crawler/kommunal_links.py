@@ -1548,7 +1548,11 @@ TYPO3 = Familie(
                                                                       art_muster=((r"Beabsichtigte", "vorinformation"), (r"/Auftragsvergaben/", "vergabebekanntmachung"))),)),
         Stelle("amt-geest-und-marsch-suedholstein.de", "Amt Geest und Marsch Südholstein", "SH", (Liste(
             "/buergerservice-politik/aktuelles-wissenswertes/auftragsvergaben", r"^/buergerservice-politik/aktuelles-wissenswertes/auftragsvergaben/[^/]+$",
-            "vergabebekanntmachung", folgeseiten=True),)),
+            "vergabebekanntmachung", folgeseiten=True),
+            # Befund 17.12.2026 (Rubrikenprüfung): Nachbarrubrik „Ausschreibungen“ mit laufenden Verfahren (Detailseiten „Bekanntmachung
+            # Ausschreibung …“); die Art entscheidet der Text (ex-post-Beleg, beabsichtigte Ausschreibung), sonst Auftragsbekanntmachung
+            Liste("/buergerservice-politik/aktuelles-wissenswertes/ausschreibungen",
+                  r"^/buergerservice-politik/aktuelles-wissenswertes/ausschreibungen/(?!seite-\d)[^/]+$", folgeseiten=True))),
     ),
     inhalt=("//main", "//*[@id='content']", "//body"),
     titel_aus_liste=True,
@@ -1938,7 +1942,12 @@ HIRSCH_WOELFL = replace(HIRSCH_WOELFL, stellen=HIRSCH_WOELFL.stellen + (
 IONAS = replace(IONAS, stellen=IONAS.stellen + (
     Stelle("adenau.de", "Verbandsgemeinde Adenau", "RP", (_io13("/aktuelles/ausschreibungen/"),)),
     Stelle("poessneck.de", "Stadt Pößneck", "TH", (_io13("/verwaltung/veroeffentlichungen/ausschreibungen-und-vergabe/"),)),
-    Stelle("pruem.de", "Verbandsgemeinde Prüm", "RP", (_io13("/aktuelles/ausschreibungen-vergaben/vergaben/", art="vergabebekanntmachung"),)),
+    Stelle("pruem.de", "Verbandsgemeinde Prüm", "RP", (_io13("/aktuelles/ausschreibungen-vergaben/vergaben/", art="vergabebekanntmachung"),
+                                                       # Befund 17.12.2026 (Rubrikenprüfung): die laufenden Ausschreibungen stehen nur auf der
+                                                       # Übersichtsseite (Rubrik „…/ausschreibungen/<Jahr>/“ selbst leer), Detailseiten je Jahr
+                                                       Liste("/aktuelles/ausschreibungen-vergaben/",
+                                                             r"^/aktuelles/ausschreibungen-vergaben/ausschreibungen/\d{4}/[^/{]+/?$",
+                                                             bereich=(r"<main\b", r"</main>")))),
 ))
 
 WORDPRESS = replace(WORDPRESS, stellen=WORDPRESS.stellen + (
@@ -2252,7 +2261,14 @@ TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
         # 29.11.2026: die Folgeseiten 4 und 5 verweisen auch auf „Ausschreibung_Erteilung_eines_Auftrages“
         r"^/verwaltung-und-politik/karriere/stellenausschreibungen/[^/]+$"
         r"|^/fileadmin/Amt/Meldungen/Ausschreibung_(?:erfolgte_Vergaben|Erteilung_eines_Auftrages)/.+\.pdf$",
-        _V, bereich=(r"<main\b", r"</main>"), folgeseiten=True),)),
+        _V, bereich=(r"<main\b", r"</main>"), folgeseiten=True),
+        # Befund 17.12.2026 (Rubrikenprüfung): Nachbarrubrik „Ausschreibungen“ mit Meldungen als PDF („Heiligenstedten: LOS 1 - …“ =
+        # VHB 113 „Information nach § 20 Abs. 4 VOB/A über eine beabsichtigte Beschränkte Ausschreibung“, obwohl im Ordner
+        # „Ausschreibung_Erteilung_eines_Auftrages“; „Kaaks: … Mitteilung beabsichtigte Beschränkte Ausschreibung“; EU-Bekanntmachung
+        # Kleve). „beabsichtigte“ im Dateinamen: Vorinformation; sonst die allgemeinen Regeln auf Titel und Listeneintrag (das PDF ist
+        # Begleitdatei, sein Text entscheidet die Art nicht): Heiligenstedten damit Auftragsbekanntmachung
+        Liste("/verwaltung-und-politik/bekanntmachungen-und-ausschreibungen/ausschreibungen", r"^/fileadmin/Amt/(?:Meldungen|News)/.+\.pdf$",
+              art_muster=((r"beabsichtigte", _P),), bereich=(r"<main\b", r"</main>"), folgeseiten=True))),
 ))
 
 IONAS = replace(IONAS, stellen=IONAS.stellen + (
@@ -4013,9 +4029,17 @@ KOMMUNAL_SONSTIGE = replace(KOMMUNAL_SONSTIGE, stellen=KOMMUNAL_SONSTIGE.stellen
     # SWN Stadtwerke Neuwied (Unternehmensgruppe mit Servicebetrieben, GSG, Kreiswasserwerk) „Ausschreibungen“: Abschnitt „Auftragsvergaben“
     # (h2) mit Kästen je Vergabe, Mandant fett darüber, Link „Auftragsvergabe: …“ auf ein PDF; Auftragnehmer nur im PDF, Jahr nur im
     # Dateinamen. Der Mandant (derzeit nur Servicebetriebe Neuwied AöR) ist mit vorhandenen Optionen nicht lesbar: Auftraggeber = Stelle
+    # Befund 17.12.2026 (Rubrikenprüfung): dieselbe Seite führt davor „1. Öffentliche Ausschreibungen/ Offene Verfahren“, „2. Beschränkte
+    # Ausschreibungen mit öffentlichem Teilnahmewettbewerb …“ und „Informationen über beabsichtigte Beschränkte Ausschreibungen“ (je h2,
+    # Links „Ausschreibung: …“). Eine zweite Liste mit demselben Pfad geht nicht (``stelle_und_liste``); der Bereich beginnt deshalb bei
+    # der ersten Rubrik, die Art kommt aus der h2 davor. Quell-IDs (Pfad des PDFs) bleiben; ohne Überschrift (alte Rohdateien) gilt _V
     Stelle("swn-neuwied.de", "Stadtwerke Neuwied GmbH", "RP", (Liste(
-        "/ausschreibungen", r"^/swn/Ueber-uns/Unsere-Ausschreibungen/Unsere-Ausschreibungen/[^/]+\.pdf$", bereich=(r"<h2>Auftragsvergaben</h2>", r"<footer|</main>"),
-        titel_vorspann=r"Auftragsvergabe:\s*", art=_V),)),
+        "/ausschreibungen", r"^/swn/Ueber-uns/Unsere-Ausschreibungen/Unsere-Ausschreibungen/[^/]+\.pdf$",
+        bereich=(r"<h2>1\. &Ouml;ffentliche Ausschreibungen|<h2>Auftragsvergaben</h2>", r"<footer|</main>"),
+        titel_vorspann=r"(?:Auftragsvergabe|Ausschreibung):\s*", kontext="ueberschrift_art", ueberschrift_bis=2,
+        art_muster=((r"\bAuftragsvergaben\s*$", _V), (r"beabsichtigte Beschr", _P),
+                    (r"Öffentliche Ausschreibungen/ Offene Verfahren\s*$|Beschränkte Ausschreibungen mit öffentlichen Teilnahmewettbewerb", _A),
+                    (r".", _V))),)),
     # Neckar-Odenwald-Kreis „Vergebene Aufträge“: EGOTEC-Dateitabelle (Typ, Titel, Größe, Datum = Dateistand) seit 2022; Titel mit
     # Aktenzeichen „LRANOK-…“ bzw. „GTO Neubau … vergebene Aufträge“. Die Abfrage „?original_suffix=1“ ist für den Abruf nicht nötig
     Stelle("neckar-odenwald-kreis.de", "Neckar-Odenwald-Kreis", "BW", (Liste(
