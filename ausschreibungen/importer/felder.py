@@ -262,6 +262,7 @@ _KEIN_ORT_NACH_RF = frozenset({"Nord", "Süd", "Ost", "West", "Mitte", "Deutschl
 # Name): Zusatz des Orts in Klammern („Halle (Saale)“, „Frankfurt (Oder)“) gehört zum Ort
 _AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?"
                             r"(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?)$")
+_AN_ORT_ZUSATZ = re.compile(r"^(?:Zweigniederlassung|Niederlassung|NL|Direktion|Filiale|Standort)\s+")
 
 
 def _ort_bekannt(name: str) -> bool:
@@ -282,8 +283,13 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
         n = m.group("n")
         # 15.12.2026 (OParl Montabaur/Enkenbach-Alsenborn: „Dietz, Nentershausen“, „Broc, Sandhausen“, „Regab, Herxheim“ aus „Firma Dietz aus
         # Nentershausen“ – der Ratssystem-Leser schreibt „Name, Ort“): auch ein kurzer Familienname ab vier Zeichen
-        if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 4) and "," not in n and _ort_bekannt(m.group("o"))):
-            return m.group("n").strip(" ,;"), m.group("o")
+        # Befund 17.12.2026 (kommunal-textbloecke 133274 „Ingeniuergesellschaft KEMPA mbH, Niederlassung Halle (Saale)“ → Ort „Niederlassung
+        # Halle (Saale)“): ein Firmenzusatz vor dem Ort fällt weg, der Ort ist der Rest (wie geo für service-bund 141352/157747)
+        o = _AN_ORT_ZUSATZ.sub("", m.group("o"))
+        if o != m.group("o") and not (re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?", o) and _ort_bekannt(o)):
+            o = ""  # „Niederlassung Süd“: kein Ort
+        if o and (_RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 4) and "," not in n and _ort_bekannt(o))):
+            return m.group("n").strip(" ,;"), o
     # Ort ohne Komma hinter der Rechtsform, nur ein bekannter Ort („Umwelttechnik Bornemann GmbH Bentwisch“, Probelauf 13.12.2026); ein
     # Zusatz bleibt („Lösch GmbH & Co. KG Blitzschutzbau“)
     if (m := _AN_ORT_NACH_RF.match(name)) and m.group("o") not in _KEIN_ORT and m.group("o") not in _KEIN_ORT_NACH_RF and _ort_bekannt(m.group("o")):

@@ -704,10 +704,13 @@ def _name(m: re.Match, satz: str) -> tuple[str, str | None] | None:
             re.match(r"\w*(?:büro|gesellschaft|gemeinschaft)\s+für\s+[A-ZÄÖÜ]", name) and re.search(r"\b" + _RF + r"$", name)):
         return None  # „Planungsbüro zwei neue Vergabeverfahren durchzuführen“
     # 17.12.2026 (Buchen vo 5044 „vergibt den Auftrag an Klinger und Partner – Ingenieurbüro für Bauwesen und Umwelttechnik GmbH, …“):
-    # der Inhabername „X und Partner –“ vor dem Büro gehört zum Namen
+    # der Inhabername „X und Partner –“ vor dem Büro gehört zum Namen. Befund 17.12.2026 nach dem Reparse (Bad Rappenau 152726 „…
+    # Planungsleistungen - Klinger und Partner Ingenieurbüro für Bauwesen und Umwelttechnik GmbH, 70499 Stuttgart …“): auch ohne Strich –
+    # seit „Büro für <Fach> … <Rechtsform>“ als Name gilt, verdrängte er den längeren Namen aus ``RECHTSFORM``
     if (re.match(r"[\wäöüß]*(?:[Bb]üro|gesellschaft)\b", name) and m.start("n") > 0
-            and (v := re.search(r"(?:^|\s)(?P<v>[A-ZÄÖÜ][\w\-]+(?:\s+[A-ZÄÖÜ][\w\-]+)?\s+(?:und|&|\+)\s+Partner)\s+[–-]\s+$", satz[:m.start("n")]))):
-        name = f"{v.group('v')} – {name}"
+            and (v := re.search(r"(?:^|\s)(?P<v>[A-ZÄÖÜ][\w\-]+(?:\s+[A-ZÄÖÜ][\w\-]+)?\s+(?:und|&|\+)\s+Partner)\s+(?P<s>[–-]\s+)?$",
+                                satz[:m.start("n")]))):
+        name = f"{v.group('v')} {v.group('s') or ''}{name}"
     name = re.sub(r"^\d{1,2}\.\d{1,2}\.\d{2,4}\s+", "", name)  # „12.11.2026 der GovConnect GmbH“
     # „Bietergemeinschaft“ vor „Bieter“ (10.12.2026: aus „Bietergemeinschaft Omnibus Fischinger GmbH“ wurde „gemeinschaft Omnibus …“)
     # fehler1412c (ratssysteme-allris 160625): auch „an die Mindestbietende Firma Diaplan GmbH“
