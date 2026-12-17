@@ -262,7 +262,9 @@ _KEIN_ORT_NACH_RF = frozenset({"Nord", "Süd", "Ost", "West", "Mitte", "Deutschl
 # Name): Zusatz des Orts in Klammern („Halle (Saale)“, „Frankfurt (Oder)“) gehört zum Ort
 _AN_ORT_HINTEN = re.compile(r"^(?P<n>.*\S)\s*[,;]\s*(?P<o>[A-ZÄÖÜ][\wäöüß\-]+(?:\s(?:am|an der|im|bei|ob der)\s[A-ZÄÖÜ][\wäöüß\-]+|\s[A-ZÄÖÜ][\wäöüß\-]+)?"
                             r"(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?)$")
-_AN_ORT_ZUSATZ = re.compile(r"^(?:Zweigniederlassung|Niederlassung|NL|Direktion|Filiale|Standort)\s+")
+# nicht „Heinrich Hünicke Lübeck, Zweigniederlassung der Hugo Hamann GmbH & Co. KG“ (dahinter steht die Gesellschaft selbst)
+_AN_ZUSATZ_HINTEN = re.compile(r"^(?P<n>.*\S)\s*,\s*(?:Zweigniederlassung|Niederlassung|NL|Direktion|Filiale|Standort|Geschäftsstelle|Betriebsstätte)\b"
+                               r"(?!\s+(?:der|des|von)\b)(?:\s+(?P<r>[^;]{1,80}))?\s*$")
 
 
 def _ort_bekannt(name: str) -> bool:
@@ -273,6 +275,17 @@ def _ort_bekannt(name: str) -> bool:
 
 def _an_name_ort(name: str) -> tuple[str, str | None]:
     """„S-F Straßenbau GmbH, Mühbrook“, „Lambach & Haase GmbH; Mielkendorf“: Ort hinter Komma bzw. Semikolon ohne PLZ."""
+    # Befund 17.12.2026 (kommunal-textbloecke 133274 „Ingeniuergesellschaft KEMPA mbH, Niederlassung Halle (Saale)“; nach 862642b
+    # vergabe-autobahn 49371 „SWARCO V.S.M. GmbH, Niederlassung Luschendorf“, vergabe-landbw 10143 „Ed. Züblin AG, Direktion
+    # Bauwerkserhaltung“, 70781 „…, Zweigniederlassung Süd“, amt-barth 90367 „…, NL Nord“): ein Firmenzusatz hinter dem Komma gehört nie
+    # zum Namen und nie zum Ort. Ist der Rest ein bekannter Ort, wird er der Ort, sonst fällt der Zusatz ganz weg (ein Ort mit
+    # Postleitzahl dahinter gilt weiter, ``_an_eintrag``)
+    # (ohne erkannte Rechtsform mindestens zwei Wörter ohne Komma: „PKF Fasselt mbB, NL Frankfurt“)
+    if (z := _AN_ZUSATZ_HINTEN.match(name)) is not None and (_RECHTSFORM.search(z.group("n")) or ("," not in z.group("n") and len(z.group("n").split()) >= 2)):
+        teile = [t.strip() for t in (z.group("r") or "").split(",") if t.strip()]
+        ort = next((t for t in reversed(teile) if re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?", t)
+                    and t not in _KEIN_ORT and _ort_bekannt(t)), None)
+        return z.group("n").strip(" ,;"), ort
     if ";" in name:
         name, rest = (t.strip() for t in name.split(";", 1))
         if re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s[A-ZÄÖÜ][\wäöüß\-]+)?", rest) and rest not in _KEIN_ORT:
@@ -283,13 +296,8 @@ def _an_name_ort(name: str) -> tuple[str, str | None]:
         n = m.group("n")
         # 15.12.2026 (OParl Montabaur/Enkenbach-Alsenborn: „Dietz, Nentershausen“, „Broc, Sandhausen“, „Regab, Herxheim“ aus „Firma Dietz aus
         # Nentershausen“ – der Ratssystem-Leser schreibt „Name, Ort“): auch ein kurzer Familienname ab vier Zeichen
-        # Befund 17.12.2026 (kommunal-textbloecke 133274 „Ingeniuergesellschaft KEMPA mbH, Niederlassung Halle (Saale)“ → Ort „Niederlassung
-        # Halle (Saale)“): ein Firmenzusatz vor dem Ort fällt weg, der Ort ist der Rest (wie geo für service-bund 141352/157747)
-        o = _AN_ORT_ZUSATZ.sub("", m.group("o"))
-        if o != m.group("o") and not (re.fullmatch(r"[A-ZÄÖÜ][\wäöüß\-]+(?:\s\([A-ZÄÖÜ][\wäöüß.\-]+\))?", o) and _ort_bekannt(o)):
-            o = ""  # „Niederlassung Süd“: kein Ort
-        if o and (_RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 4) and "," not in n and _ort_bekannt(o))):
-            return m.group("n").strip(" ,;"), o
+        if _RECHTSFORM.search(n) or ((len(n.split()) >= 2 or len(n) >= 4) and "," not in n and _ort_bekannt(m.group("o"))):
+            return m.group("n").strip(" ,;"), m.group("o")
     # Ort ohne Komma hinter der Rechtsform, nur ein bekannter Ort („Umwelttechnik Bornemann GmbH Bentwisch“, Probelauf 13.12.2026); ein
     # Zusatz bleibt („Lösch GmbH & Co. KG Blitzschutzbau“)
     if (m := _AN_ORT_NACH_RF.match(name)) and m.group("o") not in _KEIN_ORT and m.group("o") not in _KEIN_ORT_NACH_RF and _ort_bekannt(m.group("o")):
