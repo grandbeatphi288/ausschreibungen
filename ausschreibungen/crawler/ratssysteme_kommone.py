@@ -260,6 +260,8 @@ class KommoneAdapter(r.RatssystemeAdapter):
     kennung = KENNUNG
     stellen = STELLEN
     start = START
+    # ein Budget für alle Komm.ONE-Hosts (``sperren.KOMMONE``): ist es verbraucht, endet der Lauf
+    tagesbudget_je_host = False
 
     def __init__(self, *a, **k) -> None:
         super().__init__(*a, **k)

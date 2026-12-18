@@ -47,7 +47,14 @@ SPERRE_403_FOLGE = 3
 # Quellen, Prozesse und Validierungen, die das Gedächtnis teilen; jeder Versuch zählt, auch Wiederholungen und die Probe.
 # Komm.ONE-Ratssysteme (17.12.2026, ``ratssysteme-kommone``): 150 Abrufe je Tag über alle ``<ort>-sitzungsdienst.komm.one``
 # zusammen (``KOMMONE``) – der Nachtlauf liest den Rückstand in kleinen Schritten; bei 30 s Abstand rund 75 min.
-TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 150}
+# DRV Bund (17.12.2026, Nutzerentscheidung „Ja, mit Tagesbudget“): nach der Sperre vom 03.–07.12. wieder erreichbar; frühere
+# Nachtläufe brauchten 5–12 Abrufe, 25 lassen Platz für den Rückstand seit dem 03.12. (zwei bis drei Nächte).
+# 18.12.2026 (Nutzer: „Ja, drosseln und einspielen“): Komm.ONE sperrte im ersten Nachtlauf 17./18.12. nach 63 Abrufen in 32 min
+# (30 s Abstand) erneut („Anfrage blockiert“) – jetzt 40 je Tag bei 60 s Abstand; Köln Bürgerinfo nahm nach der freien Probe
+# wieder nach 25 Abrufen keine Verbindung mehr an (13.12. nach 64) – jetzt 20 je Tag (``ratssysteme-sessionnet``, die übrigen
+# Systeme laufen weiter, ``RatssystemeAdapter.tagesbudget_je_host``).
+TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 40, "deutsche-rentenversicherung-bund.de": 25,
+                               "buergerinfo.stadt-koeln.de": 20}
 # Hosts auf demselben Server zählen gegen dasselbe Budget (DNS 15.12.2026: die aumass-Regionalportale haben dieselbe Adresse
 # 168.119.89.201 wie plattform.aumass.de; www.aumass.de mit der Suchseite liegt auf einem anderen Server, 78.46.19.195)
 GLEICHES_BUDGET: dict[str, str] = {h: "plattform.aumass.de" for h in ("mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de")}

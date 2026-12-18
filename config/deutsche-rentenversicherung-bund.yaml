@@ -7,13 +7,15 @@ basis_url: https://www.deutsche-rentenversicherung-bund.de/einkaufskoordination/
 land: DE
 zugangsart: html
 produktfamilie: AI Vergabemanager / NetServer
-rate_limit_sekunden: 5.0
+# 17.12.2026: 10 s statt 5 s Abstand und Tagesbudget (``sperren.TAGESBUDGET``), siehe unten.
+rate_limit_sekunden: 10.0
 prioritaet: 2
 welle: 8
-# pausiert seit 08.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): ConnectError in den Nachtläufen vom 05., 06. und
-# 07.12.2026, nur am 04.12. ging eine Probe kurz durch; wie beim DAB eine Sperre unserer IP. Keine Umgehung, die
-# Bestandsdaten bleiben; siehe docs/sperren.md. Wenn die Sperre endet: status aktiv.
-status: pausiert
+# Pausiert vom 08.12. bis 17.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): ConnectError in den Nachtläufen vom 05., 06.
+# und 07.12.2026, nur am 04.12. ging eine Probe kurz durch; wie beim DAB eine Sperre unserer IP. Prüfabruf 17.12.2026 17:26
+# (ein Abruf, eigener User-Agent): HTTP 200. Nutzerentscheidung 17.12.2026 „Ja, mit Tagesbudget“: wieder aktiv, höchstens
+# 25 Abrufe je Tag an den Host (frühere Nachtläufe brauchten 5–12), Validierung ohne Abruf; siehe docs/sperren.md.
+status: aktiv
 befund_nutzung: unbekannt
 befund_robots: keine
 befund_datum: 2026-11-14

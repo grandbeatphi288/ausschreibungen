@@ -604,7 +604,7 @@ GESPERRT = (
     "evergabe.de",  # CloudWAF HTTP 418, evergabe pausiert (nicht deutsche-evergabe.de)
     "deutsches-ausschreibungsblatt.de",  # verweigert die Verbindung, dab-kommunal pausiert
     "sachsen-vergabe.de",  # AWS-WAF-Challenge
-    "deutsche-rentenversicherung-bund.de",  # keine Verbindung, pausiert
+    "deutsche-rentenversicherung-bund.de",  # Tagesbudget (seit 17.12.2026), nur über die eigene Quelle abrufen
     "wsv.de",  # HTTP 403
 )
 WARTEN_HOECHSTENS = 60.0  # s; ``Retry-After: 3600`` (Wartungsseite) hielte sonst den ganzen Lauf eine Stunde an

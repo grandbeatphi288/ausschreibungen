@@ -33,7 +33,7 @@ from datetime import date, datetime, timezone
 from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler.ablage import Ablage
 from ausschreibungen.crawler.basis import Adapter, Modus, Rohdatei
-from ausschreibungen.crawler.http import AbrufFehler, BotSperre, RobotsVerbot
+from ausschreibungen.crawler.http import AbrufFehler, BotSperre, RobotsVerbot, TagesbudgetErschoepft
 from ausschreibungen.crawler.status import Status
 from ausschreibungen.messung import Lastmesser
 from ausschreibungen.model.eforms import felder_kurz, geaenderte_bekanntmachung, inhalts_hash
@@ -111,6 +111,17 @@ def lauf_ausfuehren(
                 status.fortschritt_setzen(adapter.kennung, auftrag.schluessel, "entfallen", 0)
                 melden(f"  nicht mehr vorhanden: {hinweis}")
                 continue
+            except TagesbudgetErschoepft as hinweis:
+                # 17.12.2026: Budget des Hosts für heute verbraucht – kein Fehler des Auftrags (sonst stünden alle übrigen
+                # als ``fehler`` und würden nach drei Läufen aufgegeben); er bleibt offen, der Rest folgt im nächsten Lauf
+                if getattr(adapter, "tagesbudget_je_host", False):
+                    # 18.12.2026: Quelle mit vielen Hosts (SessionNet mit Köln): nur dieser Host ist für heute fertig, die
+                    # übrigen laufen weiter; weitere Aufträge des Hosts scheitern ohne Abruf schon an der Budgetprüfung
+                    melden(f"  Tagesbudget erreicht, Auftrag bleibt offen: {hinweis}")
+                    continue
+                ergebnis.abgebrochen = True
+                melden(f"Tagesbudget erreicht, Rest im nächsten Lauf: {hinweis}")
+                break
             except Exception as fehler:  # Abruf-, Robots- oder Bot-Sperren-Fehler: Auftrag bleibt offen
                 ergebnis.fehler += 1
                 status.fortschritt_setzen(adapter.kennung, auftrag.schluessel, "fehler", 0)

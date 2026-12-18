@@ -1170,6 +1170,9 @@ class RatssystemeAdapter(h.ListenAdapter):
     abschnitte_einzeln = True
     # Eine Sitzung ohne Vergabe ist erledigt (kein „leer“, das jede Nacht neu geladen würde)
     leer_ist_fertig = True
+    # 18.12.2026: Tagesbudget eines Hosts (Köln, ``sperren.TAGESBUDGET``) verbraucht: nur dessen Sitzungen bleiben offen, der Lauf
+    # geht mit den übrigen Systemen weiter (``lauf.crawl``)
+    tagesbudget_je_host = True
     # 17.12.2026: eigene Liste und erster Monat (``ratssysteme_kommone.KommoneAdapter`` liest Komm.ONE); None: ``STELLEN``/``START``
     # des Moduls, beim Aufruf gelesen
     stellen: tuple[Stelle, ...] | None = None

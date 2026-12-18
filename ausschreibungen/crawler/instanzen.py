@@ -169,8 +169,16 @@ def _cosinex_klasse(kennung: str, c: Cosinex) -> type:
     )
 
 
+# NetServer-Instanzen, deren Host ein Tagesbudget hat (``sperren.TAGESBUDGET``): die Validierung auf dem Server prüft das
+# Golden-Set aus den Rohdateien und ruft nichts ab (17.12.2026, DRV Bund; wie aumass seit 15.12.)
+NETSERVER_OHNE_ABRUF_VALIDIERUNG = frozenset({"deutsche-rentenversicherung-bund"})
+
+
 def _netserver_klasse(kennung: str, basis: str) -> type:
-    return type(f"NetServer_{kennung.replace('-', '_')}", (vergabe_landbw.NetServerAdapter,), {"kennung": kennung, "basis": basis})
+    attribute = {"kennung": kennung, "basis": basis}
+    if kennung in NETSERVER_OHNE_ABRUF_VALIDIERUNG:
+        attribute["validierung_ohne_abruf"] = True
+    return type(f"NetServer_{kennung.replace('-', '_')}", (vergabe_landbw.NetServerAdapter,), attribute)
 
 
 def _aumass_klasse(kennung: str, basis: str) -> type:
