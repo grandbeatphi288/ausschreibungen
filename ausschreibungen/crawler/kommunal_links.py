@@ -224,9 +224,6 @@ class Liste:
     # verlinkten PDF. Das PDF kommt wie bei ``pdf_auftraggeber`` als Dokument in die Rohdatei; Regex auf seinen Text, Gruppe 1 ist
     # der Titel (Zeilenumbrüche werden Leerzeichen). Ohne Treffer bleibt der Titel der Liste
     titel_pdf: str | None = None
-    # 29.11.2026 (Landkreis Oldenburg): vor der Vergabeseite steht zeitweise eine Hinweisseite; ``h.hinweisseite_ziel`` folgt
-    # ihrem Link
-    hinweisseite: bool = False
     # 29.11.2026 (Itzehoe-Land, Amt Schenefeld, Geest und Marsch, Ohrdruf): Die Liste hat Folgeseiten; der Adapter folgt dem Link
     # mit dem Titel „Nächste Seite“ bis zur letzten (TYPO3 ``/seite-2``, NOLIS ``?p0=2&…``)
     folgeseiten: bool = False
@@ -953,9 +950,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(self.familie, abschnitt)
-        antwort = self.abrufer.get(abschnitt)
-        if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
-            antwort = self.abrufer.get(ziel)
+        antwort = h.ohne_hinweisseite(self.abrufer.get, abschnitt)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
         h.wartung_pruefen(antwort, f"Vergabeseite {abschnitt}")
         gelesen = {abschnitt}
@@ -969,7 +964,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
             if weiter is None or weiter in gelesen or len(gelesen) >= FOLGESEITEN_HOECHSTENS:
                 return
             gelesen.add(weiter)
-            antwort = self.abrufer.get(weiter)
+            antwort = h.ohne_hinweisseite(self.abrufer.get, weiter)
             h.antwort_pruefen(antwort, f"Vergabeseite {weiter}")
 
     def fester_schluessel(self, schluessel: str) -> str:
@@ -1002,7 +997,7 @@ class KommunalLinksAdapter(h.ListenAdapter):
         fragment = d["li"].encode("utf-8", "surrogateescape")
         seite, datei = None, None
         if not d["pdf"] and not d.get("ohne_detail") and not BILD.search(urlsplit(d["url"]).path):  # ``Liste.zeilen``: die Tabellenzeile ist die Bekanntmachung
-            antwort = self._abruf(d["url"])
+            antwort = h.ohne_hinweisseite(self._abruf, d["url"])
             lst = stelle_und_liste(self.familie, d["seite"])[1]
             if antwort.status_code in (404, 410):
                 if not lst.tote_links_aus_liste:
@@ -1718,7 +1713,7 @@ NOLIS = Familie(
         # Hinweisseite („In der Weihnachtszeit … bleibt die Amtsverwaltung vom 24.12.2026 - 31.12.2026 geschlossen“, Link „Zur
         # aufgerufenen Seite »“ mit ``?vs=1``, keine Bot-Prüfung); dahinter die unveränderte Liste (8 Vergaben)
         Stelle("amtboizenburgland.de", "Amt Boizenburg-Land", "MV", (_no("/bekanntmachungen/auftragsvergaben/",
-            bereich=_OHNE_KAESTEN, hinweisseite=True),)),  # 29.11.2026: Sitzungen und Satzungen stehen in den Kästen der Seitenleiste
+            bereich=_OHNE_KAESTEN),)),  # 29.11.2026: Sitzungen und Satzungen stehen in den Kästen der Seitenleiste
         Stelle("varel.de", "Stadt Varel", "NI", (_no("/verwaltung-politik/bekanntmachungen/vergaben/", "vergabebekanntmachung"),)),
         Stelle("auetal.de", "Gemeinde Auetal", "NI", (_no("/aktuelles/ausschreibungen-und-vergaben/"),)),
         Stelle("bassum.de", "Stadt Bassum", "NI", (_no("/rathaus-politik/aktuelles/auftragsvergaben/", "vergabebekanntmachung", ausschluss=r"Flyer|fyler"),)),
@@ -3228,7 +3223,7 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # vergabe-niedersachsen
     Stelle("oldenburg-kreis.de", "Landkreis Oldenburg", "NI", (_no(
         "/landkreis-und-verwaltung/vergabeportal-landkreis-oldenburg/dokumentation-gem-20-vob-a/", _V, kontext="ueberschrift",
-        ueberschrift_bis=5, hinweisseite=True),)),
+        ueberschrift_bis=5),)),
     # Gnarrenburg „Zuschlagserteilungen“ (die Seite „Ausschreibungen“ verweist nur auf die Vergabeplattform)
     Stelle("gnarrenburg.de", "Gemeinde Gnarrenburg", "NI", (_no(
         "/rathaus-buergerservice/bekanntmachungen/zuschlagserteilungen/", _V, bereich=(r"<main\b", r"</main>"),
@@ -3504,10 +3499,10 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
 # --- Welle 46 (02.12.2026): kleine Kommunen (Lesung der Recherche vom 01.12., an den Seiten geprüft) ---
 NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # Elbtalaue „Ex-post-Veröffentlichung“: Hinweisseite davor (``?vs=1``), Dateien je Auftrag mit Datum
-    Stelle("elbtalaue.de", "Samtgemeinde Elbtalaue", "NI", (_no18("/bauen-wohnen/vergabe-von-auftraegen/ex-post-veroeffentlichung/", hinweisseite=True,
+    Stelle("elbtalaue.de", "Samtgemeinde Elbtalaue", "NI", (_no18("/bauen-wohnen/vergabe-von-auftraegen/ex-post-veroeffentlichung/",
         ausschluss=r"Richtlinie"),)),
     # Barsbüttel: Ausschreibungen und Vergaben auf einer Seite (Hinweisseite davor), dazu Monatslisten „Erteilte Aufträge – Stand …“
-    Stelle("barsbuettel.de", "Gemeinde Barsbüttel", "SH", (_no18("/buergerservice-politik/verwaltung/ausschreibungen/", hinweisseite=True),)),
+    Stelle("barsbuettel.de", "Gemeinde Barsbüttel", "SH", (_no18("/buergerservice-politik/verwaltung/ausschreibungen/"),)),
     # Amt Hagenow-Land „Erfolgte Auftragsvergaben“: Meldungen je Gemeinde; der Inhalt der Meldung steht in ``nolis_content_site``.
     # 16.12.2026: vom 03. bis 14.12. meldete der Lauf „0 Einträge“, am 15.12. wieder 10; die Seite zeigt jetzt „Auswahl: letzte 6 Monate
     # | 2026“ mit Monatsüberschriften, die Meldungen und Quell-IDs sind dieselben (tests/test_kommunen1612b.py). Ursache auf der Seite,
@@ -3729,7 +3724,7 @@ NOLIS = replace(NOLIS, stellen=NOLIS.stellen + (
     # Amt Mecklenburgische Schweiz „Bekanntgabe über die Zuschlagserteilungen“: davor eine NOLIS-Hinweisseite (Freigabe des Nutzers
     # 02.12.2026 für alle solchen Zwischenseiten)
     Stelle("amt-mecklenburgische-schweiz.de", "Amt Mecklenburgische Schweiz", "MV", (_no18(
-        "/bekanntmachungen/ausschreibungen-vergaben/bekanntgabe-ueber-die-zuschlagserteilungen/", art=_V, hinweisseite=True),)),
+        "/bekanntmachungen/ausschreibungen-vergaben/bekanntgabe-ueber-die-zuschlagserteilungen/", art=_V),)),
 ))
 
 # === Welle 53 (03.12.2026): 149 recherchierte Stellen mit eigener Liste (Lesung der Recherche-Sitzung, Gruppen a–f) ===

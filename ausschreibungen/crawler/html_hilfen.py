@@ -573,7 +573,7 @@ HINWEIS_LINK = re.compile(rb'<a\b[^>]*href="([^"]+[?&]vs=1)"[^>]*>\s*(?:<[^>]+>\
 def hinweisseite_ziel(antwort: Any) -> str | None:
     """Adresse hinter einer zeitweisen Hinweisseite der NOLIS-Websites („Kreishaus geschlossen“, Adventsmarkt): Die Seite leitet
     auf ``/?ruri=<Pfad>`` und bietet dort den Link „Zur aufgerufenen Seite »“ (dieselbe Adresse mit ``?vs=1``). Freigabe des
-    Nutzers 29.11.2026; nur für Stellen mit ``hinweisseite=True``, nur dieser Link, nur auf demselben Host. Kein CAPTCHA, keine
+    Nutzers 29.11.2026, seit 02.12.2026 für alle Hinweisseiten; nur dieser Link, nur auf demselben Host. Kein CAPTCHA, keine
     Bot-Prüfung, kein Login. None, wenn es keine Hinweisseite ist."""
     if "ruri=" not in urlsplit(str(antwort.url)).query:
         return None
@@ -582,6 +582,15 @@ def hinweisseite_ziel(antwort: Any) -> str | None:
         return None
     ziel = html_modul.unescape(m.group(1).decode("utf-8", "replace"))
     return ziel if urlsplit(ziel).netloc == urlsplit(str(antwort.url)).netloc else None
+
+
+def ohne_hinweisseite(holen: Callable[[str], Any], url: str) -> Any:
+    """Antwort auf ``url``; steht eine Hinweisseite davor, die Seite dahinter (ein Abruf mehr). Bis 18.12.2026 nur für einzeln
+    eingetragene Stellen; in der Weihnachtszeit schalten viele Kommunen eine davor (Befund 19.12.2026: Kirchlinteln und Gleichen
+    ergaben „0 Einträge“, zuletzt 28 und 15)."""
+    antwort = holen(url)
+    ziel = hinweisseite_ziel(antwort)
+    return holen(ziel) if ziel else antwort
 
 
 def antwort_pruefen(antwort: Any, was: str) -> None:

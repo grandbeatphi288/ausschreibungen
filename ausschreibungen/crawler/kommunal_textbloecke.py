@@ -108,7 +108,6 @@ class Liste:
     # 29.11.2026 (Haselünne): lange Maßnahmen, deren Gewerke sich erst nach den 80 Zeichen des Kennworts unterscheiden; die
     # Quell-ID endet dann auf die Prüfsumme des ganzen Titels statt auf eine Zählung nach der Reihenfolge der Seite
     schluessel_pruefsumme: bool = False
-    hinweisseite: bool = False  # 29.11.2026 (Vechelde): zeitweise Hinweisseite davor, siehe ``h.hinweisseite_ziel``
     # Welle 39 (29.11.2026, VG Montabaur): die erste Zeile der Tabelle ist die Maßnahme (eine Zelle über alle Spalten), die Spaltenköpfe
     # stehen in der zweiten; die Maßnahme gilt für alle Zeilen als Rubrik
     titelzeile: bool = False
@@ -1220,7 +1219,7 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("vechelde.de", "Gemeinde Vechelde", "NI", (Liste(
         "/rathaus/ausschreibungen-und-auftragsbekanntmachung/vergabebekanntmachungen-nach-durchfuehrung/", r"<p[^>]*>\s*<strong>\s*Vergabe:",
         bereich=(r'id="nolis_content_site"', r'<div class="tabelle_katalog"|<div id="content_navigation"'), titel_vorspann=r"Vergabe:\s*",
-        pflicht=r"^Auftragnehmer", art=_V, hinweisseite=True),)),
+        pflicht=r"^Auftragnehmer", art=_V),)),
     # --- Welle 40 (01.12.2026): Städte mit Vergaben als Text (Bauweg der Recherche, an den Seiten nachgeprüft) ---
     # Heilbronn: je Auftrag ein Inhaltselement, erste Zeile die Dienststelle; derselbe Gegenstand an mehreren Orten
     Stelle("heilbronn.de", "Stadt Heilbronn", "BW", (Liste(
@@ -2365,9 +2364,7 @@ class KommunalTextbloeckeAdapter(h.ListenAdapter):
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         _, liste = stelle_und_liste(abschnitt)
-        antwort = self.abrufer.get(abschnitt)
-        if liste.hinweisseite and (ziel := h.hinweisseite_ziel(antwort)):
-            antwort = self.abrufer.get(ziel)
+        antwort = h.ohne_hinweisseite(self.abrufer.get, abschnitt)
         h.antwort_pruefen(antwort, f"Vergabeseite {abschnitt}")
         yield [h.Eintrag(schluessel=b.schluessel, veroeffentlicht_am=veroeffentlichung(b.zeilen, liste.datum_muster, host_kurz(abschnitt), lang=liste.datum_lang),
                          daten={"seite": abschnitt, "block": b.fragment.decode("utf-8", "surrogateescape"),
