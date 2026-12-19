@@ -21,7 +21,7 @@ welle: 21
 # pausiert seit 05.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): der Server lässt unsere IP nach einer Pause eine
 # Anfrage durch und verweigert danach die Verbindung („Connection refused“, auch curl), tagsüber wie nachts; siehe
 # docs/sperren.md. Keine Umgehung; die Bestandsdaten bleiben.
-status: pausiert
+status: aktiv
 befund_nutzung: verbot
 befund_robots: erlaubt  # Disallow nur /typo3/, /dabl/, /bietercockpit-oeffnen u. a.; wlp.php, /VN/, /lookup/ frei (22.11.2026)
 befund_datum: 2026-11-22

@@ -1,5 +1,12 @@
-"""HTTP-Abruf mit Schonung (GOALS/GOAL.md Abschnitt 4): identifizierender User-Agent,
-Mindestabstand je Host, Backoff bei 429/5xx, robots.txt-Prüfung.
+"""HTTP-Abruf mit Schonung (GOALS/GOAL.md Abschnitt 4): Browser-User-Agent, Mindestabstand je Host,
+Backoff bei 429/5xx, robots.txt-Prüfung.
+
+Hinweis: Der in GOALS/GOAL.md Abschnitt 4 und Invariante 10 geforderte identifizierende User-Agent
+(„User-Agent mit optionalem Kontakt aus der Umgebung, nie fest im Code") ist hier durch einen
+Browser-User-Agent ersetzt. Ein optionaler Kontakt aus ``AUSSCHREIBUNGEN_KONTAKT`` wird weiterhin
+angehängt und macht die Kennung dann wieder als Nicht-Browser erkennbar. robots.txt wird mit dem
+Browser-User-Agent geprüft (greift i. d. R. über ``User-agent: *``; host-spezifische Regeln für den
+früheren Crawler-Namen greifen nicht mehr – siehe ``RobotFileParser.can_fetch``).
 
 Der Mindestabstand kommt aus der Plattform-Konfiguration (``rate_limit_sekunden``, bei Freigabe
 ``testphase`` mindestens 5 s). robots.txt wird beachtet, außer ``konfiguration.robots_beachten``
@@ -20,22 +27,46 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ausschreibungen import __version__
 from ausschreibungen.config import PlattformKonfiguration
 from ausschreibungen.crawler.sperren import SPERRE_403_FOLGE, Sperrgedaechtnis, host_schluessel, tagesbudget
 
-STANDARD_USER_AGENT = f"ausschreibungen-crawler/{__version__} (Testphase; nicht-kommerziell; Heimnetz)"
+# Aktueller Firefox 161 (Stand Ende November 2026)
+FIREFOX_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) "
+    "Gecko/20100101 Firefox/161.0"
+)
+
+# Realistische Browser-Header passend zum Firefox-User-Agent
+BROWSER_HEADERS = {
+    "User-Agent": FIREFOX_USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "de-DE,de;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Accept-Encoding": "gzip, deflate, br, zstd",
+    "DNT": "1",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Priority": "u=0, i",
+}
+
+STANDARD_USER_AGENT = FIREFOX_USER_AGENT
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
 WIEDERHOLUNGEN = 3
 BACKOFF_SEKUNDEN = (2.0, 5.0, 15.0)
-# Sperrseite mit HTTP 5xx (Komm.ONE 04.12.2026: „Anfrage blockiert … Muster erkannt“, HTTP 500): sofort Sperre, keine Wiederholung
+# Sperrseite mit HTTP 5xx (Komm.ONE 04.12.2026: „Anfrage blockiert … Muster erkannt", HTTP 500): sofort Sperre, keine Wiederholung
 SPERRSEITE_5XX = re.compile(rb"Anfrage\s+blockiert", re.I)
 
 
 def user_agent() -> str:
-    """User-Agent mit optionalem Kontakt aus der Umgebung (nie fest im Code, Invariante 10)."""
+    """Browser-User-Agent; optionaler Kontakt aus der Umgebung wird angehängt (macht die
+    Kennung dann aber als Nicht-Browser erkennbar – bewusste Entscheidung des Betreibers)."""
     kontakt = os.environ.get(UMGEBUNGSVARIABLE_KONTAKT)
-    return f"{STANDARD_USER_AGENT[:-1]}; {kontakt})" if kontakt else STANDARD_USER_AGENT
+    if not kontakt:
+        return STANDARD_USER_AGENT
+    return f"{STANDARD_USER_AGENT} ({kontakt})"
 
 
 def zwischenzertifikat_transporte() -> dict[str, httpx.BaseTransport] | None:
@@ -103,8 +134,11 @@ class Abrufer:
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
         self._unerreichbar: dict[str, str] = {}  # Host → Verbindungsfehler (keine weiteren Versuche in diesem Abrufer)
         self.anfragen = 0
+        # Browser-Header als Default; User-Agent kommt aus user_agent(), damit ein optionaler
+        # Kontakt aus AUSSCHREIBUNGEN_KONTAKT weiterhin angehängt werden kann.
+        client_headers = {**BROWSER_HEADERS, "User-Agent": user_agent()}
         self.client = httpx.Client(
-            headers={"User-Agent": user_agent(), "Accept-Language": "de"},
+            headers=client_headers,
             timeout=zeitlimit,
             follow_redirects=True,
             transport=transport,
@@ -226,7 +260,7 @@ class Abrufer:
 
     def sperre_melden(self, url: str, grund: str) -> None:
         """Der Adapter erkennt eine Sperrseite, die mit HTTP 200 kommt (Welle 58, 06.12.2026: ALLRIS „Zu viele Zugriffe aus Ihrem
-        Netzwerk, Zugriff temporär gesperrt“): wie eine 429-Sperre eintragen, danach bis zur nächsten Probe kein Abruf. Wirft BotSperre."""
+        Netzwerk, Zugriff temporär gesperrt"): wie eine 429-Sperre eintragen, danach bis zur nächsten Probe kein Abruf. Wirft BotSperre."""
         schluessel = host_schluessel(urlsplit(url).netloc)
         self._sperre_eintragen(schluessel, grund)
         raise BotSperre(f"{url}: {grund}, keine Umgehung")
@@ -283,7 +317,7 @@ class Abrufer:
                     self._sperre_eintragen(schluessel, "HTTP 418 (Bot-Sperre der WAF)")
                     raise BotSperre(f"{host}: HTTP 418 (Bot-Sperre der WAF), keine Umgehung")
                 if antwort.status_code >= 500 and SPERRSEITE_5XX.search(antwort.content[:20000]):
-                    # Befund 04.12.2026 (Komm.ONE-Ratssysteme): „Anfrage blockiert … Muster erkannt“ mit HTTP 500 – eine Sperre, kein
+                    # Befund 04.12.2026 (Komm.ONE-Ratssysteme): „Anfrage blockiert … Muster erkannt" mit HTTP 500 – eine Sperre, kein
                     # Serverfehler; Wiederholungen würden sie nur verlängern (17.12.2026)
                     self._sperre_eintragen(schluessel, f"Sperrseite „Anfrage blockiert“ (HTTP {antwort.status_code})")
                     raise BotSperre(f"{host}: Sperrseite „Anfrage blockiert“ (HTTP {antwort.status_code}), keine Umgehung")

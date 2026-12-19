@@ -55,6 +55,9 @@ SPERRE_403_FOLGE = 3
 # Systeme laufen weiter, ``RatssystemeAdapter.tagesbudget_je_host``).
 TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 40, "deutsche-rentenversicherung-bund.de": 25,
                                "buergerinfo.stadt-koeln.de": 20}
+# Obergrenze für den Unterlagen-Lauf innerhalb des Tagesbudgets (19.12.2026): er läuft meist nach Mitternacht und verbrauchte am
+# 18.12. alle 25 DRV-Abrufe des Tages, der Nachtlauf um 19:00 bekam nicht einmal die Liste. Der Rest bleibt für den Nachtlauf (5–12).
+UNTERLAGEN_HOECHSTENS: dict[str, int] = {"deutsche-rentenversicherung-bund.de": 12}
 # Hosts auf demselben Server zählen gegen dasselbe Budget (DNS 15.12.2026: die aumass-Regionalportale haben dieselbe Adresse
 # 168.119.89.201 wie plattform.aumass.de; www.aumass.de mit der Suchseite liegt auf einem anderen Server, 78.46.19.195)
 GLEICHES_BUDGET: dict[str, str] = {h: "plattform.aumass.de" for h in ("mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de")}
@@ -125,8 +128,11 @@ class Entscheidung:
 
 
 class Sperrgedaechtnis:
-    def __init__(self, pfad: Path, uhr: Callable[[], datetime] = _jetzt, probe_abstand: timedelta = PROBE_ABSTAND) -> None:
+    def __init__(self, pfad: Path, uhr: Callable[[], datetime] = _jetzt, probe_abstand: timedelta = PROBE_ABSTAND,
+                 hoechstens: dict[str, int] | None = None) -> None:
+        """``hoechstens``: je Host eine kleinere Grenze als das Tagesbudget für diesen Nutzer (``UNTERLAGEN_HOECHSTENS``)."""
         self.pfad = Path(pfad)
+        self.hoechstens = hoechstens or {}
         self.uhr = uhr
         self.probe_abstand = probe_abstand
         self.pfad.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +211,7 @@ class Sperrgedaechtnis:
         """Bucht einen Abruf an ``host`` für heute, wenn noch Budget da ist: liefert die neue Zahl des Tages, sonst None
         (nichts gebucht, kein Abruf). Mehrere Prozesse gleichzeitig: ``BEGIN IMMEDIATE`` wie bei der Probe."""
         host, tag = host_schluessel(host), self._tag()
+        budget = min(budget, self.hoechstens.get(host, budget))
         with self._verbindung() as v:
             v.execute("BEGIN IMMEDIATE")
             try:

@@ -21,6 +21,8 @@ dependencies = [
     "pypdf[crypto]>=5.1",
     "pymupdf>=1.26,<2",
     "numpy>=2,<3",
+    "brotli>=1.2.1",
+    "zstandard>=0.26.0",
 ]
 
 [project.scripts]

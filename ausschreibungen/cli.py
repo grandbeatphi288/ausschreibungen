@@ -140,11 +140,11 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
     return 0 if ergebnis.status in ("ok", "limit") else 1
 
 
-def _sperrgedaechtnis(ablage):
+def _sperrgedaechtnis(ablage, hoechstens: dict[str, int] | None = None):
     """Sperrgedächtnis je Host im Zustandsordner (03.12.2026, ``crawler/sperren.py``)."""
     from ausschreibungen.crawler.sperren import Sperrgedaechtnis
 
-    return Sperrgedaechtnis(ablage.state / "sperren.sqlite")
+    return Sperrgedaechtnis(ablage.state / "sperren.sqlite", hoechstens=hoechstens)
 
 
 def _cmd_sperren(args: argparse.Namespace) -> int:
@@ -342,8 +342,9 @@ def _cmd_unterlagen(args: argparse.Namespace) -> int:
             melden(f"{len(liste)} Aufträge")
             ende = time.time() + args.minuten * 60
             from ausschreibungen.crawler.http import Abrufer
+            from ausschreibungen.crawler.sperren import UNTERLAGEN_HOECHSTENS
 
-            gedaechtnis = _sperrgedaechtnis(ablage)
+            gedaechtnis = _sperrgedaechtnis(ablage, UNTERLAGEN_HOECHSTENS)
             melden(f"Ergebnis: {dict(lauf.laden(liste, stand, wurzel, lade_alle_plattformen(args.verzeichnis), ende=ende, limit=args.limit, melden=melden, abrufer_fuer=lambda k: Abrufer(k, gedaechtnis=gedaechtnis, melden=melden)))}")
         if not args.nur_laden:
             if server.wecken() != 0:

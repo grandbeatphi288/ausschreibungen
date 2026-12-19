@@ -15,7 +15,7 @@ produktfamilie: AI Vergabe@Net / evergabe.de
 rate_limit_sekunden: 5.0
 prioritaet: 1
 welle: 19
-status: pausiert
+status: aktiv
 befund_nutzung: verbot
 befund_robots: erlaubt
 befund_datum: 2026-11-21

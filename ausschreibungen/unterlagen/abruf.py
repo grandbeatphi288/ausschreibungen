@@ -13,7 +13,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 
-from ausschreibungen.crawler.http import Abrufer, BotSperre, RobotsVerbot
+from ausschreibungen.crawler.http import Abrufer, BotSperre, RobotsVerbot, TagesbudgetErschoepft
 from ausschreibungen.unterlagen.auftraege import Auftrag, erkennen
 
 MAX_VERFAHREN = 300_000_000
@@ -475,6 +475,8 @@ def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_
         ergebnis = Abruf("zu_gross", hinweis=f"über {grenze // 1_000_000} MB")
     except RobotsVerbot as fehler:
         ergebnis = Abruf("robots", hinweis=str(fehler)[:200])
+    except TagesbudgetErschoepft as fehler:  # 19.12.2026: kein Fehlversuch, der Auftrag bleibt fällig (``lauf.laden``)
+        ergebnis = Abruf("budget", hinweis=str(fehler)[:200])
     except BotSperre as fehler:
         ergebnis = Abruf("gesperrt", hinweis=str(fehler)[:200])
     except Exception as fehler:  # noqa: BLE001 - ein Verfahren hält die Kette nicht auf

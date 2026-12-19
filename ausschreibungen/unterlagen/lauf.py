@@ -177,6 +177,13 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
                 if (wurzel / ordner).exists():
                     shutil.rmtree(wurzel / ordner)  # Rest eines abgebrochenen Laufs
                 r = abruf.abrufen(abrufer[p.kennung], a, wurzel / ordner, doppelt=doppelt)
+                if r.zustand == "budget":
+                    # Tagesbudget des Hosts verbraucht (19.12.2026): Stand unverändert, sonst gälte der Auftrag nach VERSUCHE
+                    # Nächten als aufgegeben; der nächste Lauf versucht es wieder
+                    with sperre:
+                        ergebnis["budget"] += 1
+                    melden(f"{familie} {a.schluessel} {p.kennung}: Tagesbudget verbraucht, bleibt offen")
+                    continue
                 gesperrt[p.kennung] = gesperrt[p.kennung] + 1 if r.zustand == "gesperrt" else 0
                 zustand, ablage, versuche = r.zustand, None, (alt["versuche"] if alt else 0)
                 if r.zustand == "geladen" and alt and alt["signatur"] == r.signatur:
