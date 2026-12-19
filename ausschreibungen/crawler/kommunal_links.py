@@ -2917,7 +2917,9 @@ def _iks(pfad: str, links: str = _IK_SPERRE, **k) -> Liste:
 
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
     # Elmshorn „Informationen über Vergaben“ (§ 20 Abs. 3 VOB/A, § 30 UVgO), Titel „VOB/A - …“, Datum als Eigenschaft
-    Stelle("elmshorn.de", "Stadt Elmshorn", "SH", (_iks("/Rathaus-Politik/Ausschreibungen-Bekanntmachungen/Vergaben/", art=_V),)),
+    # 19.12.2026 (Nutzer-Test 2907f80): Dateien werden geladen, vorher nur Listenangaben (HTTP 404, ``_iks``). ``tote_links_aus_liste``:
+    # antwortet eine Datei weiter mit 404, bleibt der Eintrag mit den Listenangaben erhalten
+    Stelle("elmshorn.de", "Stadt Elmshorn", "SH", (_ik("/Rathaus-Politik/Ausschreibungen-Bekanntmachungen/Vergaben/", art=_V, tote_links_aus_liste=True),)),
     # Landkreis Tuttlingen: je Eintrag eine Überschrift unter dem Link (die Überschrift davor gehört zum vorigen Eintrag),
     # Art aus dem Titel („Information gemäß 20 (4) VOB/A über eine beabsichtigte …“ = ex ante)
     Stelle("landkreis-tuttlingen.de", "Landkreis Tuttlingen", "BW", (_iks("/Aktuelles-und-Informatives/Ausschreibungen/", art_muster=_IK_ART,
