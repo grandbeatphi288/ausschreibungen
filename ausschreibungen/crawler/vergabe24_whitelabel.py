@@ -207,6 +207,84 @@ def _auftraggeber(z: list[str]) -> tuple[str | None, h.Adresse | None, list[str]
     return name, h.adresse_aus_zeilen(anschrift), block
 
 
+KEV_KOPF = "Bezeichnung und Anschrift des Auftraggebers (Vergabestelle)"
+_VERGIBT = re.compile(r"^(?:Die|Der|Das)\s+((?:Große Kreisstadt|Stadt|Gemeinde|Markt|Landkreis|Verbandsgemeinde|Samtgemeinde|Gemeindeverwaltungsverband|"
+                      r"Zweckverband)\s+\S.*?)\s+(?:schreibt|vergibt)\b.*:$")
+
+
+def _bis(z: list[str], ab: int, *enden: str) -> list[str]:
+    """Zeilen ab ``ab`` bis zur ersten, die in ``enden`` steht."""
+    return z[ab:next((i for i in range(ab, len(z)) if z[i] in enden), len(z))]
+
+
+def _anschrift_felder(block: list[str]) -> tuple[str | None, str | None, str | None]:
+    """(Straße mit Nummer, PLZ, Ort) aus je einer Zeile Beschriftung und Wert; Platzhalter „.“ und „-“ zählen nicht."""
+    w = {k: _wert(block, k, form="zeile", gilt=_angabe) for k in ("Straße", "Nummer", "Postleitzahl", "Ort")}
+    return " ".join(x for x in (w["Straße"], w["Nummer"]) if x) or None, w["Postleitzahl"], w["Ort"]
+
+
+def kev_felder(z: list[str]) -> dict:
+    """KEV-Formular des Staatsanzeigers (Kommunales Vergabehandbuch, nationale Bauaufträge; Befund 19.12.2026: OA-7856601 u. a.,
+    Stadt Ilshofen): je Feld eine Zeile Beschriftung und eine Zeile Wert, ohne Kopf „Titel ( Nummer )“. Leer, wenn es ein anderes ist.
+    Einen Titel nennt das Formular nicht; es gilt die Beschreibung unter „Art und Umfang der Leistung“."""
+    if KEV_KOPF not in z[:4]:
+        return {}
+    ag = _bis(z, z.index(KEV_KOPF) + 1, "Vergabeverfahren")
+    strasse, plz, ort = _anschrift_felder(ag)
+    art = _wert(z, "Art des Auftrags", form="zeile")
+    felder: dict = {
+        "auftraggeber_name": _wert(ag, "Bezeichnung", form="zeile"),
+        "auftraggeber": h.Adresse(strasse=strasse, plz=plz if re.fullmatch(r"\d{5}", plz or "") else None, ort=ort, land="DE"),
+        "kontakt": h.kontakt(telefon=_wert(ag, "Telefonnummer", gilt=_angabe), email=_wert(ag, "E-Mail", gilt=_angabe)),
+        "ausfuehrungsbeginn": h.datum_de(_wert(z, "Beginn der Bauleistungen", gilt=lambda w: bool(h.DATUM.search(w)))),
+        "ausfuehrungsende": h.datum_de(_wert(z, "Ende der Bauleistungen", gilt=lambda w: bool(h.DATUM.search(w)))),
+        "aufteilung_in_lose": h.ja_nein(_wert(z, "Aufteilung in Lose", form="zeile")),
+    }
+    if (verfahren := _wert(z, "Gewähltes Vergabeverfahren", form="zeile")):
+        felder |= {"verfahrensart": verfahren, "verfahrensart_eforms": h.verfahrensart_eforms(verfahren)}
+    if art:
+        felder["auftragsart"] = h.auftragsart(art)
+    if "bau" in (art or "").lower():
+        felder |= {"vergabeordnung": "VOB/A", "eu": False}
+    if "Ort der Ausführung" in z:
+        o_strasse, o_plz, o_ort = _anschrift_felder(_bis(z, z.index("Ort der Ausführung"), "Leistung"))
+        if (o := ", ".join(x for x in (o_strasse, " ".join(y for y in (o_plz, o_ort) if y)) if x)):
+            felder["ausfuehrungsorte"] = [o]
+    if (t := next((i for i, x in enumerate(z) if x.startswith("Elektronische Adresse, unter der die Vergabeunterlagen")), None)) is not None:
+        url = _wert(z[t:t + 4], "URL", form="zeile")
+        if url and url.startswith("http"):
+            felder["vergabeunterlagen_url"] = url
+    if "Art und Umfang der Leistung" in z:
+        teile = _bis(z, z.index("Art und Umfang der Leistung") + 1, "Planungsleistungen", "Lose", "Ausführungsfrist")
+        teile = teile[1:] if teile[:1] == ["Beschreibung"] else teile
+        if teile:
+            felder |= {"langbeschreibung": "\n".join(teile), "titel": ", ".join(teile) if len(", ".join(teile)) <= 250 else teile[0]}
+    return {k: v for k, v in felder.items() if v is not None}
+
+
+def anzeigen_felder(z: list[str]) -> dict:
+    """Anzeige als Fließtext ohne Kopf und Felder (Befund 19.12.2026: OA-7854276, -7854279, -7854635, -7854997): Auftraggeber aus
+    „Die Stadt … schreibt … aus:“ bzw. der Zeile unter „Auftraggeber:“, Titel aus der Zeile danach bzw. unter „Bauvorhaben:“ (mit
+    Fortsetzung nach Komma oder Bindestrich). Fristen bleiben im Volltext: OA-7854276 nennt als Eröffnung den „09.12.2024“."""
+    felder: dict = {}
+    ab = None
+    for i, zeile in enumerate(z):
+        if (m := _VERGIBT.match(zeile)):
+            felder["auftraggeber_name"], ab = m.group(1), i + 1
+            break
+        if zeile == "Bauvorhaben:" and ab is None:
+            ab = i + 1
+    if "auftraggeber_name" not in felder and "Auftraggeber:" in z[:-1]:
+        felder["auftraggeber_name"] = z[z.index("Auftraggeber:") + 1]
+    if ab is not None and ab < len(z):
+        titel = z[ab]
+        while titel.endswith((",", "-", "–")) and ab + 1 < len(z) and not z[ab + 1].endswith(":"):
+            ab += 1
+            titel += " " + z[ab]
+        felder["titel"] = titel
+    return felder if {"auftraggeber_name", "titel"} <= felder.keys() else {}
+
+
 def _ordnung(z: list[str], text: str, verfahren: str | None, art_auftrag: str | None) -> tuple[str | None, bool | None]:
     """(Vergabeordnung, EU-weit) aus Rechtsgrundlage und Formularvorlage. Richtlinie 2014/24/EU: Bauleistungen nach
     VOB/A-EU, sonst VgV; 2014/25/EU SektVO; 2014/23/EU KonzVgV."""
@@ -256,6 +334,12 @@ def bekanntmachung_aus_html(rohdaten: bytes, abgerufen_am: datetime, quell_id: s
         z = z[1:]  # Kopfzeile nicht als Feld lesen
 
     f = formularfelder(z, text)
+    if not titel or not f["auftraggeber_name"]:  # Formulare ohne Kopf, sonst Parse-Fehler (19.12.2026)
+        zusatz = kev_felder(z) or anzeigen_felder(z)
+        titel = titel or zusatz.pop("titel", None)
+        f |= {k: v for k, v in zusatz.items() if k != "titel"}
+        if re.search(r"(?i)ohne Anwendung der VOB", text):
+            f["vergabeordnung"] = None
     # Vergabeunterlagen: Adresse im Text, sonst der Kiosk-Link über dem Text
     unterlagen_url = f.pop("vergabeunterlagen_url")
     if not unterlagen_url and (unterlagen := UNTERLAGEN.search(rohdaten)):

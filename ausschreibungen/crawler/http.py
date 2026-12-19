@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ausschreibungen import __version__
 from ausschreibungen.config import PlattformKonfiguration
 from ausschreibungen.crawler.sperren import SPERRE_403_FOLGE, Sperrgedaechtnis, host_schluessel, tagesbudget
 
@@ -53,6 +54,13 @@ BROWSER_HEADERS = {
 }
 
 STANDARD_USER_AGENT = FIREFOX_USER_AGENT
+
+# Eigene, identifizierende Kennung (bis 18.12.2026 für alle Hosts) für Hosts, die mit den Browser-Kopfzeilen nicht antworten.
+# Befund Nachtlauf 18./19.12.2026: diese drei brachen jeden Verbindungsversuch ab („Connection reset by peer“), in den fünf Nächten
+# davor nie; am 19.12. mit der eigenen Kennung je dreimal HTTP 200.
+EIGENE_KENNUNG = f"ausschreibungen-crawler/{__version__} (Testphase; nicht-kommerziell; Heimnetz)"
+EIGENE_KOPFZEILEN = {"User-Agent": EIGENE_KENNUNG, "Accept": "*/*", "Accept-Language": "de", "Accept-Encoding": "gzip, deflate"}
+HOSTS_EIGENE_KENNUNG = frozenset({"alfter.de", "amt-mittelholstein.de", "md-nordrhein.de"})
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
 WIEDERHOLUNGEN = 3
 BACKOFF_SEKUNDEN = (2.0, 5.0, 15.0)
@@ -67,6 +75,11 @@ def user_agent() -> str:
     if not kontakt:
         return STANDARD_USER_AGENT
     return f"{STANDARD_USER_AGENT} ({kontakt})"
+
+
+def kennung_fuer(host: str) -> str:
+    """User-Agent für ``host``: die eigene Kennung für ``HOSTS_EIGENE_KENNUNG``, sonst ``user_agent()``."""
+    return EIGENE_KENNUNG if host_schluessel(host) in HOSTS_EIGENE_KENNUNG else user_agent()
 
 
 def zwischenzertifikat_transporte() -> dict[str, httpx.BaseTransport] | None:
@@ -144,9 +157,19 @@ class Abrufer:
             transport=transport,
             # robots.txt auch für jedes Ziel einer Weiterleitung (Befund 10.11.2026: /Center/notice/<ID>
             # von dtvp.de leitet auf den Satelliten s2.dtvp.de, dessen robots.txt alles sperrt)
-            event_hooks={"request": [self._robots_je_anfrage]},
+            event_hooks={"request": [self._eigene_kennung, self._robots_je_anfrage]},
             mounts=None if transport is not None else zwischenzertifikat_transporte(),
         )
+
+    @staticmethod
+    def _eigene_kennung(anfrage: httpx.Request) -> None:
+        """Je Anfrage (auch robots.txt und Weiterleitungsziele): eigene Kopfzeilen für ``HOSTS_EIGENE_KENNUNG``."""
+        if host_schluessel(anfrage.url.host) not in HOSTS_EIGENE_KENNUNG:
+            return
+        for name in BROWSER_HEADERS:
+            if name != "Connection" and name in anfrage.headers:
+                del anfrage.headers[name]
+        anfrage.headers.update(EIGENE_KOPFZEILEN)
 
     def _robots_je_anfrage(self, anfrage: httpx.Request) -> None:
         if anfrage.url.path == "/robots.txt":
@@ -197,7 +220,7 @@ class Abrufer:
             except httpx.HTTPError:
                 self._robots[host] = None
         parser = self._robots[host]
-        return parser is None or parser.can_fetch(user_agent(), url)
+        return parser is None or parser.can_fetch(kennung_fuer(teile.netloc), url)
 
     # --- Abruf ---
 

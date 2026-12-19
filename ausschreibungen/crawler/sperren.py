@@ -53,7 +53,9 @@ SPERRE_403_FOLGE = 3
 # (30 s Abstand) erneut („Anfrage blockiert“) – jetzt 40 je Tag bei 60 s Abstand; Köln Bürgerinfo nahm nach der freien Probe
 # wieder nach 25 Abrufen keine Verbindung mehr an (13.12. nach 64) – jetzt 20 je Tag (``ratssysteme-sessionnet``, die übrigen
 # Systeme laufen weiter, ``RatssystemeAdapter.tagesbudget_je_host``).
-TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 40, "deutsche-rentenversicherung-bund.de": 25,
+# 19.12.2026: Komm.ONE sperrte auch mit 60 s Abstand, nach 32 Anfragen (18.12., 32 min nach dem Start; am 17.12. nach 63, ebenfalls
+# 32 min) – jetzt 20 je Tag. Auf Dauer hilft nur eine Absprache mit dem Betreiber.
+TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 20, "deutsche-rentenversicherung-bund.de": 25,
                                "buergerinfo.stadt-koeln.de": 20}
 # Obergrenze für den Unterlagen-Lauf innerhalb des Tagesbudgets (19.12.2026): er läuft meist nach Mitternacht und verbrauchte am
 # 18.12. alle 25 DRV-Abrufe des Tages, der Nachtlauf um 19:00 bekam nicht einmal die Liste. Der Rest bleibt für den Nachtlauf (5–12).

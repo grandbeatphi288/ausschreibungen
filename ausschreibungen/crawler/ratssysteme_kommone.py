@@ -12,9 +12,9 @@ zeitlich begrenzt. 177 der 178 angebundenen Hosts haben dieselbe Adresse (194.76
 Abruf wie ``ratssysteme-sessionnet`` (Monat → Kalender → Sitzung → Vergabe-Punkt → TOP-Seite/Vorlage-PDF, dieselben Regeln), aber
 schonend und in kleinen Schritten:
 
-* **Abstand:** 30 s je Anfrage über alle Komm.ONE-Hosts zusammen (``rate_limit_sekunden`` der Konfiguration, ``Stelle.gruppe``
+* **Abstand:** 60 s (bis 18.12.2026 30 s) je Anfrage über alle Komm.ONE-Hosts zusammen (``rate_limit_sekunden`` der Konfiguration, ``Stelle.gruppe``
   „komm.one“), nie zwei gleichzeitig: eine Kette im Nachtlauf, der Adapter ruft nacheinander ab.
-* **Budget:** höchstens 150 Abrufe je Tag über alle Hosts (``sperren.TAGESBUDGET``, Schlüssel ``sperren.KOMMONE``), dazu je Host und
+* **Budget:** höchstens 20 Abrufe je Tag (17.12. 150, 18.12. 40) über alle Hosts (``sperren.TAGESBUDGET``, Schlüssel ``sperren.KOMMONE``), dazu je Host und
   Lauf höchstens eine ``robots.txt``. Vor jedem Kalender und jeder Sitzung prüft der Adapter den Rest und hört rechtzeitig auf.
 * **Reihenfolge:** Host für Host (alle Monate ab ``START`` eines Hosts, dann der nächste); der Zeiger (``ZEIGER``) merkt sich, wo
   der Lauf stand, und die nächste Nacht macht dort weiter. Erledigte Monate (abgeschlossen, alle Sitzungen gelesen) kosten keinen

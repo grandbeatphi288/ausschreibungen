@@ -14,7 +14,7 @@ region: Baden-Württemberg (Gemeinden, Städte, Landkreise)
 zugangsart: html
 produktfamilie: SessionNet (Somacos)
 # 18.12.2026 (Nutzer: „Ja, drosseln und einspielen“): im ersten Nachtlauf nach 63 Abrufen in 32 min wieder „Anfrage blockiert“ –
-# jetzt 60 s Abstand und höchstens 40 Abrufe je Tag (sperren.TAGESBUDGET)
+# jetzt 60 s Abstand und höchstens 40 Abrufe je Tag (sperren.TAGESBUDGET); 19.12.2026: auch das sperrte (32 Anfragen), jetzt 20
 rate_limit_sekunden: 60.0
 prioritaet: 3
 welle: 56
