@@ -41,7 +41,8 @@ table.gruppe td.nr { white-space: nowrap; }
   <div class="leise"><span title="Nummer der Bekanntmachung, suchbar als „Nr. {{ zeile.id }}“">Nr. {{ zeile.id }}</span> · {{ modell.auftraggeber_name }}{% if modell.auftraggeber and modell.auftraggeber.ort %}, {{ modell.auftraggeber.ort }}{% endif %}</div>
   <div style="margin-top:6px">{% for k, name in kategorien %}<a class="etikett" href="/?kategorie={{ k }}">{{ name }}</a>{% endfor %}</div>
   <div class="links">
-    <a href="{{ modell.quell_url }}" rel="noreferrer noopener" target="_blank">Originalseite ({{ modell.quelle }}) ↗</a>
+    <a href="{{ modell.quell_url }}" rel="noreferrer noopener" target="_blank">Originalseite ({{ modell.quelle }}) ↗</a>{% if modell.ted_nummer and modell.quelle != "ted" %}
+    <a href="https://ted.europa.eu/de/notice/-/detail/{{ modell.ted_nummer }}" rel="noreferrer noopener" target="_blank">TED {{ modell.ted_nummer }} ↗</a>{% endif %}
     {% if modell.vergabeunterlagen_url and modell.vergabeunterlagen_url.startswith(("https://", "http://")) %}<a href="{{ modell.vergabeunterlagen_url }}" rel="noreferrer noopener" target="_blank">Vergabeunterlagen ↗</a>{% endif %}
     {% if rohdatei_da %}<a href="/bekanntmachung/{{ zeile.id }}/rohdatei">Rohdatei</a>{% else %}<span class="leise">Rohdatei nicht verknüpft</span>{% endif %}
     {% for name in begleitdateien %}<a href="/bekanntmachung/{{ zeile.id }}/begleit/{{ name }}">Bekanntmachungs-PDF {{ loop.index }}</a>{% endfor %}

@@ -59,7 +59,9 @@ TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.o
                                "buergerinfo.stadt-koeln.de": 20}
 # Obergrenze für den Unterlagen-Lauf innerhalb des Tagesbudgets (19.12.2026): er läuft meist nach Mitternacht und verbrauchte am
 # 18.12. alle 25 DRV-Abrufe des Tages, der Nachtlauf um 19:00 bekam nicht einmal die Liste. Der Rest bleibt für den Nachtlauf (5–12).
-UNTERLAGEN_HOECHSTENS: dict[str, int] = {"deutsche-rentenversicherung-bund.de": 12}
+# 20.12.2026: jetzt 3 statt 12. Der Host brach am 19. und 20.12. gegen 00:30 nach 5 bzw. 4 Abrufen des Unterlagen-Laufs ab; die
+# Wartezeit von 20 h reichte dann über 19:00 hinaus, zwei Nachtläufe in Folge fielen aus. Die Liste geht vor, Unterlagen kommen langsamer.
+UNTERLAGEN_HOECHSTENS: dict[str, int] = {"deutsche-rentenversicherung-bund.de": 3}
 # Hosts auf demselben Server zählen gegen dasselbe Budget (DNS 15.12.2026: die aumass-Regionalportale haben dieselbe Adresse
 # 168.119.89.201 wie plattform.aumass.de; www.aumass.de mit der Suchseite liegt auf einem anderen Server, 78.46.19.195)
 GLEICHES_BUDGET: dict[str, str] = {h: "plattform.aumass.de" for h in ("mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de")}

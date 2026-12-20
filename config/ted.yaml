@@ -1,0 +1,21 @@
+# ted: Tenders Electronic Daily (Amtsblatt der EU, Reihe S), Ergänzung zum Datenservice doe, Welle 66 (19.12.2026, crawler/ted.py).
+# Nutzerentscheidung 19.12.2026: TED mit sammeln, nur Beschaffer in Deutschland. Geladen wird nur, was doe nicht hat (1,6 %,
+# rund 11 Bekanntmachungen je Erscheinungstag); die Trefferlisten liefern dazu die TED-Nummern der doe-Einträge.
+# Offene Schnittstelle ohne Schlüssel (docs.ted.europa.eu/api). Weiterverwendung frei, auch gewerblich (ted.europa.eu/en/legal-notice).
+# robots.txt (geprüft 19.12.2026): /en/notice/<Nummer>/xml ist erlaubt, /packages/ gesperrt (nicht genutzt).
+# Abstand 3 s: am 19.12.2026 kam bei schnellen Abrufen nach vier Seiten HTTP 429.
+kennung: ted
+name: TED – Tenders Electronic Daily (nur Deutschland, Ergänzung zum Datenservice)
+basis_url: https://ted.europa.eu/
+land: DE
+zugangsart: api
+produktfamilie: eigene Entwicklung
+rate_limit_sekunden: 3.0
+prioritaet: 1
+welle: 66
+status: aktiv
+befund_nutzung: frei
+befund_robots: erlaubt
+befund_datum: 2026-12-19
+befund_quelle: https://ted.europa.eu/en/legal-notice
+freigabe: frei

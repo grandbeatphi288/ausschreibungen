@@ -31,7 +31,9 @@ if [ "$rest" -lt 15 ]; then echo "$(date '+%F %T') weniger als 15 min bis zum La
 minuten="${UNTERLAGEN_MINUTEN:-480}"
 [ "$minuten" -gt "$rest" ] && minuten=$rest
 echo "== Unterlagen gestartet $(date '+%F %T'), höchstens $minuten min (Ladeende $(date -d "@$ladeende" '+%F %H:%M'))"
-uv run --frozen ausschreibungen unterlagen lauf --nur-laden --minuten "$minuten" "$@"
+# Wächter (20.12.2026): ein Abruf hing ab 02:52, der Lauf kam nie zur Übergabe. 30 min nach dem Ladeende ist Schluss, was geladen
+# ist, wird trotzdem übergeben.
+timeout --kill-after=60 "$(( minuten + 30 ))m" uv run --frozen ausschreibungen unterlagen lauf --nur-laden --minuten "$minuten" "$@"
 rc=$?
 exec 9>"$DATEN/state/nachtlauf.lock"
 flock -w 3600 9 || { echo "Sperre belegt, Übergabe beim nächsten Lauf"; exit 1; }

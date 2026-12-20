@@ -732,6 +732,20 @@ def _cmd_aumass_av(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_fristen(args: argparse.Namespace) -> int:
+    from ausschreibungen.importer.frist import bestand
+    from ausschreibungen.model import db
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    z = bestand(url, probe=not args.schreiben, melden=print)
+    print("Fristen und Einstufung" + ("" if args.schreiben else " (Probe, nichts geschrieben)") + ": " + ", ".join(f"{k} {n}" for k, n in sorted(z.items())))
+    return 0
+
+
 def _cmd_gruppen(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
@@ -1013,6 +1027,11 @@ def _parser() -> argparse.ArgumentParser:
     p_av = sub.add_parser("aumass-av", help="AV-Nummern von aumass, die doe und service-bund schon führen (Server; für den Crawl von aumass-websuche)")
     p_av.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_av.set_defaults(func=_cmd_aumass_av)
+
+    p_fri = sub.add_parser("fristen", help="Ausschreibungen ohne Frist: Einstufung korrigieren und Frist aus dem Volltext nachtragen (Server); ohne --schreiben nur Probelauf; danach „gruppen neu“")
+    p_fri.add_argument("--schreiben", action="store_true", help="Änderungen speichern")
+    p_fri.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_fri.set_defaults(func=_cmd_fristen)
 
     p_gruppen = sub.add_parser("gruppen", help="Dubletten-Gruppen und Verfahren (Vorinformation → Ausschreibung → Vergabe) für den ganzen Bestand neu aufbauen (Server)")
     p_gruppen.add_argument("aktion", choices=("neu",))

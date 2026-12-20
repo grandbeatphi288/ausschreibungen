@@ -808,7 +808,7 @@ def an_quellfelder_mit_text() -> frozenset[str]:
     (eForms-Gewinner), cosinex (Verfahrensangaben, 10.12.2026). Fällt bei der Bereinigung ein Eintrag weg, liest der Bestand den Text neu."""
     from ausschreibungen.importer.volltext import COSINEX
 
-    return frozenset({"doe"} | COSINEX)
+    return frozenset({"doe", "ted"} | COSINEX)
 
 
 def an_quellfelder_ohne_text() -> frozenset[str]:
@@ -933,13 +933,13 @@ def bestand_auftragnehmer_neu(url: str, probe: bool = False, melden=lambda _: No
 
 # Quellen, deren Parser den Wert aus eigenen Feldern setzt (eForms, Ratssysteme, Amtsblätter, Landesportal BW): dort korrigiert der
 # Bestand nur Platzhalter unter 100 EUR, keinen Wert, den der Textleser anders lesen würde
-WERT_AUS_QUELLFELDERN = ("doe", "ratssysteme-", "kommunal-amtsblatt", "vergabe-landbw", "kommunal-wittich")
+WERT_AUS_QUELLFELDERN = ("doe", "ted", "ratssysteme-", "kommunal-amtsblatt", "vergabe-landbw", "kommunal-wittich")
 # Quellen, deren leerer Wert nie aus dem Text gefüllt wird: doe (eForms-Felder; der Text nennt nur Schwellen und Höchstmengen) und
 # kommunal-wittich (Befund 16.12.2026, Waldlaubersheim 466_50_2026 S. 18): der Volltext trägt um den Beschluss bis zu 1.200 Zeichen
 # Umfeld; „Vergabe zur Installation des Schließsystems an EB Sicherheitssysteme GmbH“ (ohne Betrag im Satz) bekam so den
 # „Angebotspreis von 24.212,93 €“ der Vergabe an Teschner aus dem Tagesordnungspunkt davor (ebenso Trockenbau Münch, Schweich 49/2026,
 # 128.090,05 €). Der Parser liest den Betrag nur aus dem Satz bzw. Listenpunkt des Auftragnehmers (``kommunal_wittich.betrag_nach``).
-WERT_NIE_AUS_TEXT = ("doe", "kommunal-wittich")
+WERT_NIE_AUS_TEXT = ("doe", "ted", "kommunal-wittich")
 
 
 def neuer_auftragswert(quelle: str, alt: float | None, text: str | None, auftragnehmer: list[Auftragnehmer]) -> tuple[float | None, str | None]:

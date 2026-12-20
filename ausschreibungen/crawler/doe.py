@@ -427,6 +427,7 @@ def _fabriken() -> dict:
         stadtwerke_jena,
         staatsanzeiger_eservices,
         swm_einkauf,
+        ted,
         tu_dresden,
         vergabe24_whitelabel,
         vergabe_ahw,
@@ -461,6 +462,7 @@ def _fabriken() -> dict:
         service_bund.KENNUNG: service_bund.ServiceBundAdapter,  # Welle 22
         bi_medien.KENNUNG: bi_medien.BiMedienAdapter,  # Welle 43
         tu_dresden.KENNUNG: tu_dresden.TuDresdenAdapter,  # Welle 47
+        ted.KENNUNG: ted.TedAdapter,  # Welle 66 (19.12.2026): ergänzt, was doe nicht hat
         aok_ausschreibungen.KENNUNG: aok_ausschreibungen.AokAusschreibungenAdapter,  # Welle 23
         kommunal_cross7.KENNUNG: kommunal_cross7.KommunalCross7Adapter,  # Welle 31
         kommunal_sammelpdf.KENNUNG: kommunal_sammelpdf.KommunalSammelpdfAdapter,  # Welle 32

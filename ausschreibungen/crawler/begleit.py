@@ -106,9 +106,36 @@ def zuschlag_zerlegen(name: str) -> tuple[str, int] | None:
     return treffer.group("id"), int(treffer.group("zaehler") or 1)
 
 
+# Trefferliste von TED (19.12.2026, ``ted.py``): eForms-Kennung, Fassung und TED-Nummer je Bekanntmachung eines Erscheinungstags als
+# ``liste-<Tag>-<n>.nummern.json`` (Status-ID ``liste-<Tag>-<n>#nummern``). Keine eigene Bekanntmachung: der Import trägt die Nummern an
+# den Zeilen des Datenservice nach (``importer/ted_nummern.py``).
+NUMMERN_ART = "nummern"
+NUMMERN_MUSTER = re.compile(rf"^(?P<id>.+)\.{NUMMERN_ART}(?:\.(?P<zaehler>\d+))?\.json$")
+
+
+def nummern_dateiname(name: str) -> str:
+    return f"{sicher(name)}.{NUMMERN_ART}.json"
+
+
+def nummern_status_id(name: str) -> str:
+    return f"{name}#{NUMMERN_ART}"
+
+
+def ist_nummern_status_id(quell_id: str) -> bool:
+    return quell_id.endswith(f"#{NUMMERN_ART}")
+
+
+def nummern_zerlegen(name: str) -> tuple[str, int] | None:
+    """(Name der Liste, Zählsuffix) einer Trefferliste von TED oder None."""
+    treffer = NUMMERN_MUSTER.match(name)
+    if not treffer:
+        return None
+    return treffer.group("id"), int(treffer.group("zaehler") or 1)
+
+
 def ist_begleit_id(quell_id: str) -> bool:
-    """Status-ID einer Begleitdatei jeder Art (PDF, Verfahrensangaben, Zuschlag), keine Bekanntmachung."""
-    return ist_status_id(quell_id) or ist_verfahren_status_id(quell_id) or ist_zuschlag_status_id(quell_id)
+    """Status-ID einer Begleitdatei jeder Art (PDF, Verfahrensangaben, Zuschlag, TED-Nummern), keine Bekanntmachung."""
+    return ist_status_id(quell_id) or ist_verfahren_status_id(quell_id) or ist_zuschlag_status_id(quell_id) or ist_nummern_status_id(quell_id)
 
 
 def verfahren_zerlegen(name: str) -> tuple[str, int] | None:
@@ -120,7 +147,7 @@ def verfahren_zerlegen(name: str) -> tuple[str, int] | None:
 
 
 def ist_begleitdatei(name: str) -> bool:
-    return zerlegen(name) is not None or verfahren_zerlegen(name) is not None or zuschlag_zerlegen(name) is not None
+    return any(f(name) is not None for f in (zerlegen, verfahren_zerlegen, zuschlag_zerlegen, nummern_zerlegen))
 
 
 def inhalt_pruefen(dateiname: str, inhalt: bytes) -> str | None:
@@ -131,6 +158,12 @@ def inhalt_pruefen(dateiname: str, inhalt: bytes) -> str | None:
         except ValueError:
             return "Zuschlag ist kein JSON"
         return None if isinstance(daten, dict) and isinstance(daten.get("awardedSuppliers"), list) else "Zuschlag ohne awardedSuppliers"
+    if nummern_zerlegen(dateiname) is not None:
+        try:
+            daten = json.loads(inhalt)
+        except ValueError:
+            return "Trefferliste ist kein JSON"
+        return None if isinstance(daten, dict) and isinstance(daten.get("notices"), list) else "Trefferliste ohne notices"
     if verfahren_zerlegen(dateiname) is not None:
         return None if b"<html" in inhalt[:4096].lower() else "Verfahrensangaben sind keine HTML-Seite"
     return None if ist_pdf(inhalt) else "Begleitdatei ist kein PDF"

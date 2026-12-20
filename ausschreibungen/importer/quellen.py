@@ -58,6 +58,7 @@ from ausschreibungen.crawler import (
     stadtwerke_jena,
     staatsanzeiger_eservices,
     swm_einkauf,
+    ted,
     tu_dresden,
     vergabe24_whitelabel,
     vergabe_ahw,
@@ -138,6 +139,7 @@ registrieren(dab_kommunal.KENNUNG, dab_kommunal.bekanntmachung_aus_datei)  # Wel
 registrieren(service_bund.KENNUNG, service_bund.bekanntmachung_aus_datei)  # Welle 22
 registrieren(bi_medien.KENNUNG, bi_medien.bekanntmachung_aus_datei)  # Welle 43
 registrieren(tu_dresden.KENNUNG, tu_dresden.bekanntmachung_aus_datei)  # Welle 47
+registrieren(ted.KENNUNG, ted.bekanntmachung_aus_datei)  # Welle 66: eForms-Datei mit TED-Nummer
 registrieren(aok_ausschreibungen.KENNUNG, aok_ausschreibungen.bekanntmachung_aus_datei)  # Welle 23: DTVP-Projektraum
 registrieren(kommunal_cross7.KENNUNG, kommunal_cross7.bekanntmachung_aus_datei)  # Welle 31: Meldung als JSON
 registrieren(kommunal_sammelpdf.KENNUNG, kommunal_sammelpdf.bekanntmachung_aus_datei)  # Welle 32: Tabellenzeile im Sammel-PDF

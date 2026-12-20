@@ -249,6 +249,6 @@ UV_PROJECT_ENVIRONMENT=~/.venvs/ausschreibungen uv run ausschreibungen version
 
 ## Regeln, die immer gelten
 
-Siehe GOAL.md Abschnitt 13. Die wichtigsten: TED wird nicht importiert; der Ordner `Crawler/`
+Siehe GOAL.md Abschnitt 13. Die wichtigsten: TED nur für Deutschland, als Ergänzung zum Datenservice; der Ordner `Crawler/`
 wird nur gelesen; Rohdateien werden nie verändert; Checks und Schwellen werden nicht abgeschwächt;
 keine Zugangsdaten im Repository.

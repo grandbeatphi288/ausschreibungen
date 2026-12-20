@@ -221,6 +221,11 @@ class Status:
                     ergebnis[quell_id] = quelle
         return ergebnis
 
+    def fassungen(self, quelle: str) -> set[tuple[str, int]]:
+        """(Quell-ID klein geschrieben, Version) aller Bekanntmachungen einer Plattform, ohne Begleitdateien (TED-Abgleich, 19.12.2026)."""
+        with self.sitzung() as s:
+            return {(q.lower(), v) for q, v in s.execute(select(Gesehen.quell_id, Gesehen.version).where(Gesehen.quelle == quelle)) if "#" not in q}
+
     # --- Fundstellen (Spiegel, 12.11.2026) ---
 
     def fundstellen_ids(self, quelle: str) -> set[str]:

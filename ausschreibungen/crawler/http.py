@@ -64,6 +64,9 @@ HOSTS_EIGENE_KENNUNG = frozenset({"alfter.de", "amt-mittelholstein.de", "md-nord
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
 WIEDERHOLUNGEN = 3
 BACKOFF_SEKUNDEN = (2.0, 5.0, 15.0)
+# Längste Wartezeit (``Retry-After``), die ein Lauf absitzt (20.12.2026: der Unterlagen-Lauf stand ab 02:52 über acht Stunden bei
+# meinauftrag.rib.de). Verlangt der Host mehr, wird er nicht früher gefragt, sondern bis dahin ausgelassen (``HostPause``).
+RETRY_AFTER_HOECHSTENS = 300.0
 # Sperrseite mit HTTP 5xx (Komm.ONE 04.12.2026: „Anfrage blockiert … Muster erkannt", HTTP 500): sofort Sperre, keine Wiederholung
 SPERRSEITE_5XX = re.compile(rb"Anfrage\s+blockiert", re.I)
 
@@ -118,6 +121,11 @@ class TagesbudgetErschoepft(AbrufFehler):
     """Das Tagesbudget des Hosts (``sperren.TAGESBUDGET``, 15.12.2026) ist verbraucht: bis Mitternacht keine Anfrage. Keine Sperre."""
 
 
+class HostPause(AbrufFehler):
+    """Der Host verlangt eine längere Pause (``Retry-After`` über ``RETRY_AFTER_HOECHSTENS``, z. B. Wartung): bis dahin keine
+    Anfrage. Keine Sperre."""
+
+
 class Abrufer:
     def __init__(
         self,
@@ -146,6 +154,7 @@ class Abrufer:
         self._letzter_abruf: dict[str, float] = {}
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
         self._unerreichbar: dict[str, str] = {}  # Host → Verbindungsfehler (keine weiteren Versuche in diesem Abrufer)
+        self._pause_bis: dict[str, float] = {}  # Host → Zeitpunkt (``uhr``), bis zu dem er Pause verlangt (Retry-After)
         self.anfragen = 0
         # Browser-Header als Default; User-Agent kommt aus user_agent(), damit ein optionaler
         # Kontakt aus AUSSCHREIBUNGEN_KONTAKT weiterhin angehängt werden kann.
@@ -315,6 +324,8 @@ class Abrufer:
             raise RobotsVerbot(f"robots.txt von {urlsplit(url).netloc} untersagt {urlsplit(url).path}")
         if host in self._unerreichbar:
             raise AbrufFehler(f"{url}: Host nicht erreichbar ({self._unerreichbar[host]}), kein weiterer Versuch")
+        if (rest := self._pause_bis.get(schluessel, 0.0) - self.uhr()) > 0:
+            raise HostPause(f"{url}: {schluessel} verlangt noch {rest:.0f} s Pause (Retry-After), kein Abruf")
         letzter_fehler: Exception | None = None
         nur_verbindungsfehler = True
         versuche = 1 if probe else WIEDERHOLUNGEN + 1  # die Probe ist genau eine Anfrage
@@ -353,6 +364,12 @@ class Abrufer:
                 pause = BACKOFF_SEKUNDEN[min(versuch, len(BACKOFF_SEKUNDEN) - 1)]
                 if antwort is not None and antwort.headers.get("retry-after", "").isdigit():
                     pause = max(pause, float(antwort.headers["retry-after"]))
+                    if pause > RETRY_AFTER_HOECHSTENS:
+                        self._pause_bis[schluessel] = self.uhr() + pause
+                        self.melden(f"Pause: {schluessel} verlangt {pause:.0f} s (HTTP {antwort.status_code}, Retry-After), bis dahin kein Abruf")
+                        if antwort.status_code == 429:
+                            self._sperre_eintragen(schluessel, f"HTTP 429, Retry-After {pause:.0f} s")
+                        raise HostPause(f"{url}: HTTP {antwort.status_code}, {schluessel} verlangt {pause:.0f} s Pause (Retry-After)")
                 self.schlafen(pause)
         if antwort is not None and antwort.status_code == 429:
             self._sperre_eintragen(schluessel, f"HTTP 429 nach {versuche} Versuchen")

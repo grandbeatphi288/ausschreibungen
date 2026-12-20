@@ -43,7 +43,7 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   höchstens eine Uhrzeit hat oder deren Uhrzeit gleich ist (``fristzeit_konflikt``): 10:00 und 10:30 am selben Tag
   bleiben getrennt (Lose). Nur für Gruppen; Verfahren folgen den Gruppen.
 * ``adresse``: Kennung der Bekanntmachung auf ihrer Plattform (``kennungen``): bei Plattformen die Quell-ID, beim DÖE
-  aus der Adresse der Vergabeunterlagen. Braucht weder Vergabenummer noch Frist (Messung 28.11.2026, Abschnitt 9).
+  aus der Adresse der Vergabeunterlagen, bei DÖE und TED dazu die gemeinsame eForms-Kennung. Braucht weder Vergabenummer noch Frist (Messung 28.11.2026, Abschnitt 9).
 * ``titel_vtag``: nur Vergabebekanntmachungen: Titel + Kalendertag der Veröffentlichung laut Quelle (``veroeffentlicht_am``,
   nie der Eingang bei uns) + Auftraggeber, nur bei kennzeichnendem Titel (``titel_kennzeichnend``). Vergaben haben meist
   keine Frist und oft keine gemeinsame Nummer: DÖE und DTVP führten „Ex-Post: Vergabe von Dienstleistungen zur
@@ -57,6 +57,10 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   DÖE veröffentlicht Vergaben meist einen Tag nach der Plattform (Messung 10.12.2026, ``VORTAG_QUELLEN``). Verbindet nichts, wenn
   eine Quelle den Titel bis einen Tag um den Bezugstag mehrfach führt (``vortag_mehrdeutig``: Serienvergaben, Lose an Folgetagen),
   und nicht bei Titeln, die nur aus Floskeln und einem kurzen Gegenstand bestehen („Vergebener Auftrag gemäß § 30 (1) UVgO“).
+* ``kurz_vtag``, ``kurz_vortag``: dasselbe für kurze Titel („Gerüstarbeiten“, „Erdgas“), die allein nicht kennzeichnen.
+  Statt der Titellänge zählt die Einmaligkeit: Führt eine Quelle den Titel desselben Auftraggebers bis ``KURZTITEL_FENSTER`` Tage
+  um den Tag mehrfach, verbindet der Schlüssel nichts (``kurztitel_mehrdeutig``). Messung 19.12.2026: rund 2.000 solche Paare
+  getrennt; nennen beide Seiten beauftragte Unternehmen (gut 1.000 Paare), ist es immer dasselbe.
 
 Schutz gegen vermischte Lose (``verbund._Merkmale``): Zwei Zeilen kommen über keinen Schlüssel in dieselbe Gruppe, wenn
 eine Plattform sie unter verschiedenen Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel führt, auch
@@ -270,6 +274,11 @@ _STUECKE = re.compile(r"[/?&=#;]+")
 KENNUNG_TRENNT = frozenset({"cx", "av", "ns", "nt", "eo", "ev", "dab", "bi"})
 
 
+# eForms-Quellen mit derselben Notice-ID (BT-701) als Quell-ID: Datenservice und TED (19.12.2026, crawler/ted.py). Für den Schutz gegen
+# vermischte Lose zählen sie als eine Seite: gleiche Dateien, gleiche Adressen der Vergabeunterlagen.
+EFORMS_QUELLEN = frozenset({"doe", "ted"})
+
+
 def _eindeutige_kennung(stueck: str) -> tuple[str, str] | None:
     for art, muster in _KENNUNG:
         if muster.fullmatch(stueck):
@@ -292,7 +301,7 @@ def kennungen(a: Angaben) -> list[tuple[str, str]]:
 def _plattformkennungen(a: Angaben) -> list[tuple[str, str]]:
     """service-bund und die kommunalen Websites führen keine eigene; bei service-bund gilt wie beim DÖE die Adresse der
     Vergabeunterlagen (Regelspülarbeiten Emmerthal, 1.12.2026: anderer Auftraggeber-Name, Frist nur als Datum)."""
-    if a.quelle in ("doe", "service-bund"):
+    if a.quelle in EFORMS_QUELLEN or a.quelle == "service-bund":
         adresse = (a.vergabeunterlagen_url or "").strip().lower()
         if "://" not in adresse:
             return []
@@ -326,13 +335,13 @@ def merkmale(a: Angaben) -> list[tuple[str, str, str, str]]:
     (00:00), unterscheidet die Uhrzeit ihre Lose nicht: dann trennt schon die Nummer, der Titel nicht."""
     ref = referenz(a.referenznummer)
     titel = normalisieren(vergleichstitel(a.quelle, a.titel))
-    seite = "doe" if a.quelle == "doe" else "plattform"
+    seite = "doe" if a.quelle in EFORMS_QUELLEN else "plattform"
     # aumass führt neben eigenen Bekanntmachungen Übernahmen fremder (Frist ohne Uhrzeit, keine Nummer) unter neuer
     # Kennung mit dem dortigen Titel; sie sind dieselbe Bekanntmachung und trennen nicht.
     uebernahme = seite == "plattform" and not ref and a.angebotsfrist is not None and not fristzeit(a.angebotsfrist)
     ergebnis = [(f"{seite}:{art}", k, ref, titel) for art, k in kennungen(a) if art in KENNUNG_TRENNT and not (art == "av" and uebernahme)]
-    ergebnis += [("doe:sr", k, ref, titel) for k in _SUBREPORT.findall((a.vergabeunterlagen_url or "").lower()) if a.quelle == "doe"]
-    los = _LOS_IN_ADRESSE.search((a.vergabeunterlagen_url or "").lower()) if a.quelle == "doe" else None
+    ergebnis += [("doe:sr", k, ref, titel) for k in _SUBREPORT.findall((a.vergabeunterlagen_url or "").lower()) if a.quelle in EFORMS_QUELLEN]
+    los = _LOS_IN_ADRESSE.search((a.vergabeunterlagen_url or "").lower()) if a.quelle in EFORMS_QUELLEN else None
     if los:  # das DÖE führt jedes Los als eigene Bekanntmachung unter derselben Kennung
         ergebnis.append((f"los:{los.group(1)}", los.group(2), f"los {los.group(2)}", ""))
     if ref and a.angebotsfrist is not None and not fristzeit(a.angebotsfrist):
@@ -355,7 +364,7 @@ def merkmale(a: Angaben) -> list[tuple[str, str, str, str]]:
             if art == "an":  # die Formulare der Länderplattformen nennen dieselbe Firma: gilt über Plattformen hinweg
                 ergebnis.append(("an", f"{a.quelle}/{a.quell_id}", wert, ""))
     adresse = (a.vergabeunterlagen_url or "").strip().lower()
-    if a.quelle == "doe" and adresse and UUID.match((a.verfahrenskennung or "").lower()):
+    if a.quelle in EFORMS_QUELLEN and adresse and UUID.match((a.verfahrenskennung or "").lower()):
         # eForms: dieselbe Plattform führt sie unter verschiedenen Adressen mit verschiedener Uhrzeit am selben Tag oder
         # verschiedener Nummer. Die Verfahrens-ID allein trennt nicht (dieselbe Ausschreibung wird auch zweimal gemeldet).
         wirt = adresse.split("://", 1)[-1].split("/", 1)[0]
@@ -434,11 +443,11 @@ def losangaben(
     expost = STUFE[art] == "expost"
     ergebnis: list[tuple[str, str]] = []
     vt = (volltext or "")[:LOS_TEXT_ZEICHEN]
-    formular = expost and bool(vt) and quelle not in ("doe", "service-bund", "dab-kommunal", "plattform-aumass") and not quelle.startswith("kommunal")
+    formular = expost and bool(vt) and quelle not in ("doe", "ted", "service-bund", "dab-kommunal", "plattform-aumass") and not quelle.startswith("kommunal")
     if formular and (namen := _auftragnehmer(vt)):
         ergebnis.append(("an", namen[0]))
         ergebnis += [("firma", w) for w in namen]
-    if expost and quelle == "doe" and len(vt) < LOS_TEXT_ZEICHEN and _DOE_ORGANISATIONEN in vt:  # abgeschnitten: Firma kann fehlen
+    if expost and quelle in EFORMS_QUELLEN and len(vt) < LOS_TEXT_ZEICHEN and _DOE_ORGANISATIONEN in vt:  # abgeschnitten: Firma kann fehlen
         ergebnis.append(("orgs", normalisieren(vt.rsplit(_DOE_ORGANISATIONEN, 1)[1])))
     if quelle == "plattform-aumass":
         text = ""  # aumass: Beschreibung je Übernahme verschieden aufgebaut
@@ -488,6 +497,9 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     ref = referenz(a.referenznummer)
     plz = _plz(a.auftraggeber_plz)
     schluessel: list[tuple[str, str]] = [("adresse", _kuerzen(f"adr:{praefix}{art}|{k}")) for art, k in kennungen(a)]
+    if praefix and a.quelle in EFORMS_QUELLEN and UUID.match(nid := notice_id(a.quell_id)):
+        # dieselbe Bekanntmachung bei TED und später doch noch beim Datenservice (19.12.2026); fürs Verfahren gilt ``bekanntmachung``
+        schluessel.append(("adresse", _kuerzen(f"adr:{praefix}nid|{nid}")))
     if ref and auftraggeber:
         schluessel.append(("referenz", _kuerzen(f"ref:{praefix}{ref}|{auftraggeber}")))
     if len(ref) >= REFERENZ_PLZ_MINDESTLAENGE and plz:
@@ -528,6 +540,8 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     if praefix and (vortag := vortag_schluessel(a)):
         # dieselbe Vergabe, die das DÖE einen Tag nach der Plattform veröffentlicht (``VORTAG_QUELLEN``, verbund.VTAG_ARTEN)
         schluessel.append(("titel_vortag", vortag))
+    if praefix:
+        schluessel += kurztitel_schluessel(a)
     return schluessel
 
 
@@ -595,6 +609,49 @@ def vortag_mehrdeutig(tag: date, eintraege: Iterable[tuple[date, str, str]]) -> 
     je: dict[str, set[str]] = {}
     for t, quelle, quell_id in eintraege:
         if abs((t - tag).days) <= VORTAG_FENSTER:
+            je.setdefault(quelle, set()).add(quell_id)
+    return any(len(ids) > 1 for ids in je.values())
+
+
+KURZTITEL_FENSTER = 14  # Tage um die Vergabe, in denen eine Quelle einen kurzen Titel nur einmal führen darf
+# Titel, die auch einmalig keinen Gegenstand nennen („Bauleistungen“, „Ausführung von Bauleistungen“)
+_GEGENSTAND_ALLGEMEIN = frozenset("ausfuehrung bauauftrag bauauftraege bauleistung bauleistungen bauarbeiten dienstleistung dienstleistungen "
+                                  "dienstleistungsauftrag lieferung lieferungen lieferauftrag lieferleistung lieferleistungen leistung leistungen "
+                                  "freihaendige freihaendigen beschraenkte beschraenkten ausschreibung verhandlungsvergabe direktauftrag "
+                                  "auftragsvergabe vergabeinformation auftragsbekanntmachung vergabebekanntmachung vergabeergebnis expost eine einer eines "
+                                  "oeffentliche oeffentlichen teilnahmewettbewerb ohne nummer".split())
+
+
+def kurztitel_teile(a: Angaben) -> tuple[str, str, date] | None:
+    """(Titel, Auftraggeber, Tag der Veröffentlichung laut Quelle) für ``kurz_vtag``/``kurz_vortag``; None, wenn der Titel
+    schon für ``titel_vortag`` genügt oder gar keinen Gegenstand nennt."""
+    if a.bekanntmachungsart != "vergabebekanntmachung" or a.veroeffentlicht_am is None or vortag_teile(a) is not None:
+        return None
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
+    auftraggeber = normalisieren(a.auftraggeber_name)
+    gegenstand = [w for w in titel.split() if len(w) >= 4 and w.isalpha() and w not in _VERGABE_FLOSKEL | _GEGENSTAND_ALLGEMEIN | ALLGEMEINE_WOERTER]
+    if not auftraggeber or not gegenstand:
+        return None
+    return titel, auftraggeber, a.veroeffentlicht_am.astimezone(BERLIN).date()
+
+
+def kurztitel_schluessel(a: Angaben) -> list[tuple[str, str]]:
+    teile = kurztitel_teile(a)
+    if teile is None:
+        return []
+    titel, auftraggeber, tag = teile
+    return [
+        (art, _kuerzen(f"{kuerzel}:{STUFE[a.bekanntmachungsart]}:{titel}|{t.isoformat()}|{auftraggeber}"))
+        for art, kuerzel, t in (("kurz_vtag", "tvk", tag), ("kurz_vortag", "tv1k", bezugstag(a)))
+    ]
+
+
+def kurztitel_mehrdeutig(tag: date, eintraege: Iterable[tuple[date, str, str]]) -> bool:
+    """Führt eine Quelle den kurzen Titel (desselben Auftraggebers) bis ``KURZTITEL_FENSTER`` Tage um ``tag`` mehrfach?
+    ``eintraege``: (Tag der Veröffentlichung, Quelle, Quell-ID)."""
+    je: dict[str, set[str]] = {}
+    for t, quelle, quell_id in eintraege:
+        if abs((t - tag).days) <= KURZTITEL_FENSTER:
             je.setdefault(quelle, set()).add(quell_id)
     return any(len(ids) > 1 for ids in je.values())
 

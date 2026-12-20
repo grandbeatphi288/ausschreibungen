@@ -77,9 +77,10 @@ from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
 from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import ausgeschlossen, felder, quellen, service_bund_alt, verbund, volltext, zuschlag
+from ausschreibungen.importer import ausgeschlossen, felder, quellen, service_bund_alt, ted_nummern, verbund, volltext, zuschlag
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
+from ausschreibungen.importer import frist
 from ausschreibungen.messung import Lastmesser
 from ausschreibungen.model import db, eforms
 from ausschreibungen.model.schema import Adresse, Bekanntmachung
@@ -88,6 +89,7 @@ from ausschreibungen.model.tabellen import (
     LaufprotokollZeile,
     WarnungZeile,
     _plz_ort,
+    eu_status_setzen,
     zeile_aus_modell,
 )
 
@@ -156,6 +158,7 @@ class Ergebnis:
     begleitdateien: int = 0  # Bekanntmachungs-PDFs und Verfahrensangaben (kein eigener Datensatz)
     volltext_uebernommen: dict[str, int] = field(default_factory=dict)  # vom Datenservice, je Plattform
     auftragnehmer_uebernommen: dict[str, int] = field(default_factory=dict)  # Zuschlag über den Deeplink (zuschlag.py), je Ziel
+    ted_nummern: int = 0  # TED-Nummern an doe-Zeilen nachgetragen (ted_nummern.py)
     dauer_s: float = 0.0
     je_quelle: dict[str, dict[str, int]] = field(default_factory=dict)
     fehlerbeispiele: list[dict] = field(default_factory=list)
@@ -187,6 +190,7 @@ class Ergebnis:
             "begleitdateien": self.begleitdateien,
             "volltext_uebernommen": self.volltext_uebernommen,
             "auftragnehmer_uebernommen": self.auftragnehmer_uebernommen,
+            "ted_nummern": self.ted_nummern,
             "nicht_bewegt": self.nicht_bewegt,
             "dauer_s": round(self.dauer_s, 1),
             "last": self.last,
@@ -267,6 +271,11 @@ def gruppe_zuordnen(sitzung: Session, zeile: BekanntmachungZeile, modell: Bekann
 
 def _felder_uebertragen(zeile: BekanntmachungZeile, modell: Bekanntmachung) -> None:
     frisch = zeile_aus_modell(modell, importiert_am=zeile.importiert_am)
+    if zeile.ted_nummer and not frisch.ted_nummer and frisch.eu is not False:
+        # aus der Trefferliste von TED nachgetragen (``ted_nummern.py``); die Rohdatei selbst nennt sie nicht
+        frisch.ted_nummer = zeile.ted_nummer
+        frisch.felder = frisch.felder | {"ted_nummer": zeile.ted_nummer}
+        eu_status_setzen(frisch)
     for spalte in BekanntmachungZeile.__table__.columns:
         if spalte.name in ("id", "importiert_am", "gruppe_id", "verfahren_id", "rohdatei", "eingang_am", "veroeffentlicht_herkunft"):
             continue
@@ -420,6 +429,8 @@ def datei_verarbeiten(
         art_neu = art_nach_dokument(modell.bekanntmachungsart, modell.titel, pdf_text)
         if art_neu != modell.bekanntmachungsart:
             modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"bekanntmachungsart": art_neu})
+    # Auftragsänderungen, berichtigte Vergaben und Ankündigungen richtig einstufen, fehlende Frist aus dem Volltext (19.12.2026)
+    modell = frist.ergaenzen(modell)
     if modell.inhalts_hash != hash_wert:
         modell = Bekanntmachung.model_validate(modell.model_dump(mode="json") | {"inhalts_hash": hash_wert})
     # Erst nach den Begleitdateien kürzen: deren Dateinamen leiten sich aus der vollen Quell-ID ab (begleit.sicher)
@@ -551,6 +562,29 @@ def _mit_verfahrensangaben_neu(
     return anzahl
 
 
+def _ted_nummern(sitzung: Session, listen: list[Path], wurzel: Path, archiv: Path | None, ergebnis: Ergebnis, melden: Melden) -> int:
+    """Trefferlisten von TED auswerten (``ted_nummern.nachtragen``) und danach archivieren. Eine unlesbare Liste zählt als Fehler."""
+    from ausschreibungen.crawler import ted
+
+    eintraege: list[tuple[str, int, str]] = []
+    for pfad in listen:
+        try:
+            eintraege += ted.eintraege(pfad.read_bytes())
+        except (ValueError, TypeError, AttributeError) as fehler:
+            relativ = pfad.relative_to(wurzel)
+            ergebnis.fehler += 1
+            ergebnis.zaehlen(relativ.parts[0], "fehler")
+            if len(ergebnis.fehlerbeispiele) < FEHLERBEISPIELE_MAX:
+                ergebnis.fehlerbeispiele.append({"pfad": relativ.as_posix(), "fehler": f"{type(fehler).__name__}: {str(fehler)[:300]}"})
+            melden(f"  FEHLER {relativ.as_posix()}: {fehler}")
+    anzahl = ted_nummern.nachtragen(sitzung, eintraege)
+    sitzung.commit()
+    if archiv is not None:
+        for pfad in listen:
+            archivieren(pfad, archiv / pfad.relative_to(wurzel))
+    return anzahl
+
+
 def _lauf(
     url: str,
     wurzel: Path,
@@ -587,11 +621,19 @@ def _lauf(
                     return None
 
             verarbeitet_ids: set[tuple[str, str]] = set()  # in diesem Lauf geparste Bekanntmachungen
+            nummernlisten: list[Path] = []  # Trefferlisten von TED, am Ende des Laufs ausgewertet
             try:
                 for pfad in rohdateien(wurzel, kennung):
                     relativ = pfad.relative_to(wurzel)
                     quelle = relativ.parts[0]
                     ergebnis.verarbeitet += 1
+                    if begleit.nummern_zerlegen(pfad.name) is not None:
+                        # Trefferliste von TED (19.12.2026): kein eigener Datensatz. Ausgewertet am Ende des Laufs, wenn alle Zeilen
+                        # des Datenservice stehen; erst danach ins Archiv (ein Abbruch lässt sie im Eingang)
+                        ergebnis.begleitdateien += 1
+                        ergebnis.zaehlen(quelle, "nummern")
+                        nummernlisten.append(pfad)
+                        continue
                     if begleit.zuschlag_zerlegen(pfad.name) is not None:
                         # Zuschlag der Bieteranwendung (11.12.2026): kein eigener Datensatz; am Ende des Laufs ergänzt er die
                         # Zuschlagsmeldungen derselben GUID (``zuschlag.uebernehmen`` über den Begleitindex)
@@ -686,6 +728,7 @@ def _lauf(
                         archivieren(pfad, archiv / relativ)
                     if ergebnis.verarbeitet % 500 == 0:
                         melden(f"  … {ergebnis.verarbeitet} Dateien, {ergebnis.neu} neu, {ergebnis.fehler} Fehler")
+                ergebnis.ted_nummern = _ted_nummern(sitzung, nummernlisten, wurzel, archiv, ergebnis, melden)
                 ergebnis.volltext_uebernommen = volltext.vom_datenservice(sitzung, kennung)
                 sitzung.commit()
                 if kennung in zuschlag.KENNUNGEN:
@@ -767,7 +810,10 @@ def zusammenfassung(ergebnis: Ergebnis) -> str:
     if ergebnis.begleitdateien:
         verfahren = sum(z.get("verfahrensangaben", 0) for z in ergebnis.je_quelle.values())
         zuschlaege = sum(z.get("zuschlag", 0) for z in ergebnis.je_quelle.values())
-        text += f"; {ergebnis.begleitdateien - verfahren - zuschlaege} Bekanntmachungs-PDFs"
+        listen = sum(z.get("nummern", 0) for z in ergebnis.je_quelle.values())
+        text += f"; {ergebnis.begleitdateien - verfahren - zuschlaege - listen} Bekanntmachungs-PDFs"
+        if listen:
+            text += f", {listen} TED-Trefferlisten ({ergebnis.ted_nummern} TED-Nummern nachgetragen)"
         if verfahren:
             text += f", {verfahren} Verfahrensangaben"
         if zuschlaege:

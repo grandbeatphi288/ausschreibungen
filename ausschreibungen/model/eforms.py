@@ -72,8 +72,15 @@ NS = {
 
 WURZELN = {"ContractNotice", "PriorInformationNotice", "ContractAwardNotice"}
 
-SPRACHEN_3_ZU_2 = {"DEU": "de", "ENG": "en", "FRA": "fr", "NLD": "nl", "POL": "pl", "CES": "cs", "DAN": "da"}
-LAENDER_3_ZU_2 = {"DEU": "DE", "AUT": "AT", "CHE": "CH", "NLD": "NL", "FRA": "FR", "POL": "PL", "BEL": "BE", "LUX": "LU", "CZE": "CZ", "DNK": "DK"}
+SPRACHEN_3_ZU_2 = {"DEU": "de", "ENG": "en", "FRA": "fr", "NLD": "nl", "POL": "pl", "CES": "cs", "DAN": "da",
+                    # 19.12.2026: übrige Amtssprachen; unbekannte fielen auf „de“ zurück (spanische TED-Dateien galten als deutsch)
+                    "BUL": "bg", "ELL": "el", "EST": "et", "FIN": "fi", "GLE": "ga", "HRV": "hr", "HUN": "hu", "ITA": "it", "LAV": "lv", "LIT": "lt",
+                    "MLT": "mt", "POR": "pt", "RON": "ro", "SLK": "sk", "SLV": "sl", "SPA": "es", "SWE": "sv", "NOR": "no", "ISL": "is"}
+LAENDER_3_ZU_2 = {"DEU": "DE", "AUT": "AT", "CHE": "CH", "NLD": "NL", "FRA": "FR", "POL": "PL", "BEL": "BE", "LUX": "LU", "CZE": "CZ", "DNK": "DK",
+                   # 19.12.2026: übrige EU- und EWR-Staaten und häufige Drittstaaten; unbekannte galten als Deutschland
+                   "BGR": "BG", "GRC": "GR", "EST": "EE", "FIN": "FI", "IRL": "IE", "HRV": "HR", "HUN": "HU", "ITA": "IT", "LVA": "LV", "LTU": "LT",
+                   "MLT": "MT", "PRT": "PT", "ROU": "RO", "SVK": "SK", "SVN": "SI", "ESP": "ES", "SWE": "SE", "CYP": "CY", "NOR": "NO", "ISL": "IS",
+                   "LIE": "LI", "GBR": "GB", "USA": "US", "TUR": "TR", "UKR": "UA", "SRB": "RS"}
 AUFTRAGSART = {"supplies": "lieferung", "services": "dienstleistung", "works": "bauleistung"}
 VERGABEORDNUNG = {
     "vgv": "VgV", "uvgo": "UVgO", "vob-a": "VOB/A", "vob-a-eu": "VOB/A-EU", "vol-a": "VOL/A",
@@ -437,7 +444,9 @@ def bekanntmachungsart_aus_code(code: str | None, liste: str | None, hat_aenderu
     code = code or ""
     if code.startswith("pin-cfc"):
         return "auftragsbekanntmachung"
-    if liste == "planning" or code.startswith("pin"):
+    # 19.12.2026: vorherige Marktkonsultation (``pmc``, Liste ``consultation``) kündigt an und fordert keine Angebote; galt bisher
+    # als Auftragsbekanntmachung (TED 858902-2026, Universitätsklinikum Münster)
+    if liste in ("planning", "consultation") or code.startswith("pin") or code == "pmc":
         return "vorinformation"
     if liste == "result" or code.startswith("can") or code.startswith("veat"):
         return "vergabebekanntmachung"

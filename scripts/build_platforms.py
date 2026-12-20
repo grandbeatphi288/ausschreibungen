@@ -145,7 +145,7 @@ def baue_eintraege(master, erg, tendigo):
     for a in master["A"]:
         d = a["domain"].lower()
         if d == "ted.europa.eu":
-            continue  # Invariante 1: TED wird nicht als Plattform aufgenommen
+            continue  # steht seit 19.12.2026 als „ted“ in den Ergänzungen (Invariante 1: nur Deutschland)
         fam = familie_aus_software(a["sw"], regeln)
         plattform = fam not in WEBSITE_FAMILIEN
         if verweise.get(d, 0) >= 10000:
@@ -264,7 +264,7 @@ def schreibe(eintraege, erg):
            f"**Nicht von Hand bearbeiten**, sondern die YAML-Datei ändern und das Skript neu laufen lassen.\n",
            texte["einleitung"].strip() + "\n",
            "## Zusammenfassung\n",
-           f"Gesamt: **{len(eintraege)} Einträge** ({teile_text}). TED ist gemäß Invariante 1 nicht enthalten.\n",
+           f"Gesamt: **{len(eintraege)} Einträge** ({teile_text}). TED steht als `ted` darin, nur für Deutschland (Invariante 1).\n",
            "| Prioritätsstufe | Bedeutung | Einträge |\n|---|---|---|",
            f"| 1 | meistgenutzte deutsche Plattformen (Tendigo ≥ 10.000 Verweise) | {prio[1]} |",
            f"| 2 | weitere deutsche Plattforminstanzen mit bekannter Software | {prio[2]} |",

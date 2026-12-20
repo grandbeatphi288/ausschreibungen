@@ -10,6 +10,7 @@ nach einer Änderung der Schlüsselregeln: ``ausschreibungen gruppen neu``.
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from sqlalchemy import bindparam, case, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from ausschreibungen.importer.gruppen import (
+    KURZTITEL_FENSTER,
     LOS_TEXT_ZEICHEN,
     STUFE,
     Angaben,
@@ -32,6 +34,9 @@ from ausschreibungen.importer.gruppen import (
     gruppenschluessel,
     ist_losnummer,
     kennwoerter,
+    kurztitel_mehrdeutig,
+    kurztitel_schluessel,
+    kurztitel_teile,
     los_konflikt,
     losangaben,
     losbezeichnung,
@@ -40,6 +45,7 @@ from ausschreibungen.importer.gruppen import (
     titel_kennzeichnend,
     verfahrensschluessel,
     vergabetag_schluessel,
+    vergleichstitel,
     vortag_mehrdeutig,
     vortag_schluessel,
     vortag_teile,
@@ -98,7 +104,7 @@ REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz", "adresse"})
 # Schutz gegen vermischte Lose einen späteren Schlüssel sperrt.
 RANG = {a: i for i, a in enumerate((
     "adresse", "los_angabe", "los_angabe_tag", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag",
-    "titel_vtag", "titel_vortag",
+    "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag",
 ))}
 
 
@@ -247,13 +253,14 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
 # Losbezeichnung selbst
 LOS_ARTEN = frozenset({
     "adresse", "los_angabe", "los_angabe_tag", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag", "titel_vtag",
-    "titel_vortag",
+    "titel_vortag", "kurz_vtag", "kurz_vortag",
 })
 # Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
-FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag", "titel_vortag"})
+FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag"})
 # Gruppenschlüssel nach Veröffentlichungstag (Vergaben): verbinden keine Gruppen, in denen dieselbe Quelle verschiedene
 # Bekanntmachungen führt (Lose am selben Tag unter demselben Titel) oder deren beauftragte Unternehmen kein Wort teilen
-VTAG_ARTEN = frozenset({"titel_vtag", "titel_vortag"})
+KURZTITEL_ARTEN = frozenset({"kurz_vtag", "kurz_vortag"})  # dazu: je Quelle nur einmal (``gruppen.kurztitel_mehrdeutig``)
+VTAG_ARTEN = frozenset({"titel_vtag", "titel_vortag"}) | KURZTITEL_ARTEN
 
 
 class _Vergaben:
@@ -297,9 +304,49 @@ def mehrdeutige_vergabetage(zeilen: list) -> set[str]:
     return mehrdeutig | {w for w, (titel, auftraggeber, tag) in vortag.items() if vortag_mehrdeutig(tag, tage[(titel, auftraggeber)])}
 
 
+def mehrdeutige_kurztitel(zeilen: list) -> set[str]:
+    """Neuaufbau: Schlüssel aus ``KURZTITEL_ARTEN``, deren Titel eine Quelle um den Tag mehrfach führt."""
+    tage: dict[tuple[str, str], list[tuple]] = defaultdict(list)
+    je: dict[str, set[tuple[str, str, object]]] = defaultdict(set)
+    for z in zeilen:
+        if teile := kurztitel_teile(z.angaben):
+            titel, auftraggeber, tag = teile
+            tage[(titel, auftraggeber)].append((tag, z.quelle, z.quell_id))
+            for _, w in kurztitel_schluessel(z.angaben):
+                je[w].add(teile)
+    return {w for w, alle in je.items() if any(kurztitel_mehrdeutig(tag, tage[(titel, ag)]) for titel, ag, tag in alle)}
+
+
+def _kurztitel_mehrdeutig(sitzung: Session, angaben: Angaben) -> bool:
+    """Import: wie ``mehrdeutige_kurztitel`` für eine Bekanntmachung. Die Datenbank filtert mit dem längsten Stück des Titels aus
+    ASCII-Zeichen vor (ae, oe, ue, ss als Platzhalter), verglichen wird normalisiert."""
+    eigene = kurztitel_teile(angaben)
+    if eigene is None:
+        return True
+    B = BekanntmachungZeile
+    spanne = timedelta(days=KURZTITEL_FENSTER + 2)  # ein Tag für die Nachbarzeile des DÖE, einer für die Zeitzone
+    stueck = max(re.findall("[A-Za-z0-9]+", vergleichstitel(angaben.quelle, angaben.titel) or ""), key=len)
+    muster = "%" + re.sub("(?i)ae|oe|ue|ss", "%", stueck) + "%"
+    eintraege = [(eigene[2], angaben.quelle, angaben.quell_id)]
+    for r in sitzung.execute(
+        select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am).where(
+            B.bekanntmachungsart == "vergabebekanntmachung", B.veroeffentlicht_am >= angaben.veroeffentlicht_am - spanne,
+            B.veroeffentlicht_am <= angaben.veroeffentlicht_am + spanne, B.titel.ilike(muster),
+        )
+    ):
+        t = kurztitel_teile(Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart="vergabebekanntmachung", titel=r.titel,
+                                    auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am))
+        if t and t[:2] == eigene[:2]:
+            eintraege.append((t[2], r.quelle, r.quell_id))
+    nachbarn = {t for t, _, _ in eintraege if abs((t - eigene[2]).days) <= 1}
+    return any(kurztitel_mehrdeutig(t, eintraege) for t in nachbarn)
+
+
 def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str, art: str = "titel_vtag") -> bool:
     """Import: führt eine Quelle unter dem Schlüssel ``titel_vtag`` schon eine andere Bekanntmachung bzw. den Titel um den Bezugstag
     (``titel_vortag``) mehrfach (wie ``mehrdeutige_vergabetage``)? Gelesen werden die Vergaben um den Tag der Veröffentlichung."""
+    if art in KURZTITEL_ARTEN:
+        return _kurztitel_mehrdeutig(sitzung, angaben)
     B = BekanntmachungZeile
     tag = angaben.veroeffentlicht_am
     je: dict[str, set[str]] = defaultdict(set)
@@ -461,12 +508,13 @@ class Neuaufbau:
     mehrdeutig: int = 0
     mehrdeutig_vtag: int = 0
     mehrdeutig_vortag: int = 0
+    mehrdeutig_kurztitel: int = 0
     ohne_gruppe: int = 0
 
     def bericht(self) -> list[str]:
         z = [
             f"{self.zeilen} Zeilen, {self.ohne_gruppe} ohne Gruppe (kein Schlüssel)",
-            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage, {self.mehrdeutig_vortag} mehrdeutige Vortage)",
+            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage, {self.mehrdeutig_vortag} mehrdeutige Vortage, {self.mehrdeutig_kurztitel} mehrdeutige Kurztitel)",
             f"Verfahren: {self.verfahren} ({self.verfahren_mehrstufig} über mehrere Stufen, größtes {self.groesstes_verfahren} Zeilen)",
         ]
         if self.stufen:
@@ -628,7 +676,9 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             vtag = mehrdeutige_vergabetage(zeilen)
             ergebnis.mehrdeutig_vtag = sum(1 for w in vtag if w.startswith("tv:"))
             ergebnis.mehrdeutig_vortag = len(vtag) - ergebnis.mehrdeutig_vtag
-            ohne = ohne | vtag
+            kurz = mehrdeutige_kurztitel(zeilen)
+            ergebnis.mehrdeutig_kurztitel = len(kurz)
+            ohne = ohne | vtag | kurz
         wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne, None if art is GRUPPE else gruppe_von)
         if art is GRUPPE:
             gruppe_von = dict(wurzel_von)

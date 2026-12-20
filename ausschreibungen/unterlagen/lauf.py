@@ -182,7 +182,7 @@ def laden(auftraege: list[Auftrag], stand: Stand, wurzel: Path, plattformen: dic
                     # Nächten als aufgegeben; der nächste Lauf versucht es wieder
                     with sperre:
                         ergebnis["budget"] += 1
-                    melden(f"{familie} {a.schluessel} {p.kennung}: Tagesbudget verbraucht, bleibt offen")
+                    melden(f"{familie} {a.schluessel} {p.kennung}: bleibt offen ({'Host verlangt Pause' if 'Retry-After' in r.hinweis else 'Tagesbudget verbraucht'})")
                     continue
                 gesperrt[p.kennung] = gesperrt[p.kennung] + 1 if r.zustand == "gesperrt" else 0
                 zustand, ablage, versuche = r.zustand, None, (alt["versuche"] if alt else 0)
