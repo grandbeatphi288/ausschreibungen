@@ -1070,7 +1070,14 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
     e = alle[0]
     kopf = [f"Beauftragtes Unternehmen: {x.auftragnehmer}" + (f", {x.ort}" if x.ort else "") for x in alle]
     kopf += [f"Beschluss: {s}" for s in dict.fromkeys(x.satz for x in alle)]
-    kopf += [
+    if meta.get("vorschlag"):
+        # 20.12.2026 (Komm.ONE, Vorlagensuche): nur die Vorlage ist bekannt, nicht der Beschluss
+        kopf.insert(0, "Vorschlag der Verwaltung aus der Sitzungsvorlage; ob das Gremium zugestimmt hat, ist nicht geprüft.")
+        sitzung = " am ".join(x for x in (meta.get("gremium"), date.fromisoformat(meta["sitzung"]).strftime("%d.%m.%Y") if meta.get("sitzung") else None) if x)
+        kopf += [", ".join(x for x in (f"Vorgesehene Sitzung: {sitzung}" if sitzung else None, f"Vorlage {meta['vo_nr']}" if meta.get("vo_nr") else None) if x)]
+        kopf = [k for k in kopf if k]
+    else:
+        kopf += [
             f"Sitzung: {meta['gremium']} am {date.fromisoformat(meta['sitzung']).strftime('%d.%m.%Y')}, Tagesordnungspunkt {meta['nummer']}"
             + (f", Vorlage {meta['vo_nr']}" if meta.get("vo_nr") else "")]
     volltext = "\n".join(kopf) + ("\n\n" + text.strip() if text.strip() else "")
