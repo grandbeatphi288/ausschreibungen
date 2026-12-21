@@ -296,6 +296,9 @@ _MEHRDEUTIG = {
 KEIN_AUFTRAG = re.compile(r"jagd|verpacht|fischerei(?:recht|pacht)|erbbaurecht|standplatz|marktst[aä]nd", re.I)
 
 _TREFFER = re.compile(r'<a\b[^>]*\bhref="([^"]*vo0050\.\w+\?__kvonr=(\d+)[^"]*)"[^>]*>(.*?)</a\s*>', re.S | re.I)
+# Antwort ohne Zusammenfassung „Suchwort(e) = Vergabe“ (Sulzburg, Niederstetten 20.12.2026): Suchwort steht nur im Feld
+_SUCHFELD = re.compile(r'<input\b[^>]*\bname="__swords"[^>]*>', re.I)
+_WERT_VERGABE = re.compile(r'\bvalue="Vergabe"', re.I)
 _SAETZE = re.compile(r"(\d+)\s+S(?:ä|a)tze?\b")
 _GREMIUM = re.compile(r"(?m)^[ \t]*Gremium:?[ \t]*\n?[ \t]*(?P<g>[^\n:]{3,80})$")
 _SITZUNG_AM = re.compile(r"\b(?:Sitzung(?:stag|sdatum|stermin)?(?:\s+am)?|Beratung\s+am)\s*:?\s*(?:\w+,\s*(?:den\s+)?)?(\d{1,2})\.(\d{1,2})\.(20\d{2})\b")
@@ -316,7 +319,7 @@ def treffer(roh: bytes, url: str) -> tuple[list[dict], int | None]:
     Seite nicht die Antwort auf die Suche ist (Formular ohne Suchwort, Umbau)."""
     seite = roh.decode("utf-8", "replace")
     text = html_modul.unescape(re.sub(r"<[^>]+>", " ", seite)).replace("\xa0", " ")
-    if not re.search(r"Suchwort\(e\)\s*=\s*Vergabe", text):
+    if not re.search(r"Suchwort\(e\)\s*=\s*Vergabe", text) and not any(_WERT_VERGABE.search(f) for f in _SUCHFELD.findall(seite)):
         raise ValueError(f"{url}: keine Trefferliste zur Suche „Vergabe“")
     m = _SAETZE.search(text)
     aus: dict[str, dict] = {}
