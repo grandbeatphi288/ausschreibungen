@@ -1347,6 +1347,8 @@ def bekanntmachung_aus_zip(familie: Familie, rohdaten: bytes, abgerufen_am: date
     if liste.auftraggeber_titel and (m := re.search(liste.auftraggeber_titel, titel)):
         name = m.group(1).strip()  # die Gemeinde im Titel geht der Anschrift des Amts auf der Seite vor
     name = pdf_name or name
+    # 20.12.2026 (SWG Schweinfurt): „Stadt Schweinfurt vertr. d.d. SWG“ – Auftraggeberin ist die Vertretene; der Volltext nennt beide
+    name = re.sub(r"\s+vertr\.\s*d\.\s*d\.\s*SWG\s*$", "", name) if name else name
     if not name and familie.auftraggeber_aus_text:
         m = AUSSCHREIBENDE.search(text)
         name = m.group(1).strip() if m else None
@@ -4267,6 +4269,15 @@ CONTAO = replace(CONTAO, stellen=CONTAO.stellen + (
         id_parameter="p", datei_pfad="/files/{id}", kontext="ueberschrift", titel_nachspann=r"\s+–\s+[^–]+\.pdf$",
         auftraggeber_titel=r"^((?:Gemeinde|Stadt)\s[^:]+?)\s*(?::|\s-\s)") for seite, art in (("abgeschlossene-vergaben", _V),
                                                                                              ("beabsichtigte-vergaben", _P)))),
+    # SWG Schweinfurt „Vergabeplattform“ (20.12.2026): „Beschränkte Ausschreibung“ und „Freihändige Vergabe“, je Seite die Abschnitte
+    # „Bekanntgabe“ bzw. „Ankündigung“ (beabsichtigt, am 20.12. leer) und „Veröffentlichung Auftragnehmer“; je Vergabe eine Detailseite
+    # mit Zeitraum der Veröffentlichung, Unternehmen und Auftraggeber („Stadt Schweinfurt vertr. d.d. SWG“). Die offenen Verfahren
+    # stehen ohne Detailseiten auf einer dritten Seite (``kommunal_textbloecke.ZUSATZ``)
+    Stelle("swg-schweinfurt.de", "Stadt- und Wohnbau GmbH Schweinfurt", "BY", tuple(Liste(
+        f"/de/{seite}", r"^/de/vergabeplattform-details/items/[^/]+$", kontext="ueberschrift_art", ueberschrift_bis=2, bereich=(r"<main\b", r'id="col_left"|</main>'),
+        art_muster=((r"Veröffentlichung Auftragnehmer", _V), (r"Bekanntgabe|Ankündigung", _P)),
+        titel_quelle="//*[contains(@class,'mod_announcementreader')]//h1", inhalt="//*[contains(@class,'mod_announcementreader')]",
+        datum_detail=r"^(\d{1,2}\.\d{1,2}\.\d{4})\s+\d{1,2}:\d{2}\b") for seite in ("beschraenkte-ausschreibung", "freihaendige-vergabe"))),
 ))
 IONAS = replace(IONAS, stellen=IONAS.stellen + (
     # Wallfahrtsstadt Kevelaer „Vergaben“: „Aktuelle Vergaben“ und „Bereits vergebene Aufträge“ (je Bauleistungen bzw. Liefer- und

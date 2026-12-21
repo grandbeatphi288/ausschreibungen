@@ -8,6 +8,7 @@
 # Welle 18 (20.11.2026): 71 Textblock-Seiten der Sichtung; Welle 18, Rest (23.11.2026): 24 Seiten, davon 19 Tabellen (eine
 # Zeile je Auftrag, Liste.tabelle) und 5 Textseiten; Nachtrag 23.11.2026 Pleidelsheim (Ausschreibung mit PDF, Vergaben als
 # Text; robots.txt sperrt nur PDFs und /fileadmin/, Testphase); zusammen 107 Stellen.
+# 20.12.2026: Studierendenwerk Stuttgart (vergebene Aufträge; robots.txt geprüft 20.12.2026: Vergabeseite erlaubt).
 kennung: kommunal-textbloecke
 name: Kommunen mit Vergaben als Textblöcke auf der Vergabeseite
 basis_url: https://www.kernen.de/de/leben-in-kernen/Bauen-Wohnen/Vergaben

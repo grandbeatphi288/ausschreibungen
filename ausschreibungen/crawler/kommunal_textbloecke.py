@@ -139,6 +139,11 @@ class Liste:
     # Unternehmen, die Postleitzahl mit Ort aus den nächsten Zeilen (Trochtelfingen: Tabelle „Auftragsgegenstand | Name des beauftragten
     # Unternehmens“, Winterdienst „- Bart Bau GbR, Am Kressenberg 16, 72818 Trochtelfingen“; Weilheim: Zeile „Sindlinger GmbH, 73235 …“)
     unternehmen_zeile: tuple[tuple[str | None, str], ...] = ()
+    # 20.12.2026 (SWG Schweinfurt): Regex auf das HTML des Eintrags, Gruppe 1 ist die Angebotsfrist als ISO-Zeitpunkt
+    # (``<time datetime="2027-01-26T12:45:00+01:00">``); der sichtbare Text nennt nur den Tag, ohne Beschriftung
+    frist_html: str | None = None
+    # 20.12.2026 (SWG Schweinfurt): Regex auf das HTML des Eintrags, Gruppe 1 (Ort der Ausführung, unbeschriftet) wird mit „ – “ angehängt
+    titel_orte_html: str | None = None
 
 
 def unternehmen_zeilen(liste: Liste, z: list[str]) -> list[str]:
@@ -365,6 +370,8 @@ def _titel(liste: Liste, z: list[str], rubrik: bytes | None = None, fragment: by
     titel = next((w for muster in liste.titel if (w := wert(z, muster))), None) or (z[0] if z else "")
     if liste.titel_html and (m := re.search(liste.titel_html.encode(), fragment, re.I | re.S)) and (w := _zelltext(m.group(1))):
         titel = w
+    if liste.titel_orte_html and (m := re.search(liste.titel_orte_html.encode(), fragment, re.I | re.S)) and (w := _zelltext(m.group(1))):
+        titel = f"{titel} – {w}"
     if liste.titel_vorspann and (v := re.match(liste.titel_vorspann, titel, re.I)) and titel[v.end():].strip():
         titel = titel[v.end():].strip()
     if liste.titel_nachspann and (v := re.search(liste.titel_nachspann, titel, re.I)) and titel[:v.start()].strip():
@@ -2206,6 +2213,14 @@ STELLEN: tuple[Stelle, ...] = (
         titel_html=r'class="cCore_swapListHeadline">(.*?)</label>', art=_V, auftraggeber=(),
         unternehmen_zeile=((r"^Auftragsgegenstand\s*:\s*Name des beauftragten Unternehmens\s*$", r"^[^:]{3,80}:\s+(?P<n2>[A-ZÄÖÜ0-9].*)$"),
                            (None, r"^[-–]\s*(?P<n>[^,:]{3,80},[^:]*\b\d{5}\s+[A-ZÄÖÜ].*)$"))),)),
+    # Studierendenwerk Stuttgart „Ausschreibungen“, Abschnitt „Vergebene Aufträge“ (TYPO3, 20.12.2026): je Auftrag eine Überschrift
+    # „<Jahr> <Maßnahme>“ und vier Spalten Auftraggeber, Leistung, Vergabeverfahren, Beauftragtes Unternehmen; kein Datum außer dem Jahr.
+    # „Aktuelle Ausschreibungen“ darüber ist leer und verweist sonst auf bund.de und dtvp.de (beide angebunden)
+    Stelle("studierendenwerk-stuttgart.de", "Studierendenwerk Stuttgart AöR", "BW", (Liste(
+        "/ueber-uns/ausschreibungen", r"<p>\s*<strong>\s*Auftraggeber:", bereich=(r"<h2>\s*Vergebene Auftr", r"TYPO3SEARCH_end|<footer"),
+        rubrik=r"<h2>\s*20\d\d\s[^<]*</h2>", titel=(r"Leistung",),
+        titel_html=r"Leistung:\s*</strong>\s*</p>\s*<(?:p|ul)>(.*?)</(?:p|ul)>", titel_rubrik=True, rubrik_vorspann=r"20\d\d\s+", rubrik_im_text=True,
+        ende=r'<div\b[^>]*class="[^"]*frame-type-mqlayout_spacer', pflicht=r"^Beauftragte[s]? Unternehmen", art=_V, auftraggeber=()),)),
 )
 
 # --- Welle 39 (29.11.2026): Textblock-Seiten von Stellen anderer Kennungen ---
@@ -2256,6 +2271,18 @@ ZUSATZ: dict[str, tuple[Stelle, ...]] = {
             titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"), art=_V, auftraggeber=(),
             auftraggeber_text=((r"^Ausschreibender Bereich:\s*Märkischer Stadtbetrieb Iserlohn/Hemer", "Märkischer Stadtbetrieb Iserlohn/Hemer"),))
             for p in ("vob", "vol"))),
+    ),
+    "kommunal-contao": (
+        # SWG Schweinfurt „Offenes Verfahren / Öffentliche Ausschreibung“ (20.12.2026): je Gewerk Veröffentlichung und Angebotsfrist
+        # (``<time>``, mit Uhrzeit), Maßnahme mit Gewerk und Ort; alle Links zeigen nur auf die Startseite von vergabe.bayern.de. Die
+        # Vergaben stehen auf den Nachbarseiten mit Detailseiten (``kommunal_links.CONTAO``). „Fremd-Bestand“: für andere Eigentümer
+        Stelle("swg-schweinfurt.de", "Stadt- und Wohnbau GmbH Schweinfurt", "BY", (Liste(
+            "/de/offenes-verfahren", r'<div class="announcement item', bereich=(r'class="mod_announcementlist', r'id="col_left"|<footer|</main>'),
+            titel_html=r"<h3\b[^>]*>(.*?)</h3>", titel_orte_html=r'</h3>\s*<div\b[^>]*>(.*?)</div>', rubrik=r"<h2>[^<]*</h2>",
+            ende=r'<div class="item__more">', schluessel_pruefsumme=True,
+            datum_muster=r"^\d{1,2}\.\s*[A-Za-zä]+\s+20\d\d", datum_lang=True,
+            frist_html=r'</time>\s*-\s*<time datetime="([^"]+)"', art=_A, auftraggeber=(),
+            auftraggeber_rubrik=((r"Fremd-?\s?[Bb]estand", "Stadt- und Wohnbau GmbH Schweinfurt (für Dritte)"),)),)),
     ),
     "kommunal-wordpress": (
         # Wittichenau „Auftragsvergaben“: Textblöcke „Information … nach § 20 Abs. 3 VOB/A“ bzw. „Bekanntmachung …“ mit nummerierten Angaben
@@ -2476,6 +2503,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
     verfahren = wb._verfahren(wert(z, VERFAHREN_LABEL), text[:1500])
     ordnung = h.vergabeordnung(text[:1500])
     frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin") if art == _A else None
+    if art == _A and liste.frist_html and (m := re.search(liste.frist_html.encode(), block, re.I | re.S)):
+        frist = h.iso_zeitpunkt(m.group(1).decode()) or frist
     an = unternehmen_zeilen(liste, z) if art == _V else []  # 17.12.2026: beauftragte Unternehmen ohne allgemeine Beschriftung
     return h.bekanntmachung(
         rohdaten,

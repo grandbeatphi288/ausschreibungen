@@ -482,10 +482,16 @@ _ORTSANHANG = re.compile(
     rf"|[^,]{{1,60}}\s{_NUTS})\s*$"                  # „, Dortmund (DEA52)“
 )
 
+# SWG Schweinfurt (kommunal-contao, 20.12.2026): „<Maßnahme> - <Gewerk> – <Straße>, Schweinfurt“; RIB führt dieselben Verfahren mit
+# gleicher Frist und gleichem Auftraggeber nur unter dem Gewerk
+_SWG_TITEL = re.compile(r"^.* - (?P<gewerk>.+?) – .*\bSchweinfurt$")
+
 
 def vergleichstitel(quelle: str, titel: str | None) -> str | None:
     """Titel für die Schlüssel: bei ``TITEL_ORTSANHANG_QUELLEN`` ohne angehängten Erfüllungsort. Die Anzeige behält den
     Titel der Seite. Messung 28.11.2026: 2.214 von 3.282 aumass-Titeln mit PLZ und Ort, 336 nur mit NUTS-Code."""
+    if quelle == "kommunal-contao" and titel and (m := _SWG_TITEL.match(titel)):
+        return m["gewerk"]
     if not titel or quelle not in TITEL_ORTSANHANG_QUELLEN:
         return titel
     kurz = _ORTSANHANG.sub("", titel).strip()

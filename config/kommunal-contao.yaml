@@ -2,11 +2,13 @@
 # Ostseebad Kühlungsborn, Stadt Treffurt. Erkundung aus dem Kommunal-Scan (Klasse A mit Contao-Generator); übrige leer,
 # veraltet oder nur Nachrichten. robots.txt (geprüft 17.11.2026): ohne Crawl-delay, Vergabeseiten erlaubt.
 # Nutzungsbedingungen nicht einzeln geprüft: Testphasen-Freigabe des Nutzers, 5 s Abstand.
+# 20.12.2026: Stadt- und Wohnbau GmbH Schweinfurt (SWG; Vergaben mit Detailseiten, offene Verfahren als Textblöcke derselben Kennung);
+# robots.txt geprüft 20.12.2026: Vergabeseiten erlaubt.
 kennung: kommunal-contao
 name: Kommunen auf Contao (Linklisten)
 basis_url: https://www.amt-niepars.de/vergaben.html
 land: DE
-region: Mecklenburg-Vorpommern, Thüringen
+region: Mecklenburg-Vorpommern, Thüringen, Bayern
 zugangsart: html
 produktfamilie: Contao
 rate_limit_sekunden: 5.0
