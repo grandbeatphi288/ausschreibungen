@@ -11,7 +11,8 @@ Golden-Abweichungen und eine fehlende Gesamtzahl ergeben eine ``info``-Warnung.
 Täglicher Lauf: ``sync`` stößt nach dem Import auf dem Server ``ausschreibungen validate`` an
 (Abschnitt 6); Live-Abrufe dabei: eine Anfrage je Golden-Eintrag plus eine für die Gesamtzahl. Adapter mit
 ``validierung_ohne_abruf`` (15.12.2026, aumass: Tagesbudget des Hosts) rufen nichts ab: Golden-Set aus den vorhandenen
-Rohdateien (``raw/archive``), keine Gesamtzahl.
+Rohdateien (``raw/archive``), keine Gesamtzahl. Alle anderen prüfen live und fallen für Einträge, die die Plattform
+entfernt hat, auf dieselben Rohdateien zurück (21.12.2026, ``golden.pruefen_live``).
 """
 
 from __future__ import annotations
@@ -127,13 +128,10 @@ def golden_pruefen(kennung: str, konfiguration: PlattformKonfiguration, golden_v
     gesamt = None
     with Abrufer(konfiguration) as abrufer:
         adapter = adapter_fuer(kennung, konfiguration, abrufer)
+        wurzeln = _rohdatei_wurzeln(kennung, konfiguration)
         if getattr(adapter, "validierung_ohne_abruf", False) is True:
             # Hosts mit Tagesbudget (15.12.2026, plattform.aumass.de: Sperre nach rund 25 Abrufen am Tag, davon 7 aus der
             # Validierung): Golden-Set aus den vorhandenen Rohdateien, keine Gesamtzahl – kein einziger Abruf
-            from ausschreibungen.crawler.ablage import datenverzeichnis
-
-            daten = datenverzeichnis()
-            wurzeln = [w for k in dict.fromkeys([kennung, konfiguration.spiegel_von]) if k for w in (daten / "raw" / "archive" / k, daten / "raw" / k)]
             if golden_set is not None:
                 melden(f"{kennung}: Golden-Set {pfad.name}, {len(golden_set.eintraege)} Einträge aus Rohdateien prüfen (ohne Abruf) …")
                 golden_ergebnis = golden_modul.pruefen_rohdateien(golden_set, adapter, wurzeln, jetzt, melden)
@@ -141,7 +139,7 @@ def golden_pruefen(kennung: str, konfiguration: PlattformKonfiguration, golden_v
             return golden_ergebnis, None, hinweise
         if golden_set is not None:
             melden(f"{kennung}: Golden-Set {pfad.name}, {len(golden_set.eintraege)} Einträge live prüfen …")
-            golden_ergebnis = golden_modul.pruefen_live(golden_set, adapter, abrufer, jetzt, melden)
+            golden_ergebnis = golden_modul.pruefen_live(golden_set, adapter, abrufer, jetzt, melden, wurzeln=wurzeln)
         if hasattr(adapter, "gesamtzahl"):
             try:
                 anzahl, beschreibung, tage = adapter.gesamtzahl()
@@ -151,6 +149,14 @@ def golden_pruefen(kennung: str, konfiguration: PlattformKonfiguration, golden_v
         else:
             hinweise.append("Plattform weist keine Gesamtzahl aus")
     return golden_ergebnis, gesamt, hinweise
+
+
+def _rohdatei_wurzeln(kennung: str, konfiguration: PlattformKonfiguration) -> list[Path]:
+    """Ordner mit Rohdateien der Plattform (und ihres Spiegels): Archiv des Servers und Ablage."""
+    from ausschreibungen.crawler.ablage import datenverzeichnis
+
+    daten = datenverzeichnis()
+    return [w for k in dict.fromkeys([kennung, konfiguration.spiegel_von]) if k for w in (daten / "raw" / "archive" / k, daten / "raw" / k)]
 
 
 PARALLEL_STANDARD = 8
@@ -324,8 +330,11 @@ def bericht(ergebnis: PlattformErgebnis, mit_status: bool = True) -> list[str]:
     zeilen: list[str] = []
     if ergebnis.golden is not None:
         g = ergebnis.golden
-        zeilen.append(f"{k}: Golden-Set {g.anzahl} Einträge, {g.geladen} geladen, {g.treffer} von {g.felder} Feldern stimmen, Trefferquote {_pz(g.quote_prozent)}")
+        roh = f"; {g.aus_rohdatei} davon aus Rohdateien (live nicht mehr abrufbar)" if g.aus_rohdatei else ""
+        zeilen.append(f"{k}: Golden-Set {g.anzahl} Einträge, {g.geladen} geladen, {g.treffer} von {g.felder} Feldern stimmen, Trefferquote {_pz(g.quote_prozent)}{roh}")
         for e in g.eintraege:
+            if e.geladen and e.aus_rohdatei:
+                zeilen.append(f"{k}:   {e.eintrag.quell_id} aus Rohdatei {e.aus_rohdatei} (live: {e.live_fehler})")
             for a in e.abweichungen:
                 zeilen.append(f"{k}:   {e.eintrag.quell_id} {a}")
             if not e.geladen:

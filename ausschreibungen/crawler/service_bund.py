@@ -9,7 +9,9 @@ enden dort mit HTTP 404; der Nachtlauf vom 07.12. lud 0 Einträge.
 * **Listen:** ``/ausschreibungen?tx_solr[tenderType]=open|awarded&tx_solr[sort]=created desc&tx_solr[page]=<Seite>``,
   15 Zeilen je Seite (08.12.2026: 8.732 laufende, 13.863 vergebene Einträge), Zahl der Seiten im Link „Letzte
   Suchergebnisseite“. Je Zeile Titel, Vergabestelle, Leistung, Vergabeordnung, Ort (mit PLZ), Angebotsfrist und der Link
-  zur Detailseite. Kein Veröffentlichungsdatum (``veroeffentlicht_am`` bleibt leer, es wird nichts geschätzt).
+  zur Detailseite. Bis 10.12.2026 kein Veröffentlichungsdatum (``veroeffentlicht_am`` bleibt dann leer, es wird nichts
+  geschätzt); seit 11.12.2026 trägt jede Zeile „Veröffentlichungsdatum: TT.MM.JJJJ“ (``results-list__publication-date``),
+  das als ``veroeffentlicht_am`` gilt (Befund 21.12.2026: 12.000 Zeilen seit dem Neubau ohne Datum, darum ohne Gruppe).
 * **Detailseite:** ``/ausschreibungen/ausschreibungen-detail?…[tenderUid]=<Nr>&cHash=<Prüfsumme>``. Ohne die Prüfsumme
   liefert TYPO3 eine andere, zwischengespeicherte Ausschreibung (Befund 08.12.: Nr. 23822 ohne ``cHash`` zeigte Nr. 23641);
   der Adapter nimmt deshalb nur Links aus der Liste und prüft die Nummer der geladenen Seite. Inhalt: Titel, Vergabestelle
@@ -395,6 +397,7 @@ class NeueZeile:
     ort: str | None
     frist: date | None
     roh: bytes
+    veroeffentlicht: date | None = None  # seit 11.12.2026 in der Zeile
 
     @property
     def quell_id(self) -> str:
@@ -429,6 +432,7 @@ def neue_zeilen(rohdaten: bytes) -> tuple[list[NeueZeile], int, int | None]:
         if m is None or "cHash=" not in (a.get("href") or ""):
             raise RuntimeError("Listenzeile ohne Link mit Nummer und Prüfsumme (umgebaut?)")
         frist = h.erstes(li, ".//*[contains(@class,'results-list__deadline')]")
+        datum = h.erstes(li, ".//*[contains(@class,'results-list__publication-date')]")
         zeilen.append(NeueZeile(
             uid=m.group(1),
             href=a.get("href"),
@@ -439,6 +443,7 @@ def neue_zeilen(rohdaten: bytes) -> tuple[list[NeueZeile], int, int | None]:
             ort=_meta(li, "Ort:"),
             frist=h.datum_de(frist.text_content()) if frist is not None else None,
             roh=bytes_,
+            veroeffentlicht=h.datum_de(datum.text_content()) if datum is not None else None,
         ))
     letzte = LETZTE.search(text)
     gesamt = ANGEBOTE.search(text)
@@ -479,6 +484,8 @@ def _neu_bekanntmachung(rohdaten: bytes, zeile_roh: bytes, seite: bytes, abruf: 
     if detail is None or not titel:
         raise ValueError(f"{KENNUNG}: Nr. {abruf.get('uid')} ohne Ausschreibung (keine Detailseite?)")
     zeile = neue_zeilen(b'<ol class="results-list results-list--tenders">' + zeile_roh + b"</ol>")[0][0] if zeile_roh else None
+    if veroeffentlicht_am is None and zeile is not None:
+        veroeffentlicht_am = _tag(zeile.veroeffentlicht)
     stelle = h.norm(h.text(h.erstes(detail, ".//p[contains(@class,'results-detail__employer')]"))) or (zeile.vergabestelle if zeile else None)
     land_vorn = LAND_VORN.match(stelle or "")
     name, adresse = _auftraggeber(LAND_VORN.sub("", stelle) if stelle else None)

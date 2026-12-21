@@ -32,6 +32,12 @@ werden nicht an Crawler-Ergebnisse angepasst).
 Live-Prüfung (``pruefen_live``, nur über die CLI, nie in pytest): Einzelabruf jeder Golden-ID über
 den Adapter der Plattform (``einzel_url`` + ``parse``), erst in der erwarteten Version, bei 404 in
 der aktuellen; ein nicht ladbarer Eintrag zählt mit allen erwarteten Feldern als Abweichung.
+
+Rückfall auf die Rohdatei (21.12.2026): Ist ein Eintrag live nicht abrufbar, prüft ``pruefen_live`` ihn aus seiner jüngsten
+archivierten Rohdatei (``raw/archive`` auf dem Server). Befund 21.12.2026: 22 Golden-Sets luden jede Nacht 0 Einträge, weil
+die Plattformen abgelaufene Bekanntmachungen entfernen (HTTP 404, „nicht mehr gelistet“, „Sichtbarkeitszeitraum abgelaufen“,
+RIB leitet auf die Trefferliste um); der Parser dieser Quellen war damit ungeprüft. Solche Einträge zählen als geladen, der
+Bericht weist sie mit dem Live-Fehler getrennt aus (``GoldenErgebnis.aus_rohdatei``). Die erwarteten Werte bleiben unverändert.
 """
 
 from __future__ import annotations
@@ -102,6 +108,9 @@ class EintragErgebnis:
     felder: int
     abweichungen: list[Abweichung] = field(default_factory=list)
     fehler: str | None = None
+    # 21.12.2026: live nicht abrufbar, aus der archivierten Rohdatei geprüft (Tagesordner/Dateiname) und der Live-Fehler dazu
+    aus_rohdatei: str | None = None
+    live_fehler: str | None = None
 
     @property
     def treffer(self) -> int:
@@ -120,6 +129,11 @@ class GoldenErgebnis:
     @property
     def geladen(self) -> int:
         return sum(1 for e in self.eintraege if e.geladen)
+
+    @property
+    def aus_rohdatei(self) -> int:
+        """Geladene Einträge, die live nicht mehr abrufbar waren und aus der Rohdatei geprüft wurden."""
+        return sum(1 for e in self.eintraege if e.geladen and e.aus_rohdatei)
 
     @property
     def felder(self) -> int:
@@ -146,6 +160,8 @@ class GoldenErgebnis:
                 for a in e.abweichungen
             ],
             "nicht_geladen": [{"quell_id": e.eintrag.quell_id, "fehler": e.fehler} for e in self.eintraege if not e.geladen],
+            "aus_rohdatei": [{"quell_id": e.eintrag.quell_id, "rohdatei": e.aus_rohdatei, "live_fehler": e.live_fehler}
+                             for e in self.eintraege if e.geladen and e.aus_rohdatei],
         }
 
 
@@ -294,9 +310,35 @@ def auswerten(eintrag: GoldenEintrag, modell: Bekanntmachung | None, fehler: str
 # --- Live-Prüfung (Smoke, nur CLI) --------------------------------------------------------------------
 
 
-def pruefen_live(golden: GoldenSet, adapter, abrufer, jetzt: datetime, melden=lambda _: None) -> GoldenErgebnis:
-    """Lädt jede Golden-ID live über den Plattform-Adapter und vergleicht. Nie in pytest (Invariante 8)."""
-    return _pruefen(golden, lambda eintrag: _einzelabruf(adapter, abrufer, eintrag, jetzt), melden)
+@dataclass(frozen=True)
+class _AusRohdatei:
+    modell: Bekanntmachung
+    rohdatei: str
+    live_fehler: str
+
+
+def pruefen_live(golden: GoldenSet, adapter, abrufer, jetzt: datetime, melden=lambda _: None, wurzeln: list[Path] | None = None) -> GoldenErgebnis:
+    """Lädt jede Golden-ID live über den Plattform-Adapter und vergleicht. Nie in pytest (Invariante 8).
+
+    ``wurzeln`` (21.12.2026): Scheitert der Live-Abruf, wird der Eintrag aus seiner jüngsten Rohdatei unter ``wurzeln`` geparst
+    (wie ``pruefen_rohdateien``); ohne Rohdatei bleibt er mit dem Live-Fehler nicht geladen."""
+
+    def laden(eintrag: GoldenEintrag) -> Bekanntmachung | _AusRohdatei:
+        try:
+            return _einzelabruf(adapter, abrufer, eintrag, jetzt)
+        except Exception as live:  # noqa: BLE001 - Rückfall auf die Rohdatei
+            pfad = rohdatei_finden(wurzeln, eintrag.quell_id) if wurzeln else None
+            if pfad is None:
+                raise
+            live_fehler = f"{type(live).__name__}: {str(live)[:200]}"
+            name = f"{pfad.parent.name}/{pfad.name}"
+            try:
+                modell = adapter.parse(pfad.read_bytes(), jetzt, eintrag.url or adapter.einzel_url(eintrag.quell_id, eintrag.version))
+            except Exception as roh:  # noqa: BLE001
+                raise RuntimeError(f"live {live_fehler}; Rohdatei {name}: {type(roh).__name__}: {str(roh)[:200]}") from roh
+            return _AusRohdatei(modell, name, live_fehler)
+
+    return _pruefen(golden, laden, melden)
 
 
 def rohdatei_finden(wurzeln: list[Path], quell_id: str) -> Path | None:
@@ -327,20 +369,26 @@ def _pruefen(golden: GoldenSet, laden, melden) -> GoldenErgebnis:
     for eintrag in golden.eintraege:
         modell: Bekanntmachung | None = None
         fehler: str | None = None
+        roh: _AusRohdatei | None = None
         try:
             modell = laden(eintrag)
+            if isinstance(modell, _AusRohdatei):
+                roh, modell = modell, modell.modell
         except Exception as ausnahme:  # noqa: BLE001 - jeder Eintrag für sich
             fehler = f"{type(ausnahme).__name__}: {str(ausnahme)[:200]}"
         auswertung = auswerten(eintrag, modell, fehler)
+        if roh is not None:
+            auswertung.aus_rohdatei, auswertung.live_fehler = roh.rohdatei, roh.live_fehler
         ergebnis.eintraege.append(auswertung)
+        herkunft = f" (aus Rohdatei {roh.rohdatei}, live {roh.live_fehler})" if roh is not None else ""
         if not auswertung.geladen:
             melden(f"  {eintrag.quell_id}: nicht geladen ({auswertung.fehler})")
         elif auswertung.abweichungen:
-            melden(f"  {eintrag.quell_id}: {len(auswertung.abweichungen)} von {auswertung.felder} Feldern weichen ab")
+            melden(f"  {eintrag.quell_id}: {len(auswertung.abweichungen)} von {auswertung.felder} Feldern weichen ab{herkunft}")
             for a in auswertung.abweichungen:
                 melden(f"    {a}")
         else:
-            melden(f"  {eintrag.quell_id}: {auswertung.felder} Felder stimmen")
+            melden(f"  {eintrag.quell_id}: {auswertung.felder} Felder stimmen{herkunft}")
     return ergebnis
 
 
