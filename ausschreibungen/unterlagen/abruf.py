@@ -31,6 +31,10 @@ class NichtLadbar(Exception):
     pass
 
 
+class SeiteStattDatei(NichtLadbar):
+    """HTML statt der Datei (Anmeldeseite oder Fehlerseite der Plattform); ``Fund.ersatz`` kann einen zweiten Weg nennen."""
+
+
 @dataclass
 class Datei:
     name: str  # Dateiname auf der Platte
@@ -87,7 +91,7 @@ def datei_laden(abrufer: Abrufer, url: str, ordner: Path, nr: int, referer: str,
                 if antwort.status_code != 200:
                     raise NichtLadbar(f"HTTP {antwort.status_code}")
                 if "text/html" in antwort.headers.get("content-type", "") and not html_datei:
-                    raise NichtLadbar("Seite statt Datei (Anmeldung?)")
+                    raise SeiteStattDatei("Seite statt Datei (Anmeldung?)")
                 if int(antwort.headers.get("content-length") or 0) > rest:
                     raise ZuGross()
                 pruefsumme, n = hashlib.sha256(), 0
@@ -124,6 +128,8 @@ class Fund:
     formular: dict | None = None  # Downloads als POST mit diesen Feldern
     grund: str = ""  # Grund für „keine“, wenn ihn die Familie selbst kennt
     html_datei: bool = False  # HTML-Antworten sind Dateien (sonst Zeichen einer Anmeldeseite)
+    # 22.12.2026 (subreport ELViS): Link → zweite Adresse derselben Datei, versucht nur, wenn der Link HTML statt der Datei liefert
+    ersatz: dict[str, str] = field(default_factory=dict)
 
 
 def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
@@ -331,9 +337,13 @@ def _sr(abrufer: Abrufer, auftrag: Auftrag, tiefe: int = 0) -> Fund:
     zahlen = [z for z in zahlen if z > 1000]
     if not zahlen or not any(n.lower().endswith(".zip") for n in namen):
         return Fund([], str(seite.url), seite, grund="keine Unterlagen bei subreport hinterlegt")
-    # die erste Ganzzahl der Antwort ist das Archiv „alle Dokumente der Vergabeunterlagen als ZIP-Datei“
+    # die erste Ganzzahl der Antwort ist das Archiv „alle Dokumente der Vergabeunterlagen als ZIP-Datei“. Befund 22.12.2026 (Sitzung
+    # Kommunal-Scan, 166 Fehler „Seite statt Datei“): je Verfahren liefert nur ``archiv=true`` ODER nur ``archiv=false`` das ZIP, der
+    # andere Wert die Seite „Ungültiger Seitenaufruf“ (E87213171 Peine: false, E71726665: true); woran man es vorher erkennt, ist
+    # offen – deshalb erst ``true``, bei HTML einmal ``false``
     url = f"https://www.subreport-elvis.de/bewerber/securedownload.pl?archiv=true&DokumentID={zahlen[0]}&lvId={lose[0]}&Passwort=null"
-    return Fund([url], "https://www.subreport-elvis.de/browseVerdingungsunterlagen.html", seite, formular={"_csrf": xsrf})
+    return Fund([url], "https://www.subreport-elvis.de/browseVerdingungsunterlagen.html", seite, formular={"_csrf": xsrf},
+                ersatz={url: url.replace("archiv=true", "archiv=false")})
 
 
 SA_BASIS = "https://www.staatsanzeiger-eservices.de/aJs/"
@@ -467,7 +477,12 @@ def abrufen(abrufer: Abrufer, auftrag: Auftrag, ordner: Path, grenze: int = MAX_
         else:
             rest = grenze
             for nr, url in enumerate(links, 1):
-                d = datei_laden(abrufer, url, ordner, nr, referer, rest, fund.formular, fund.html_datei)
+                try:
+                    d = datei_laden(abrufer, url, ordner, nr, referer, rest, fund.formular, fund.html_datei)
+                except SeiteStattDatei:
+                    if url not in fund.ersatz:
+                        raise
+                    d = datei_laden(abrufer, fund.ersatz[url], ordner, nr, referer, rest, fund.formular, fund.html_datei)
                 dateien.append(d)
                 rest -= d.bytes
             return Abruf("geladen", dateien, signatur=signatur(ordner, dateien))

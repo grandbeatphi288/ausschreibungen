@@ -1,7 +1,7 @@
 """Bekanntmachungs-PDFs für schon gespeicherte Bekanntmachungen nachladen (Volltext, Schritt 2,
 10.11.2026; Befehl ``ausschreibungen volltext-nachladen <kennung>``, Live-Zugriff, nie in pytest).
 
-Geht die gesehenen Bekanntmachungen der Plattform im Status durch (älteste zuerst). Für jede, zu
+Geht die gesehenen Bekanntmachungen der Plattform im Status durch (Reihenfolge unten). Für jede, zu
 der noch keine Begleitdatei im Status steht und deren Fortschritt ``volltext:<quell_id>`` nicht
 ``fertig`` oder ``leer`` ist, fragt es den Adapter (``begleitdateien_nachladen``) mit der
 gespeicherten Rohdatei, legt die PDFs im Tagesordner der Bekanntmachung ab (``begleit.py``) und
@@ -15,6 +15,8 @@ Fehlern in Folge oder bei einer Bot-Sperre endet der Lauf (keine Umgehung).
 Reihenfolge (11.11.2026): erst die noch nie versuchten Bekanntmachungen, dann die Wiederholungen,
 jeweils älteste zuerst. Vorher standen zehn dauerhaft scheiternde dtvp-Einträge (Link liefert HTML
 statt PDF) bei jedem Lauf vorn und lösten den Abbruch aus, bevor ein neuer Eintrag drankam.
+Seit 22.12.2026 die nie versuchten nicht mehr älteste zuerst, sondern neueste und älteste im Wechsel
+(``abwechselnd``; Befund service-bund/subreport: neue Ausschreibungen warteten wochenlang).
 ``leer`` schreibt der Lauf gesammelt (``SAMMELN`` Einträge je Transaktion): der Datenservice prüft
 nachts Tausende Bekanntmachungen ohne Netzabruf, und Einzel-Commits in dichter Folge sperrten im
 parallelen Nachtlauf andere Schreiber über die Wartezeit hinaus aus (RIB, 11.11.2026).
@@ -68,7 +70,8 @@ class NachladeErgebnis:
 
 def offene_bekanntmachungen(status: Status, kennung: str) -> list[Gesehen]:
     """Gesehene Bekanntmachungen (keine Begleitdateien) ohne Begleitdatei und ohne erledigten
-    Nachlade-Fortschritt: erst die nie versuchten, dann die Wiederholungen, jeweils älteste zuerst."""
+    Nachlade-Fortschritt: erst die nie versuchten (neueste und älteste im Wechsel, ``abwechselnd``),
+    dann die Wiederholungen, älteste zuerst."""
     return [g for g, _ in _offene_mit_versuchen(status, kennung)]
 
 
@@ -90,8 +93,22 @@ def _offene_mit_versuchen(status: Status, kennung: str) -> list[tuple[Gesehen, i
     for g in alle:
         if not begleit.ist_begleit_id(g.quell_id) and g.quell_id not in mit_begleit and g.quell_id[: 64 - len(FORTSCHRITT_PRAEFIX)] not in erledigt:
             je_id[g.quell_id] = g
-    paare = [(g, versuche.get(g.quell_id[: 64 - len(FORTSCHRITT_PRAEFIX)], 0)) for g in je_id.values()]
-    return sorted(paare, key=lambda p: (p[1] > 0, p[0].id))
+    paare = sorted(((g, versuche.get(g.quell_id[: 64 - len(FORTSCHRITT_PRAEFIX)], 0)) for g in je_id.values()), key=lambda p: p[0].id)
+    return abwechselnd([p for p in paare if p[1] == 0]) + [p for p in paare if p[1] > 0]
+
+
+def abwechselnd(liste: list) -> list:
+    """Neueste und älteste im Wechsel (22.12.2026): ``liste`` aufsteigend nach Alter der Erfassung; Ergebnis letzter, erster,
+    vorletzter, zweiter, … Anlass: service-bund hatte 15.336 offene Einträge, eine Nacht schafft 450–1.700; die ältesten zuerst
+    ließ neue Ausschreibungen mit laufender Frist wochenlang ohne Volltext (E37248672 auf Platz 2.754). So kommen neue sofort dran,
+    und der Rückstand schrumpft trotzdem weiter."""
+    ergebnis, vorn, hinten = [], 0, len(liste) - 1
+    while vorn <= hinten:
+        ergebnis.append(liste[hinten])
+        if vorn < hinten:
+            ergebnis.append(liste[vorn])
+        vorn, hinten = vorn + 1, hinten - 1
+    return ergebnis
 
 
 def nachladen(
