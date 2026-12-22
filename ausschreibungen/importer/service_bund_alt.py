@@ -52,6 +52,15 @@ nur an einer) und bräuchte eine Ausnahme im Schutz gegen vermischte Lose.
   13.12. greift das nicht: die übrigen 77 alten hessen-Zeilen ohne Link sind vergebene Aufträge, deren neue Seite kein
   Veröffentlichungsdatum nennt (Auftraggeber und gleiche Beschreibung wären bei 31 eindeutig – bewusst nicht übernommen).
 * Eine neue Quell-ID, die schon eine Version des alten Portals trägt (früher zusammengeführt), nimmt keine zweite alte auf.
+
+**Nachtrag 21.12.2026 (Befund nach dem Neueinlesen mit Veröffentlichungsdatum).** Seit der Adapter das Datum der neuen Liste liest
+(``service_bund.NeueZeile.veroeffentlicht``), trägt der Ersatzschlüssel auch bei vergebenen Aufträgen. Getrennt blieben aber 544
+neue Vergaben mit einem Zwilling des alten Portals (gleicher Titel, Auftraggeber, Art und Veröffentlichungstag), 279 davon 1:1:
+die alte Seite (svb, obb, gmsh, asp, editor) verlinkte nur die Startseite der Plattform oder nichts, die neue nennt die
+Bekanntmachung (``berlin.de/vergabeplattform/…/649030``, ``vergabe.bayern.de/…?details=1089794``) – „ohne Link auf beiden Seiten“
+galt also nicht. Stichprobe 7 Paare: 6 dieselbe Vergabe (Titel, Stelle, Datum, Frist, Ort, Text gleich), wo beide einen
+Auftragnehmer nennen, 57 von 60 gleich. Darum genügt jetzt die alte Seite ohne Link (Regel ``alt_ohne_link``); hat die alte einen
+Link, muss er weiterhin gemeinsam sein.
 """
 
 from __future__ import annotations
@@ -233,7 +242,7 @@ class Schluesselspeicher:
 def paare_finden(alte: Iterable[Eintrag], neue: Iterable[Eintrag], schluessel: Callable[[Eintrag], set[str]],
                  zahlen: dict[str, int] | None = None) -> list[Paar]:
     """Eindeutige Paare (alte Quell-ID, neue Quell-ID) mit gleichem Titel, gleicher Art und gemeinsamem Link-Schlüssel (bei Losen
-    gleichem Los; mehrdeutig: gleicher Fristtag), ohne Link auf beiden Seiten mit gleichem Ersatzschlüssel. ``zahlen`` sammelt die
+    gleichem Los; mehrdeutig: gleicher Fristtag), ohne Link auf der alten Seite mit gleichem Ersatzschlüssel. ``zahlen`` sammelt die
     Paare je Regel und die Gründe, aus denen Kandidaten kein Paar werden."""
     zahlen = zahlen if zahlen is not None else {}
     je_titel: dict[tuple[str, str], tuple[list[Eintrag], list[Eintrag]]] = defaultdict(lambda: ([], []))
@@ -296,8 +305,10 @@ def paare_finden(alte: Iterable[Eintrag], neue: Iterable[Eintrag], schluessel: C
                 ersatz[k][1].append(n)
         ersatz_paare = 0
         for (ag, merkmal, tag), (ea, en) in ersatz.items():
-            if len(ea) == 1 and len(en) == 1 and not schluessel(ea[0]) and not schluessel(en[0]):
-                annehmen(ea[0], en[0], [f"{merkmal}:{tag.isoformat()}"], "ohne_link")
+            # die alte Seite ohne Link genügt (Nachtrag 21.12.2026): svb, obb, gmsh, asp verlinkten im alten Portal nur ihre
+            # Startseite, die neue Seite nennt die Bekanntmachung der Plattform; hat die alte einen Link, muss er gemeinsam sein
+            if len(ea) == 1 and len(en) == 1 and not schluessel(ea[0]):
+                annehmen(ea[0], en[0], [f"{merkmal}:{tag.isoformat()}"], "alt_ohne_link" if schluessel(en[0]) else "ohne_link")
                 ersatz_paare += 1
         if not kanten and not ersatz_paare:
             zaehlen("titel_ohne_gemeinsamen_link")
