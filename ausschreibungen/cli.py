@@ -746,6 +746,20 @@ def _cmd_fristen(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ted_abgleich(args: argparse.Namespace) -> int:
+    from ausschreibungen.importer.ted_abgleich import bestand
+    from ausschreibungen.model import db
+
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    z = bestand(url, args.daten, schreiben=args.schreiben, melden=print, grenze=args.grenze)
+    print("TED-Abgleich" + ("" if args.schreiben else " (Probe, nichts geschrieben)") + ": " + ", ".join(f"{k} {n}" for k, n in sorted(z.items())))
+    return 0
+
+
 def _cmd_gruppen(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
@@ -1032,6 +1046,13 @@ def _parser() -> argparse.ArgumentParser:
     p_fri.add_argument("--schreiben", action="store_true", help="Änderungen speichern")
     p_fri.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_fri.set_defaults(func=_cmd_fristen)
+
+    p_ta = sub.add_parser("ted-abgleich", help="EU-Ausschreibungen ohne eForms-Fassung bei TED suchen, TED-Nummer eintragen und die Meldung laden (Server); ohne --schreiben nur Probelauf; danach „gruppen neu“")
+    p_ta.add_argument("--schreiben", action="store_true", help="TED-Nummern speichern, Dateien laden und importieren")
+    p_ta.add_argument("--grenze", type=int, help="nur so viele Kandidaten (Probe)")
+    p_ta.add_argument("--daten", help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN")
+    p_ta.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_ta.set_defaults(func=_cmd_ted_abgleich)
 
     p_gruppen = sub.add_parser("gruppen", help="Dubletten-Gruppen und Verfahren (Vorinformation → Ausschreibung → Vergabe) für den ganzen Bestand neu aufbauen (Server)")
     p_gruppen.add_argument("aktion", choices=("neu",))

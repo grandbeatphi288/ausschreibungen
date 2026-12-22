@@ -59,7 +59,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -266,7 +266,10 @@ def gruppe_zuordnen(sitzung: Session, zeile: BekanntmachungZeile, modell: Bekann
     (quelle, quell_id) in einer bestehenden Gruppe verknüpft wurde. Versionen derselben Bekanntmachung bleiben
     zusammen, auch wenn eine Berichtigung Frist oder Titel geändert hat; berühren die Schlüssel mehrere Gruppen,
     werden sie zusammengelegt."""
-    return verbund.zuordnen(sitzung, zeile, Angaben.aus(modell, plz=_plz_ort(modell)[0]), jetzt)
+    angaben = Angaben.aus(modell, plz=_plz_ort(modell)[0])
+    if zeile.ted_nummer and not angaben.ted_nummer:
+        angaben = replace(angaben, ted_nummer=zeile.ted_nummer)  # nachgetragen (``ted_nummern``, ``ted_abgleich``)
+    return verbund.zuordnen(sitzung, zeile, angaben, jetzt)
 
 
 def _felder_uebertragen(zeile: BekanntmachungZeile, modell: Bekanntmachung) -> None:

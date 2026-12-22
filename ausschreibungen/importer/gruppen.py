@@ -148,6 +148,7 @@ class Angaben:
     losangaben: tuple[tuple[str, str], ...] = ()  # (Art, Wert) aus CPV und Texten (``losangaben``)
     veroeffentlicht_am: datetime | None = None  # Veröffentlichung laut Quelle (``titel_vtag``), nie der Eingang
     auftragnehmer: tuple[str, ...] = ()  # Namen der beauftragten Unternehmen (Spalte ``auftragnehmer``)
+    ted_nummer: str | None = None  # Veröffentlichungsnummer im Amtsblatt der EU (``ted_abgleich.py``, Seiten der Plattformen)
 
     @classmethod
     def aus(cls, obj, *, plz: str | None = None) -> "Angaben":
@@ -174,6 +175,7 @@ class Angaben:
             ),
             veroeffentlicht_am=getattr(obj, "veroeffentlicht_am", None),
             auftragnehmer=auftragnehmer_namen(getattr(obj, "auftragnehmer", None)),
+            ted_nummer=getattr(obj, "ted_nummer", None),
         )
 
 
@@ -506,6 +508,10 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     if praefix and a.quelle in EFORMS_QUELLEN and UUID.match(nid := notice_id(a.quell_id)):
         # dieselbe Bekanntmachung bei TED und später doch noch beim Datenservice (19.12.2026); fürs Verfahren gilt ``bekanntmachung``
         schluessel.append(("adresse", _kuerzen(f"adr:{praefix}nid|{nid}")))
+    if ted := ted_schluessel(a.ted_nummer):
+        # dieselbe Bekanntmachung im Amtsblatt der EU: TED-Zeile, DÖE-Zeile mit nachgetragener Nummer und die Plattform, die sie nennt
+        # oder der ``ted_abgleich`` sie zugeordnet hat (22.12.2026)
+        schluessel.append(("adresse", _kuerzen(f"adr:{praefix}ted|{ted}")))
     if ref and auftraggeber:
         schluessel.append(("referenz", _kuerzen(f"ref:{praefix}{ref}|{auftraggeber}")))
     if len(ref) >= REFERENZ_PLZ_MINDESTLAENGE and plz:
@@ -549,6 +555,15 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
     if praefix:
         schluessel += kurztitel_schluessel(a)
     return schluessel
+
+
+_TED_NUMMER = re.compile(r"^0*(\d{1,8})-(\d{4})$")
+
+
+def ted_schluessel(nummer: str | None) -> str:
+    """„00868284-2026“ → „868284-2026“; leer, wenn es keine TED-Veröffentlichungsnummer ist."""
+    m = _TED_NUMMER.match((nummer or "").strip())
+    return f"{m.group(1)}-{m.group(2)}" if m else ""
 
 
 def vergabetag_schluessel(a: Angaben) -> str | None:

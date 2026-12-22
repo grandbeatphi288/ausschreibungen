@@ -654,12 +654,12 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             vorgaenger=tuple(r.vorgaenger_bekanntmachungen or ()), losbezeichnung=losbezeichnung(r.titel, r.kurzbeschreibung),
             vergabeunterlagen_url=r.vergabeunterlagen_url,
             losangaben=losangaben(r.quelle, r.quell_id, r.bekanntmachungsart, r.titel, r.cpv_codes, r.leistungstext, r.volltext),
-            veroeffentlicht_am=r.veroeffentlicht_am, auftragnehmer=auftragnehmer_namen(r.auftragnehmer),
+            veroeffentlicht_am=r.veroeffentlicht_am, auftragnehmer=auftragnehmer_namen(r.auftragnehmer), ted_nummer=r.ted_nummer,
         ))
         for r in sitzung.execute(select(
             B.id, B.quelle, B.quell_id, B.bekanntmachungsart, B.titel, B.auftraggeber_name, B.referenznummer,
             B.angebotsfrist, B.auftraggeber_plz, B.verfahrenskennung, B.vorgaenger_bekanntmachungen, B.kurzbeschreibung,
-            B.vergabeunterlagen_url, B.veroeffentlicht_am, B.auftragnehmer, *_losspalten(),
+            B.vergabeunterlagen_url, B.veroeffentlicht_am, B.auftragnehmer, B.ted_nummer, *_losspalten(),
         ).order_by(B.id).execution_options(yield_per=2000))
     ]
     ergebnis = Neuaufbau(zeilen=len(zeilen))
