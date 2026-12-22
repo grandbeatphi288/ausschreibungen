@@ -196,6 +196,9 @@ class Liste:
     # Detailseite noch als Bekanntmachungs-PDF abgerufen. Die Quell-URL bleibt die Datei (für Menschen im Browser
     # erreichbar). Übrige Links derselben Liste (Neubrandenburg: ``/media/custom``) werden wie sonst geladen.
     gesperrt: str | None = None
+    # 22.12.2026 (Leonberg): der Titel steht im Listenpunkt doppelt (als Überschrift und noch einmal als Linktext); die Wiederholung
+    # fällt weg. Bisher hing das an ``gesperrt`` – seit dem Nutzer-Test 6841905 (Dateien werden geladen) ein eigenes Merkmal
+    titel_doppelt: bool = False
     # 25.11.2026 (Leonberg): Rubrik nur aus Überschriften bis zu dieser Ebene (``kontext="ueberschrift_art"``); die Titel
     # der Einträge stehen selbst in ``<h4>``
     ueberschrift_bis: int | None = None
@@ -835,7 +838,7 @@ def eintraege_der_seite(roh: bytes, seiten_url: str, liste: Liste) -> list[Liste
         if bereich and PDF_DOKUMENT.search(text):
             text = PDF_DOKUMENT.sub(" ", text).strip(" ;,")
         text = h.norm(text) or linktext
-        if liste.gesperrt and (doppelt := re.fullmatch(r"(.{8,}?)\s+\1(?:\s.*)?", text, re.S)):
+        if (liste.gesperrt or liste.titel_doppelt) and (doppelt := re.fullmatch(r"(.{8,}?)\s+\1(?:\s.*)?", text, re.S)):
             text = doppelt.group(1)  # Leonberg: Titel als Überschrift und noch einmal als Linktext im Listenpunkt
         text = text.lstrip(": ").strip() or text  # Welle 13, iKISS Goslar: „: Rettungswache Seesen …“ (Symbol vor dem Titel)
         if bereich:
@@ -2914,7 +2917,8 @@ _IK_SPERRE = r"^/loadDocument\.phtml\?FID=[\d.]+&Ext=PDF$|^/output/download\.php
 
 
 def _iks(pfad: str, links: str = _IK_SPERRE, **k) -> Liste:
-    return _ik(pfad, links, gesperrt=_IK_GESPERRT, **k)
+    k.setdefault("tote_links_aus_liste", True)
+    return _ik(pfad, links, **k)
 
 
 IKISS = replace(IKISS, stellen=IKISS.stellen + (
@@ -2957,9 +2961,10 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     # Landkreis Aschaffenburg: „Vorinformationen“ und „Öffentliche Ausschreibungen und offene Verfahren“
     Stelle("landkreis-aschaffenburg.de", "Landkreis Aschaffenburg", "BY", (_iks("/Service-und-Verwaltung/Verwaltung/Ausschreibungen-und-Vergaben/",
         kontext="ueberschrift_art", art_muster=((r"Vorinformation", _P), (r"Öffentliche Ausschreibung", _A))),)),
-    # Leonberg: Rubriken „Vorabinformationen“ und „Vergabeinformationen“ als <h2>, die Titel selbst in <h4>
+    # Leonberg: Rubriken „Vorabinformationen“ und „Vergabeinformationen“ als <h2>, die Titel selbst in <h4> (und noch einmal als
+    # Linktext: ``titel_doppelt``)
     Stelle("leonberg.de", "Stadt Leonberg", "BW", (_iks("/Wirtschaft-Bauen/Wirtschaft/Ausschreibungen/", kontext="ueberschrift_art",
-        ueberschrift_bis=3, art_muster=((r"Vergabeinformationen", _V), (r"Vorabinformation", _P))),)),
+        ueberschrift_bis=3, art_muster=((r"Vergabeinformationen", _V), (r"Vorabinformation", _P)), titel_doppelt=True),)),
     # Neubrandenburg: „Verfahren nach VgV“ (gesperrt, ``download.php``) und „Vergabebekanntmachung mit Auftragnehmer“
     # (``/media/custom``, frei); Formblätter fallen über ``FORMULAR`` weg
     Stelle("neubrandenburg.de", "Stadt Neubrandenburg", "MV", (_iks("/Wirtschaft-Stadtentwicklung/Ausschreibungen-Vergabe/",
@@ -3098,7 +3103,7 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         pdf_auftraggeber=r"Auftraggebers:\s*(.+?)\s+Bleeck\b"),)),
     Stelle("landkreis-hildburghausen.de", "Landkreis Hildburghausen", "TH", (_ik(
         "/Aktuelles/Vergabe-%C3%B6ffentlicher-Auftr%C3%A4ge/Vergebene-Auftr%C3%A4ge/", r"^/media/custom/(?:safe/)?[\d_]+\.pdf$", art=_V,
-        gesperrt=r"^/media/custom/safe/"),)),
+        tote_links_aus_liste=True),)),
 ))
 
 # --- Welle 28 (27.11.2026): nächstes Paket aus dem Ex-post-Abgleich ------------------------------------------------------
@@ -3464,7 +3469,7 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
         # kein Ausschluss „Kriterien$“ mehr (08.12.2026): griff nie, und die „… Kriterien“-Einträge (B13–B16) sind die
         # einzigen Einträge dieser Lose im Bereich „vergebene Aufträge“; ``None`` hält wie bisher auch die iKISS-Standard-
         # ausschlüsse fern (das alte Muster ersetzte sie, ``replace`` überschreibt das Feld)
-        gesperrt=r"object=tx,3079", ausschluss=None,
+        tote_links_aus_liste=True, ausschluss=None,
         bereich=(r"<h2[^>]*>\s*Informationen (?:ü|&uuml;)ber vergebene", _W44_ENDE)),)),
     Stelle("kreis-oh.de", "Kreis Ostholstein", "SH", (replace(
         _ik_detail("/B%C3%BCrger-Kreis-Verwaltung/B%C3%BCrgerservice/Ausschreibungen-Vergabeverfahren/", dateien=False), art=_V,
@@ -3473,7 +3478,7 @@ IKISS = replace(IKISS, stellen=IKISS.stellen + (
     Stelle("landkreis-wuerzburg.de", "Landkreis Würzburg", "BY", (Liste(
         "/B%C3%BCrger-Politik-Verwaltung/B%C3%BCrgerservice-A-bis-Z/Ausschreibungen/", r"^/output/download\.php\?file=", _V,
         abfrage_behalten=r"^/output/download\.php$", bereich=(r"<h2[^>]*>\s*Vergebene Auftr", _W44_ENDE), titel_nachspann=r"\s*\(PDF.*$",
-        gesperrt=r"^/output/download\.php"),)),
+        tote_links_aus_liste=True),)),
     # Salzwedel: nur „Bekanntmachungen von Auftragsvergaben“
     Stelle("salzwedel.de", "Hansestadt Salzwedel", "ST", (Liste(
         "/Stadt/Bekanntmachungen/?La=1", r"^/output/download\.php\?fid=[\d.]+PDF$", _V, abfrage_behalten=r"^/output/download\.php$", datum_eigenschaft=True,
