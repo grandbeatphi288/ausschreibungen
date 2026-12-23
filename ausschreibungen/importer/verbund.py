@@ -38,6 +38,9 @@ from ausschreibungen.importer.gruppen import (
     kurztitel_schluessel,
     kurztitel_teile,
     los_konflikt,
+    lose_mehrdeutig,
+    lose_schluessel,
+    lose_teile,
     losangaben,
     losbezeichnung,
     merkmale,
@@ -104,7 +107,7 @@ REFERENZ_ARTEN = frozenset({"referenz", "referenz_plz", "adresse"})
 # Schutz gegen vermischte Lose einen späteren Schlüssel sperrt.
 RANG = {a: i for i, a in enumerate((
     "adresse", "los_angabe", "los_angabe_tag", "referenz_titel", "referenz", "referenz_plz", "titel_los", "titel_frist", "titel_frist_lose", "titel_fristtag",
-    "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag",
+    "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag", "lose_vtag", "lose_vortag",
 ))}
 
 
@@ -214,7 +217,9 @@ def _mehrdeutig(sitzung: Session, gruppe_id: int, zeile: BekanntmachungZeile, an
     return False
 
 
-PRUEF_ARTEN = frozenset({"titel_frist_lose", "los_angabe", "los_angabe_tag"})
+# Titel + Tag ohne Auftraggeber (``gruppen.lose_teile``, 23.12.2026): immer mit gemeinsamem Kennwort der Auftraggeber
+LOSE_ARTEN = frozenset({"lose_vtag", "lose_vortag"})
+PRUEF_ARTEN = frozenset({"titel_frist_lose", "los_angabe", "los_angabe_tag"}) | LOSE_ARTEN
 
 
 def vertraeglich(a: Angaben, b_name: str | None) -> bool:
@@ -226,7 +231,7 @@ def vertraeglich(a: Angaben, b_name: str | None) -> bool:
 def _titel_genuegt(art: str, angaben: Angaben) -> bool:
     """Ohne gemeinsames Wort der Auftraggeber: Titel + Minute (``titel_frist_lose``) oder Titel + Nummer (``los_angabe``);
     nur Tag + CPV (``los_angabe_tag``) verbände Open-House-Verträge verschiedener Krankenkassen."""
-    return titel_kennzeichnend(angaben.titel) and art != "los_angabe_tag"
+    return titel_kennzeichnend(angaben.titel) and art != "los_angabe_tag" and art not in LOSE_ARTEN
 
 
 def _vertraeglich_mit_gruppe(sitzung: Session, gruppe_id: int, angaben: Angaben, art: str) -> bool:
@@ -253,14 +258,14 @@ def mehrdeutige_referenzen(zeilen: list) -> set[str]:
 # Losbezeichnung selbst
 LOS_ARTEN = frozenset({
     "adresse", "los_angabe", "los_angabe_tag", "referenz", "referenz_plz", "referenz_titel", "titel_frist", "titel_frist_lose", "titel_fristtag", "titel_vtag",
-    "titel_vortag", "kurz_vtag", "kurz_vortag",
+    "titel_vortag", "kurz_vtag", "kurz_vortag", "lose_vtag", "lose_vortag",
 })
 # Gruppenschlüssel nach Fristtag: verbinden keine zwei Zeilen mit verschiedener Uhrzeit (``gruppen.fristzeit_konflikt``)
-FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag"})
+FRISTTAG_ARTEN = frozenset({"titel_fristtag", "los_angabe", "los_angabe_tag", "titel_vtag", "titel_vortag", "kurz_vtag", "kurz_vortag", "lose_vtag", "lose_vortag"})
 # Gruppenschlüssel nach Veröffentlichungstag (Vergaben): verbinden keine Gruppen, in denen dieselbe Quelle verschiedene
 # Bekanntmachungen führt (Lose am selben Tag unter demselben Titel) oder deren beauftragte Unternehmen kein Wort teilen
 KURZTITEL_ARTEN = frozenset({"kurz_vtag", "kurz_vortag"})  # dazu: je Quelle nur einmal (``gruppen.kurztitel_mehrdeutig``)
-VTAG_ARTEN = frozenset({"titel_vtag", "titel_vortag"}) | KURZTITEL_ARTEN
+VTAG_ARTEN = frozenset({"titel_vtag", "titel_vortag"}) | KURZTITEL_ARTEN | LOSE_ARTEN
 
 
 class _Vergaben:
@@ -317,6 +322,43 @@ def mehrdeutige_kurztitel(zeilen: list) -> set[str]:
     return {w for w, alle in je.items() if any(kurztitel_mehrdeutig(tag, tage[(titel, ag)]) for titel, ag, tag in alle)}
 
 
+def mehrdeutige_lose(zeilen: list) -> set[str]:
+    """Neuaufbau: Schlüssel aus ``LOSE_ARTEN``, deren Titel eine Quelle um den Tag mehrfach führt (gleich welcher Auftraggeber)."""
+    tage: dict[str, list[tuple]] = defaultdict(list)
+    je: dict[str, set[tuple[str, object]]] = defaultdict(set)
+    for z in zeilen:
+        if teile := lose_teile(z.angaben):
+            titel, tag = teile
+            tage[titel].append((tag, z.quelle, z.quell_id))
+            for _, w in lose_schluessel(z.angaben):
+                je[w].add(teile)
+    return {w for w, alle in je.items() if any(lose_mehrdeutig(tag, tage[titel]) for titel, tag in alle)}
+
+
+def _lose_mehrdeutig(sitzung: Session, angaben: Angaben) -> bool:
+    """Import: wie ``mehrdeutige_lose`` für eine Bekanntmachung (Vorauswahl wie ``_kurztitel_mehrdeutig``)."""
+    eigene = lose_teile(angaben)
+    if eigene is None:
+        return True
+    B = BekanntmachungZeile
+    spanne = timedelta(days=KURZTITEL_FENSTER + 2)
+    stueck = max(re.findall("[A-Za-z0-9]+", vergleichstitel(angaben.quelle, angaben.titel) or ""), key=len)
+    muster = "%" + re.sub("(?i)ae|oe|ue|ss", "%", stueck) + "%"
+    eintraege = [(eigene[1], angaben.quelle, angaben.quell_id)]
+    for r in sitzung.execute(
+        select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am, B.angebotsfrist).where(
+            B.bekanntmachungsart == angaben.bekanntmachungsart, B.veroeffentlicht_am >= angaben.veroeffentlicht_am - spanne,
+            B.veroeffentlicht_am <= angaben.veroeffentlicht_am + spanne, B.titel.ilike(muster),
+        )
+    ):
+        t = lose_teile(Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart=angaben.bekanntmachungsart, titel=r.titel,
+                               auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am, angebotsfrist=r.angebotsfrist))
+        if t and t[0] == eigene[0]:
+            eintraege.append((t[1], r.quelle, r.quell_id))
+    nachbarn = {t for t, _, _ in eintraege if abs((t - eigene[1]).days) <= 1}
+    return any(lose_mehrdeutig(t, eintraege) for t in nachbarn)
+
+
 def _kurztitel_mehrdeutig(sitzung: Session, angaben: Angaben) -> bool:
     """Import: wie ``mehrdeutige_kurztitel`` für eine Bekanntmachung. Die Datenbank filtert mit dem längsten Stück des Titels aus
     ASCII-Zeichen vor (ae, oe, ue, ss als Platzhalter), verglichen wird normalisiert."""
@@ -347,6 +389,8 @@ def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str, art: s
     (``titel_vortag``) mehrfach (wie ``mehrdeutige_vergabetage``)? Gelesen werden die Vergaben um den Tag der Veröffentlichung."""
     if art in KURZTITEL_ARTEN:
         return _kurztitel_mehrdeutig(sitzung, angaben)
+    if art in LOSE_ARTEN:
+        return _lose_mehrdeutig(sitzung, angaben)
     B = BekanntmachungZeile
     tag = angaben.veroeffentlicht_am
     je: dict[str, set[str]] = defaultdict(set)
@@ -511,12 +555,13 @@ class Neuaufbau:
     mehrdeutig_vtag: int = 0
     mehrdeutig_vortag: int = 0
     mehrdeutig_kurztitel: int = 0
+    mehrdeutig_lose: int = 0
     ohne_gruppe: int = 0
 
     def bericht(self) -> list[str]:
         z = [
             f"{self.zeilen} Zeilen, {self.ohne_gruppe} ohne Gruppe (kein Schlüssel)",
-            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage, {self.mehrdeutig_vortag} mehrdeutige Vortage, {self.mehrdeutig_kurztitel} mehrdeutige Kurztitel)",
+            f"Gruppen: {self.gruppen} ({self.gruppen_mehrfach} mit mehreren Bekanntmachungen, {self.gruppen_quellen} über mehrere Quellen, größte {self.groesste_gruppe} Zeilen; {self.mehrdeutig} mehrdeutige Vergabenummern verbinden keine Dubletten, {self.mehrdeutig_vtag} mehrdeutige Vergabetage, {self.mehrdeutig_vortag} mehrdeutige Vortage, {self.mehrdeutig_kurztitel} mehrdeutige Kurztitel, {self.mehrdeutig_lose} mehrdeutige Titel ohne Auftraggeber)",
             f"Verfahren: {self.verfahren} ({self.verfahren_mehrstufig} über mehrere Stufen, größtes {self.groesstes_verfahren} Zeilen)",
         ]
         if self.stufen:
@@ -680,7 +725,9 @@ def neu_aufbauen(sitzung: Session, jetzt: datetime, *, stapel: int = 5000) -> Ne
             ergebnis.mehrdeutig_vortag = len(vtag) - ergebnis.mehrdeutig_vtag
             kurz = mehrdeutige_kurztitel(zeilen)
             ergebnis.mehrdeutig_kurztitel = len(kurz)
-            ohne = ohne | vtag | kurz
+            lose = mehrdeutige_lose(zeilen)
+            ergebnis.mehrdeutig_lose = len(lose)
+            ohne = ohne | vtag | kurz | lose
         wurzel_von, je_wurzel = _aufbauen(art, zeilen, ohne, None if art is GRUPPE else gruppe_von)
         if art is GRUPPE:
             gruppe_von = dict(wurzel_von)

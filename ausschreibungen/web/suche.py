@@ -38,11 +38,11 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
-from sqlalchemy import Select, and_, exists, func, literal_column, not_, or_, select
+from sqlalchemy import Select, and_, case, exists, func, literal_column, not_, or_, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, aliased
 
@@ -146,6 +146,21 @@ class Treffer:
     quell_url: str | None = None
     vergabeunterlagen_url: str | None = None
     unterlagen: Abholstand | None = None  # nur Auftragsbekanntmachungen und Berichtigungen (unterlagen/abholstand.py)
+
+    @property
+    def frist_vor_eingang(self) -> bool:
+        """Ohne Veröffentlichungsdatum und mit Angebotsfrist schon vor dem Eingang bei uns (mehr als einen Tag): ein alter Eintrag,
+        den wir erst spät gefunden haben (Archiv-Seite), keine neue Ausschreibung (``frist_vor_eingang``)."""
+        return frist_vor_eingang(self.veroeffentlicht_am, self.angebotsfrist, self.eingang_am)
+
+
+def frist_vor_eingang(veroeffentlicht_am: datetime | None, angebotsfrist: datetime | None, eingang_am: datetime | None) -> bool:
+    """Abgleich 22./23.12.2026: 537 Ausschreibungen ohne Veröffentlichungsdatum, deren Frist beim Eingang schon über einen Tag
+    vorbei war (meist kommunale Archiv-Seiten). Die Liste zeigt das an, „neueste zuerst“ ordnet sie nach der Frist (``_neueste``)."""
+    if veroeffentlicht_am is not None or angebotsfrist is None or eingang_am is None:
+        return False
+    a, e = (x if x.tzinfo else x.replace(tzinfo=timezone.utc) for x in (angebotsfrist, eingang_am))  # SQLite: ohne Zone = UTC
+    return a < e - timedelta(days=1)
 
 
 @dataclass
@@ -255,8 +270,12 @@ def _text_sqlite(gruppen: list[list[tuple[str, bool]]]):
 
 
 def _neueste():
-    """Reihenfolge „neueste zuerst“: Veröffentlichung laut Quelle, ohne sie der Eingang bei uns (Revision 0013)."""
-    return func.coalesce(B.veroeffentlicht_am, B.eingang_am, B.abgerufen_am).desc()
+    """Reihenfolge „neueste zuerst“: Veröffentlichung laut Quelle, ohne sie der Eingang bei uns (Revision 0013). War die Angebotsfrist
+    beim Eingang schon vorbei, zählt die Frist statt des Eingangs: Archiv-Seiten kommunaler Stellen kamen sonst als neu nach oben
+    (Abgleich 22./23.12.2026: 537 Ausschreibungen ohne Veröffentlichungsdatum mit Frist vor dem Eingang, z. B. Amt Anklam-Land,
+    88 Einträge vom 03.12.2026 mit Fristen 2021–2025). Das ist nur die Reihenfolge; ``veroeffentlicht_am`` bleibt leer."""
+    eingang = case((and_(B.veroeffentlicht_am.is_(None), B.angebotsfrist < B.eingang_am), B.angebotsfrist), else_=B.eingang_am)
+    return func.coalesce(B.veroeffentlicht_am, eingang, B.abgerufen_am).desc()
 
 
 def _frist():

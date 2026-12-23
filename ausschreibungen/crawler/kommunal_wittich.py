@@ -44,6 +44,14 @@ Ausbau 15.12.2026 (Welle 15.12., Branch wittich1512):
   (Haupt-, Werkausschuss, Verwaltungsrat der Werke, „Verbandsgemeinde … amtliche Mitteilungen“) machen die VG zum Auftraggeber, auch
   wenn weiter vorn eine Ortsgemeinde stand. Der Parser bestimmt den Auftraggeber aus der Seite neu, wenn die Seite selbst einen Kopf
   hat (``reparse`` wirkt auf den Bestand), sonst gilt der beim Abruf bestimmte.
+
+Ausbau 23.12.2026 über Rheinland-Pfalz hinaus (Nutzer über die Recherche-Sitzung: „Wittich-Ausbau übergeben“; Notiz
+``kleine-gemeinden-amtsblaetter-2026-12-23.md``): Von 1.774 Kommunen ohne Treffer in der DB verlinken 86 auf ihrer Startseite ein
+Wittich-Blatt (BY 41, HE 34, BW 3, SL 3, SN 2, TH 1); die Stichprobe fand Vergaben mit Firma in Waigolshausen (BY) und
+Raschau-Markersbach (SN). Die Stellen außerhalb von RLP (``AUSSERHALB``) sind Gemeinden ohne Verbandsgemeinde: Auftraggeber ist die
+Gemeinde (``Stelle.name``), ein Kopf „Sitzung des Gemeinderates X“ nennt eine andere Gemeinde des Blatts nur, wenn es X im Bundesland der
+Stelle gibt (``ort_bekannt(name, land)``), und heißt dann „Gemeinde X“ (``gemeinde_art``). Alle neuen Titel laufen als Probe
+(``Stelle.probe``) wie die RLP-Titel vom 15.12.2026.
 """
 
 from __future__ import annotations
@@ -258,8 +266,68 @@ NEU_REST: tuple[Stelle, ...] = (
     _neu(453, "Verbandsgemeinde Kastellaun", "Stadt Kastellaun"),
     _neu(463, "Verbandsgemeinde Nahe-Glan"),
 )
-# Reihenfolge der Rotation: die neuen mit Befund, die alten, die übrigen neuen
-STELLEN: tuple[Stelle, ...] = NEU_BELEGT + ALT + NEU_REST
+
+
+def _aussen(obj: int, name: str, land: str, neueste_nr: int, stadt: bool = False) -> Stelle:
+    """Stelle außerhalb von RLP (23.12.2026): Probe wie ``_neu``, Start Ende Oktober auch bei Blättern, die nur alle zwei Wochen oder
+    monatlich erscheinen (neueste Nr. 25/26 bzw. 12 am 23.12.2026 – ``NEU_AB`` mit Nr. 43 läse dort nichts)."""
+    return Stelle(obj, name, land=land, stadt=name if stadt else None, ab=(JAHR_AB, max(1, round(neueste_nr * NEU_AB[1] / 52))), probe=True)
+
+
+# Ausbau 23.12.2026: Kommunen ohne Treffer in der DB, deren Startseite ein Wittich-Blatt verlinkt (Recherche 23.12.2026,
+# ``wittich-kandidaten-2026-12-23.tsv``); Objekt-Nr. aus dem Link, je Titel die Katalogseite „newest“ geprüft (23.12.2026, alle 200).
+# Kommentar: neueste Ausgabe am 23.12.2026. Nicht dabei: Waldbrunn (1204, letzte Ausgabe 14/2025), Kirchheim (11040, Zeitschrift),
+# Ramstein-Miesenbach (186, 15.12.2026 ohne Vergabe in vier Ausgaben) und die rund 40 Kommunen, deren Link keine Objekt-Nr. nennt.
+AUSSERHALB: tuple[Stelle, ...] = (
+    # Stichprobe mit Vergabe samt Firma
+    _aussen(2135, "Gemeinde Waigolshausen", "BY", 12),  # 12/2026: Markierungsarbeiten an Fahrmark GmbH
+    _aussen(2941, "Gemeinde Raschau-Markersbach", "SN", 12),  # 12/2026: Feuerwehrspinde an BOAH GmbH
+    # Bayern
+    _aussen(2115, "Verwaltungsgemeinschaft Welden", "BY", 51),  # „Aus dem Holzwinkel“, VG Welden und Gemeinde Adelsried
+    _aussen(2034, "Gemeinde Gablingen", "BY", 51),
+    _aussen(2075, "Gemeinde Nußdorf", "BY", 26),
+    _aussen(2093, "Gemeinde Schleching", "BY", 25),
+    _aussen(2147, "Stadt Zeil am Main", "BY", 26, stadt=True),
+    _aussen(2142, "Gemeinde Üchtelhausen", "BY", 25),
+    # Hessen
+    _aussen(1002, "Gemeinde Alheim", "HE", 25),
+    _aussen(1007, "Gemeinde Bad Salzschlirf", "HE", 52),
+    _aussen(1009, "Gemeinde Beselich", "HE", 52),
+    _aussen(2190, "Gemeinde Brombachtal", "HE", 51),
+    _aussen(1315, "Gemeinde Calden", "HE", 26),
+    _aussen(1026, "Gemeinde Dietzhölztal", "HE", 52),
+    _aussen(1028, "Gemeinde Driedorf", "HE", 52),
+    _aussen(1034, "Gemeinde Ebersburg", "HE", 51),
+    _aussen(1039, "Gemeinde Eichenzell", "HE", 52),
+    _aussen(1326, "Gemeinde Frielendorf", "HE", 51),
+    _aussen(1334, "Gemeinde Gilserberg", "HE", 51),  # Stichprobe 51/2026 ohne Vergabe
+    _aussen(1066, "Gemeinde Greifenstein", "HE", 52),
+    _aussen(473, "Gemeinde Heidenrod", "HE", 51),
+    _aussen(2051, "Stadt Hirschhorn (Neckar)", "HE", 51, stadt=True),
+    _aussen(1076, "Gemeinde Hofbieber", "HE", 51),
+    _aussen(1090, "Gemeinde Kalbach", "HE", 52),
+    _aussen(1100, "Gemeinde Langgöns", "HE", 50),
+    _aussen(1360, "Gemeinde Lohfelden", "HE", 51),
+    _aussen(1110, "Gemeinde Löhnberg", "HE", 52),
+    _aussen(1114, "Gemeinde Mengerskirchen", "HE", 52),
+    _aussen(1122, "Gemeinde Neuenstein", "HE", 52),
+    _aussen(1137, "Gemeinde Ober-Mörlen", "HE", 52),  # Stichprobe 52/2026 ohne Vergabe
+    _aussen(41136, "Gemeinde Oberaula", "HE", 1),
+    _aussen(41145, "Gemeinde Poppenhausen (Wasserkuppe)", "HE", 1),  # Stichprobe 1/2026 ohne Vergabe
+    _aussen(1153, "Stadt Rosbach vor der Höhe", "HE", 52, stadt=True),
+    _aussen(1392, "Gemeinde Vöhl", "HE", 51),
+    _aussen(1394, "Gemeinde Wabern", "HE", 51),
+    _aussen(1206, "Gemeinde Weilmünster", "HE", 52),
+    _aussen(1207, "Gemeinde Weimar (Lahn)", "HE", 52),
+    _aussen(1398, "Stadt Zierenberg", "HE", 49, stadt=True),
+    # Saarland, Thüringen
+    _aussen(129, "Gemeinde Illingen", "SL", 51),
+    _aussen(154, "Gemeinde Oberthal", "SL", 51),  # Stichprobe 51/2026 ohne Vergabe
+    _aussen(161, "Gemeinde Rehlingen-Siersburg", "SL", 51),
+    _aussen(1800, "Gemeinde Unterbreizbach", "TH", 25),  # „Vorderrhönkurier“
+)
+# Reihenfolge der Rotation: die neuen mit Befund, die alten, die übrigen neuen, zuletzt die außerhalb von RLP
+STELLEN: tuple[Stelle, ...] = NEU_BELEGT + ALT + NEU_REST + AUSSERHALB
 NACH_OBJ = {s.obj: s for s in STELLEN}
 
 TITEL = re.compile(r"<title>\s*(\d+)_(\d+)_(20\d\d)\s*</title>")
@@ -406,43 +474,47 @@ OG_SATZ = re.compile(r"\bOrtsgemeinderate?s?\b|\bOrtsbürgermeister(?:in)?\b|\bG
 STADT_SATZ = re.compile(r"\bStadtrate?s?\b|\bStadtbürgermeister(?:in)?\b")
 VG_SATZ = re.compile(r"Verbandsgemeinde")
 
-# Ortsnamen in Rheinland-Pfalz (GeoNames, ``ausschreibungen.geo``): Ein Name aus dem Kopf zählt nur, wenn es den Ort gibt (erste Nacht
-# 14.12.2026: „Ortsgemeinde Ergänzungswahlen“). Ohne Ortsliste keine Prüfung.
-_ORTE_RP: frozenset[str] | None = None
+# Ortsnamen des Bundeslands der Stelle (GeoNames, ``ausschreibungen.geo``): Ein Name aus dem Kopf zählt nur, wenn es den Ort gibt (erste
+# Nacht 14.12.2026: „Ortsgemeinde Ergänzungswahlen“). Ohne Ortsliste keine Prüfung. Bis 23.12.2026 nur Rheinland-Pfalz.
+_ORTE: dict[str, frozenset[str]] = {}
 
 
-def _orte_rp() -> frozenset[str]:
-    global _ORTE_RP
-    if _ORTE_RP is None:
+def _orte(land: str = "RP") -> frozenset[str]:
+    if land not in _ORTE:
         from ausschreibungen import geo
         namen: set[str] = set()
         try:
             with open(geo.STANDARD_PFAD, encoding="utf-8") as datei:
                 for zeile in datei:
                     teile = zeile.split("\t")
-                    if len(teile) > 4 and teile[4] == "RP":
+                    if len(teile) > 4 and teile[4] == land:
                         namen.add(teile[2])
         except OSError:
             pass
-        _ORTE_RP = frozenset(namen)
-    return _ORTE_RP
+        _ORTE[land] = frozenset(namen)
+    return _ORTE[land]
 
 
-def ort_bekannt(name: str) -> bool:
-    """Ort in Rheinland-Pfalz: genau, ohne Zusatz in Klammern („Weingarten (Pfalz)“) oder als Anfang („Berod“ → „Berod bei
-    Hachenburg“)."""
-    orte = _orte_rp()
+def ort_bekannt(name: str, land: str = "RP") -> bool:
+    """Ort im Bundesland (Standard Rheinland-Pfalz): genau, ohne Zusatz in Klammern („Weingarten (Pfalz)“) oder als Anfang („Berod“ →
+    „Berod bei Hachenburg“)."""
+    orte = _orte(land)
     if not orte:
         return True
     basis = re.sub(r"\s*\([^)]*\)\s*$", "", name).strip()
     return name in orte or basis in orte or any(o.startswith(basis + " ") for o in orte)
 
 
-def _kopf_name(m: re.Match) -> tuple[str, str] | None:
+def gemeinde_art(land: str) -> str:
+    """Körperschaft eines (Orts-)Gemeinderats: „Ortsgemeinde“ in Rheinland-Pfalz (Verbandsgemeinden), sonst „Gemeinde“ (23.12.2026)."""
+    return "Ortsgemeinde" if land == "RP" else "Gemeinde"
+
+
+def _kopf_name(m: re.Match, land: str = "RP") -> tuple[str, str] | None:
     name = (m.group("n") or m.group("n2") or m.group("n3") or "").strip(" ,.-")
-    if not name or _KEIN_NAME.match(name.split()[0]) or not ort_bekannt(name):
+    if not name or _KEIN_NAME.match(name.split()[0]) or not ort_bekannt(name, land):
         return None
-    return ("Stadt" if (m.group("st") or m.group("st2")) else "Ortsgemeinde"), name
+    return ("Stadt" if (m.group("st") or m.group("st2")) else gemeinde_art(land)), name
 
 
 def ohne_ortsgemeinde(stelle: Stelle) -> str:
@@ -460,21 +532,22 @@ def auftraggeber(stelle: Stelle, vorher: str, satz: str = "") -> str:
 def auftraggeber_bestimmt(stelle: Stelle, vorher: str, satz: str = "") -> tuple[str, bool]:
     """(Auftraggeber, aus einem Kopf oder einer Rubrik in ``vorher`` bestimmt); False: Rückfall ohne Kopf."""
     letzte: tuple[int, str] | None = None
+    land = stelle.land
     for m in KOPF.finditer(vorher):
-        if (k := _kopf_name(m)) is not None:
+        if (k := _kopf_name(m, land)) is not None:
             letzte = (m.start(), f"{k[0]} {k[1]}")
     for m in KOPF_OHNE_NAME.finditer(vorher):
         if letzte is not None and letzte[0] > m.start():
             continue
         nennungen = [g for g in NENNUNG.finditer(vorher, max(0, m.start() - NENNUNG_VOR), m.start())
-                     if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"))]
+                     if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"), land)]
         if nennungen:
-            letzte = (m.start(), f"Ortsgemeinde {nennungen[-1].group('n')}")
+            letzte = (m.start(), f"{gemeinde_art(land)} {nennungen[-1].group('n')}")
     for m in STADTRAT_OHNE_NAME.finditer(vorher):
         if letzte is not None and letzte[0] > m.start():
             continue
         staedte = [g.group("n") for g in STADT_NENNUNG.finditer(vorher, max(0, m.start() - STADT_VOR), m.start())
-                   if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"))]
+                   if not _KEIN_NAME.match(g.group("n")) and ort_bekannt(g.group("n"), land)]
         if stelle.stadt:
             letzte = (m.start(), stelle.stadt)
         elif staedte:
@@ -527,7 +600,7 @@ def _bis_zum_naechsten_bericht(nachher: str) -> tuple[str, str | None]:
     return t, None
 
 
-def ortsgemeinde_im_umfeld(umfeld: str, satz: str = "", nachher: str = "") -> str | None:
+def ortsgemeinde_im_umfeld(umfeld: str, satz: str = "", nachher: str = "", land: str = "RP") -> str | None:
     """Die einzige im Artikel vor dem Satz, im Satz und im selben Bericht danach (``nachher``, siehe oben) genannte Ortsgemeinde; None bei
     keiner oder mehreren."""
     danach, unterschrift = _bis_zum_naechsten_bericht(nachher)
@@ -535,7 +608,7 @@ def ortsgemeinde_im_umfeld(umfeld: str, satz: str = "", nachher: str = "") -> st
     namen = {g.group("n").strip(" ,.-") for g in NENNUNG.finditer(bereich)}
     if unterschrift:
         namen.add(unterschrift.strip(" ,.-"))
-    namen = {n for n in namen if n and not _KEIN_NAME.match(n.split()[0]) and ort_bekannt(n)}
+    namen = {n for n in namen if n and not _KEIN_NAME.match(n.split()[0]) and ort_bekannt(n, land)}
     return next(iter(namen)) if len(namen) == 1 else None
 
 
@@ -546,13 +619,13 @@ def rueckfall(stelle: Stelle, satz: str, beim_abruf: str | None = None, umfeld: 
     der Streugutbehälter der Ortsgemeinde … Ein Angebot der Firma Chaco GmbH … wurde … beauftragt“)."""
     if beim_abruf and beim_abruf != stelle.name:
         art, _, name = beim_abruf.partition(" ")
-        if art == "Ortsgemeinde" and name.startswith("in der ") and (og := ortsgemeinde_im_umfeld(umfeld, satz, nachher)):
+        if art == "Ortsgemeinde" and name.startswith("in der ") and (og := ortsgemeinde_im_umfeld(umfeld, satz, nachher, stelle.land)):
             return f"Ortsgemeinde {og}"
-        if art not in ("Ortsgemeinde", "Stadt") or name.startswith("in der ") or (name and ort_bekannt(name)):
+        if art not in ("Ortsgemeinde", "Gemeinde", "Stadt") or name.startswith("in der ") or (name and ort_bekannt(name, stelle.land)):
             return beim_abruf  # beim Abruf mit der Seite davor bestimmt (mehr Umfeld als die eine Seite der Rohdatei)
     if stelle.name.startswith("Verbandsgemeinde ") and not VG_SATZ.search(satz or ""):
         if OG_SATZ.search(satz or "") or OG_UMFELD.search(umfeld or ""):
-            og = ortsgemeinde_im_umfeld(umfeld, satz, nachher)
+            og = ortsgemeinde_im_umfeld(umfeld, satz, nachher, stelle.land)
             return f"Ortsgemeinde {og}" if og else ohne_ortsgemeinde(stelle)
         if STADT_SATZ.search(satz or ""):
             return stelle.stadt or f"Stadt in der {stelle.name}"

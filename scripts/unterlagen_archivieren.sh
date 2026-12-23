@@ -20,6 +20,7 @@
 set -euo pipefail
 QUELLE=${UNTERLAGEN_QUELLE:-/srv/ausschreibungen/unterlagen}
 ZIEL=${UNTERLAGEN_ARCHIV:-/tank/ausschreibungen-archiv/unterlagen}
+SPIEGEL=${UNTERLAGEN_SPIEGEL-/tank/ausschreibungen-backup/unterlagen-ssd}  # leer: Spiegel nicht anfassen
 TAGE=7
 BIS_PROZENT=60
 AUSFUEHREN=0
@@ -62,7 +63,16 @@ SQL
 fi
 
 summe() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum); }
-fertig=0; fehler=0; n1=0; b1=0; n2=0; b2=0
+fertig=0; fehler=0; n1=0; b1=0; n2=0; b2=0; gespiegelt=0
+# Spiegel der SSD in der täglichen Sicherung (server_sicherung.sh): der archivierte Ordner liegt dort noch. Bisher löschte ihn erst die
+# Sicherung, höchstens 3.000 Dateien je Lauf – nach 707 archivierten Ordnern (23.12.2026) brach sie an der Grenze ab (524 übrig, alle
+# gleich im Archiv). Jetzt entfernt ihn schon das Archivieren, wenn er genau dem Archiv gleicht; die Grenze bleibt für echte Fehler.
+spiegel_raeumen() {  # $1 Ordner; liefert immer 0
+  local s="$SPIEGEL/$1"
+  [ -n "$SPIEGEL" ] && [ -d "$s" ] || return 0
+  if [ "$(summe "$s")" = "$(summe "$ZIEL/$1")" ]; then rm -rf "${s:?}" && gespiegelt=$((gespiegelt + 1)); fi
+  return 0
+}
 verschieben() {  # $1 Ordner; Rückgabe 0 = verschoben
   local ordner=$1 neu
   if [ -e "$ZIEL/$ordner" ]; then echo "schon im Archiv, Quelle bleibt: $ordner" >&2; fehler=$((fehler + 1)); return 1; fi
@@ -71,7 +81,7 @@ verschieben() {  # $1 Ordner; Rückgabe 0 = verschoben
   rm -rf "$neu"
   cp -a "$QUELLE/$ordner" "$neu"
   if [ "$(summe "$QUELLE/$ordner")" = "$(summe "$neu")" ]; then
-    mv "$neu" "$ZIEL/$ordner" && rm -rf "${QUELLE:?}/$ordner" && fertig=$((fertig + 1)) && return 0
+    mv "$neu" "$ZIEL/$ordner" && rm -rf "${QUELLE:?}/$ordner" && fertig=$((fertig + 1)) && spiegel_raeumen "$ordner" && return 0
   fi
   echo "Prüfsummen weichen ab, Quelle bleibt: $ordner" >&2; rm -rf "$neu"; fehler=$((fehler + 1)); return 1
 }
@@ -112,7 +122,7 @@ fi
 
 gb=$(awk -v b="$b1" 'BEGIN { printf "%.1f", b / 1e9 }')
 if [ "$AUSFUEHREN" = 1 ]; then
-  echo "archiviert: $fertig Ordner (Frist älter als $TAGE Tage: $n1, $gb GB)$ventil; Fehler: $fehler"
+  echo "archiviert: $fertig Ordner (Frist älter als $TAGE Tage: $n1, $gb GB)$ventil; aus dem Sicherungsspiegel entfernt: $gespiegelt; Fehler: $fehler"
 else
   echo "Probelauf: $n1 Ordner ($gb GB) mit Frist älter als $TAGE Tage würden ins Archiv $ZIEL gehen$ventil"
 fi

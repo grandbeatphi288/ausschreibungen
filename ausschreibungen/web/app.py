@@ -37,14 +37,14 @@ from ausschreibungen.model.tabellen import BekanntmachungZeile, WarnungZeile, mo
 from ausschreibungen.unterlagen import abholstand
 from ausschreibungen.unterlagen.eintragen import zu_bekanntmachung
 from ausschreibungen.web import anzeige
-from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, direkt, optionen, suchen
+from ausschreibungen.web.suche import EU_FILTER, SEITENGROESSE, UMKREISE, Suchanfrage, direkt, frist_vor_eingang, optionen, suchen
 
 app = FastAPI(title="Ausschreibungen", version=__version__, docs_url=None, redoc_url=None)
 vorlagen = Jinja2Templates(directory=str(Path(__file__).parent / "vorlagen"))
 vorlagen.env.filters["zeitpunkt"] = anzeige.zeitpunkt
 vorlagen.env.filters["hervorheben"] = anzeige.hervorheben
 vorlagen.env.filters["volltext_html"] = anzeige.volltext_html
-vorlagen.env.globals.update(anzeige=anzeige, version=__version__)
+vorlagen.env.globals.update(anzeige=anzeige, version=__version__, frist_vor_eingang=frist_vor_eingang)
 
 ROHDATEI_KOEPFE = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'"}
 
@@ -566,7 +566,7 @@ def api_suche(request: Request) -> JSONResponse:
                     "auftragsart": t.auftragsart, "kategorien": t.kategorien, "bundesland": t.bundesland,
                     "angebotsfrist": _iso(t.angebotsfrist), "teilnahmefrist": _iso(t.teilnahmefrist),
                     "veroeffentlicht_am": _iso(t.veroeffentlicht_am), "eingang_am": _iso(t.eingang_am), "auch_bei": t.auch_bei, "eu": t.eu,
-                    "aufhebung": t.aufhebung,
+                    "aufhebung": t.aufhebung, "frist_vor_eingang": t.frist_vor_eingang,
                     "unterlagen": None if t.unterlagen is None else {
                         "url": t.unterlagen.url, "zustand": t.unterlagen.zustand, "text": t.unterlagen.text, "wann": _iso(t.unterlagen.wann)},
                 }

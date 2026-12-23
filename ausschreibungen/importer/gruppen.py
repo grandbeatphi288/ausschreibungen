@@ -62,6 +62,9 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   Statt der Titellänge zählt die Einmaligkeit: Führt eine Quelle den Titel desselben Auftraggebers bis ``KURZTITEL_FENSTER`` Tage
   um den Tag mehrfach, verbindet der Schlüssel nichts (``kurztitel_mehrdeutig``). Messung 19.12.2026: rund 2.000 solche Paare
   getrennt; nennen beide Seiten beauftragte Unternehmen (gut 1.000 Paare), ist es immer dasselbe.
+* ``lose_vtag``, ``lose_vortag``: Titel + Tag bzw. Bezugstag *ohne* Auftraggeber (``lose_teile``, 23.12.2026), für Quellen, die die
+  Stelle verschieden nennen (service.bund ↔ vergabe24/vergabe.landbw). Verbindet nur bei gemeinsamem Kennwort der Auftraggeber, wenn
+  jede Quelle den Titel bis ``KURZTITEL_FENSTER`` Tage um den Tag nur einmal führt und die Auftragnehmer kein Wort widerspricht.
 
 Schutz gegen vermischte Lose (``verbund._Merkmale``): Zwei Zeilen kommen über keinen Schlüssel in dieselbe Gruppe, wenn
 eine Plattform sie unter verschiedenen Kennungen mit verschiedener Vergabenummer oder verschiedenem Titel führt, auch
@@ -555,6 +558,8 @@ def _grundschluessel(a: Angaben, praefix: str) -> list[tuple[str, str]]:
         schluessel.append(("titel_vortag", vortag))
     if praefix:
         schluessel += kurztitel_schluessel(a)
+        # ohne Auftraggeber im Schlüssel, nur mit Prüfung der Kennwörter (verbund.PRUEF_ARTEN, LOSE_ARTEN; 23.12.2026)
+        schluessel += lose_schluessel(a)
     return schluessel
 
 
@@ -678,6 +683,38 @@ def kurztitel_schluessel(a: Angaben) -> list[tuple[str, str]]:
         (art, _kuerzen(f"{kuerzel}:{STUFE[a.bekanntmachungsart]}:{titel}|{t.isoformat()}|{auftraggeber}"))
         for art, kuerzel, t in (("kurz_vtag", "tvk", tag), ("kurz_vortag", "tv1k", bezugstag(a)))
     ]
+
+
+def lose_teile(a: Angaben) -> tuple[str, date] | None:
+    """(Titel, Tag der Veröffentlichung laut Quelle) für ``lose_vtag``/``lose_vortag``: wie ``titel_vtag``, aber ohne den
+    Auftraggeber im Schlüssel. Abgleich 23.12.2026: service.bund nennt die Stelle anders als die Plattform („Stadt Offenburg
+    Bauservice“ / „Stadt Offenburg, Fachbereich Bauservice, Zentrale Vergabestelle“, „Vermögens- und Hochbauverwaltung
+    Baden-Württemberg“ / „Staatl. Hochbauamt Schwäbisch Hall“); 665 Paare mit gleichem Titel waren getrennt, 241 davon mit
+    Veröffentlichung am selben Tag ± 1. Verbindet nur Auftraggeber mit gemeinsamem Kennwort (``verbund.PRUEF_ARTEN``), wenn jede
+    Quelle den Titel bis ``KURZTITEL_FENSTER`` Tage um den Tag nur einmal führt (``lose_mehrdeutig``) und die Auftragnehmer passen."""
+    if not nach_tag_verbindbar(a) or a.veroeffentlicht_am is None or not kennwoerter(a.auftraggeber_name):
+        return None
+    titel = normalisieren(vergleichstitel(a.quelle, a.titel))
+    gegenstand = [w for w in titel.split() if len(w) >= 4 and w.isalpha() and w not in _VERGABE_FLOSKEL | _GEGENSTAND_ALLGEMEIN | ALLGEMEINE_WOERTER]
+    if not gegenstand:
+        return None
+    return titel, a.veroeffentlicht_am.astimezone(BERLIN).date()
+
+
+def lose_schluessel(a: Angaben) -> list[tuple[str, str]]:
+    teile = lose_teile(a)
+    if teile is None:
+        return []
+    titel, tag = teile
+    return [
+        (art, _kuerzen(f"{kuerzel}:{STUFE[a.bekanntmachungsart]}:{titel}|{t.isoformat()}"))
+        for art, kuerzel, t in (("lose_vtag", "tvl", tag), ("lose_vortag", "tvl1", bezugstag(a)))
+    ]
+
+
+def lose_mehrdeutig(tag: date, eintraege: Iterable[tuple[date, str, str]]) -> bool:
+    """Führt eine Quelle den Titel (gleich welcher Auftraggeber) bis ``KURZTITEL_FENSTER`` Tage um ``tag`` mehrfach?"""
+    return kurztitel_mehrdeutig(tag, eintraege)
 
 
 def kurztitel_mehrdeutig(tag: date, eintraege: Iterable[tuple[date, str, str]]) -> bool:

@@ -125,6 +125,7 @@ form.suche .haken { flex-direction: row; align-items: center; gap: 6px; color: v
     {% elif t.teilnahmefrist %}<span class="frist">Teilnahmefrist {{ t.teilnahmefrist | zeitpunkt }}</span>{% endif %}
     {% if t.veroeffentlicht_am %}<span>veröffentlicht {{ t.veroeffentlicht_am | zeitpunkt }}</span>
     {% elif t.eingang_am %}<span title="Die Quelle nennt kein Veröffentlichungsdatum">Eingang bei uns {{ t.eingang_am | zeitpunkt }}</span>{% endif %}
+    {% if t.frist_vor_eingang %}<span class="frist" title="Die Angebotsfrist war schon vorbei, als wir den Eintrag gefunden haben (z. B. Archiv-Seite); keine neue Ausschreibung">Frist beim Eingang schon vorbei</span>{% endif %}
   </div>
   {% if t.auszug %}<div class="auszug">{{ t.auszug | hervorheben }}</div>{% endif %}
   <div class="zeile">
