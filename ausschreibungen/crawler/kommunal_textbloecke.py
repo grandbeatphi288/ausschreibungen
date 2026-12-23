@@ -2271,6 +2271,13 @@ ZUSATZ: dict[str, tuple[Stelle, ...]] = {
             titel=(r"Auftragsgegenstand", r"Art und Umfang der Leistung"), art=_V, auftraggeber=(),
             auftraggeber_text=((r"^Ausschreibender Bereich:\s*Märkischer Stadtbetrieb Iserlohn/Hemer", "Märkischer Stadtbetrieb Iserlohn/Hemer"),))
             for p in ("vob", "vol"))),
+        # Bestwig (23.12.2026, Abgleich der fehlenden Ausschreibungen): „Öffentliche Ausschreibung“ als Aufklappliste ohne Datei, je
+        # Maßnahme ein Kasten mit Liefer- und Leistungsort, Einreichungsfrist, Bindefrist und Anforderung der Unterlagen per E-Mail
+        # („Errichtung eines Kunstrasenkleinspielfeldes …“, 18.12.2026); kommunal-typo3 liest auf derselben Seite nur die PDFs
+        Stelle("bestwig.de", "Gemeinde Bestwig", "NW", (Liste(
+            "/verwalten/verwaltung/ausschreibung", r'<h0 class="accordion-header"',
+            bereich=(r'<h2 class="element-header ">\s*Öffentliche Ausschreibung\s*</h2>', r'<div id="c\d+" class=" frame|<footer|</main>'),
+            art=_A, auftraggeber=()),), www=False),
     ),
     "kommunal-contao": (
         # SWG Schweinfurt „Offenes Verfahren / Öffentliche Ausschreibung“ (20.12.2026): je Gewerk Veröffentlichung und Angebotsfrist
@@ -2310,6 +2317,15 @@ ZUSATZ: dict[str, tuple[Stelle, ...]] = {
         Stelle("malsch.de", "Gemeinde Malsch", "BW", (Liste(
             "/bauen-und-umwelt/ausschreibungen", r"<h2 class=\"c-h2 basecontent-sub-heading", bereich=(r"Bekanntmachung vergebener Auftr", r"</main>|<footer"),
             ende=r"</table>", pflicht=r"^Auftragnehmer", art=_V, auftraggeber=()),)),
+        # Lohne „Information über aktuell laufende Ausschreibungen“ (23.12.2026, Abgleich der fehlenden Ausschreibungen): je Ausschreibung
+        # ein Kasten „<Vergabenummer> <Gegenstand>“ mit Link auf das Deutsche Ausschreibungsblatt (dort IP-Sperre, ``docs/sperren.md``; der
+        # Link wird nicht abgerufen) und einem Datum ohne Beschriftung, das in der Zukunft liegt (kein Veröffentlichungsdatum, keine
+        # sicher benannte Frist – bleibt leer). Bisher kamen diese Einträge über dab-kommunal; seit dessen Sperre fehlten sie
+        # (S-LOHNE-PS-2026-0021). Die vergebenen Aufträge derselben Seite liest kommunal-sonstige.
+        Stelle("lohne.de", "Stadt Lohne (Oldenburg)", "NI", (Liste(
+            "/Buergerservice/Ausschreibungen.htm", r'<div class="butterfly_container teaser_element',
+            bereich=(r"aktuell laufende Ausschreibungen</h2>", r"Per Feed abonnieren|Informationen über vergebene Auftr|</main>"),
+            art=_A, auftraggeber=()),)),
     ),
     "kommunal-ceasy-bw": (
         # Reutlingen „Vergebene Aufträge“ (Ausschreibungen dort sind Artikel, diese Seite trägt den Text in Aufklapplisten): Datum des
@@ -2502,7 +2518,8 @@ def bekanntmachung_aus_zip(rohdaten: bytes, abgerufen_am: datetime, veroeffentli
         nummer = m.group(1).rstrip(".,")
     verfahren = wb._verfahren(wert(z, VERFAHREN_LABEL), text[:1500])
     ordnung = h.vergabeordnung(text[:1500])
-    frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin") if art == _A else None
+    frist = kc._frist(text, r"Ablauf der Angebotsfrist|Angebotsfrist|Eingang der Angebote|Submission|Einreichungstermin|Eröffnungstermin|"
+                     r"Einreichungsfrist") if art == _A else None  # 23.12.2026: Bestwig „Einreichungsfrist: Mittwoch, den 10.02.2027“
     if art == _A and liste.frist_html and (m := re.search(liste.frist_html.encode(), block, re.I | re.S)):
         frist = h.iso_zeitpunkt(m.group(1).decode()) or frist
     an = unternehmen_zeilen(liste, z) if art == _V else []  # 17.12.2026: beauftragte Unternehmen ohne allgemeine Beschriftung

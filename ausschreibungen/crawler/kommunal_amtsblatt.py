@@ -180,6 +180,24 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Stadt Oelsnitz/Vogtl.", "SN", ("https://www.oelsnitz.de/service/stadtanzeiger",),
            mitglieder=("Bösenbrunn", "Eichigt", "Triebel/Vogtl.")),  # 13; 4 in 4; ~12/Jahr (auch Gemeinderat Triebel)
     Stelle("Stadt Ronneburg", "TH", ("https://ronneburg.de/news/amtsblatt/",)),  # 12; 5 in 4; ~12/Jahr
+    # Stufe 4 (23.12.2026, Nutzer über die Recherche-Sitzung: „Ja, übergeben“): kleine Gemeinden ohne Treffer in der DB mit eigenem
+    # Amtsblatt (Probelauf 23.12.2026: 80 Gemeinden zufällig aus BW/BY/SN/HE/TH, bis zu 10 Ausgaben 2026 je Gemeinde, 77 echte Vergaben
+    # in 13 Blättern; ``amtsblatt-probelauf-2026-12-23.tsv``). Archivseite je Stelle am 23.12.2026 mit ``dokumente`` geprüft.
+    # Kommentar: Ausgaben 2026 auf der Archivseite; Vergaben nach Handprüfung in den gelesenen Ausgaben. Nicht dabei: Raisting (keine
+    # Archivseite, je Ausgabe ein eigener Artikel), Neubeuern (einziger Treffer war eine Wohnungsvergabe).
+    Stelle("Gemeinde Drei Gleichen", "TH", ("https://gemeinde-drei-gleichen.de/rathaus/amtsblatt/",),
+           mitglieder=("Günthersleben-Wechmar",)),  # 12; 42 in 10 („Drei Gleichen Bote“, erfüllende Gemeinde)
+    Stelle("Gemeinde Käbschütztal", "SN", ("https://gemeinde-kaebschuetztal.de/gemeinde/gemeindeblatt",)),  # 16; 11
+    Stelle("Gemeinde Unterschneidheim", "BW", ("https://www.unterschneidheim.de/rathaus-gemeinderat/amtsblatt/default-5b1702cca5",)),  # 48; 7
+    Stelle("Stadt Hayingen", "BW", ("https://www.hayingen.de/amtsblatt.html",)),  # 50; 3
+    Stelle("Gemeinde Meißenheim", "BW", ("https://meissenheim.de/amtsblaetter-{jahr}/",)),  # 50; 2 (Jahrgangsseite)
+    Stelle("Gemeinde Lichtenstein", "BW", ("https://www.gemeinde-lichtenstein.de/buerger/rathaus-service/amtsblatt",)),  # 49; 2
+    Stelle("Gemeinde Friedenweiler", "BW", ("https://www.friedenweiler.de/friedenweiler/mitteilungsblatt",)),  # 23; 2
+    Stelle("Gemeinde Wilhelmsthal", "BY", ("https://wilhelmsthal.de/infoblatt/",)),  # 13; 1 (EU-Planungsvergabe)
+    Stelle("Gemeinde Johanniskirchen", "BY", ("https://johanniskirchen.de/Aktuelles/Gemeindeblatt-GI/",)),  # 7; 1
+    Stelle("Gemeinde Hergatz", "BY", ("https://www.hergatz.de/buergerservice/gemeindeblatt",)),  # nur die neueste Ausgabe verlinkt; 1
+    Stelle("Stadt Roßwein", "SN", ("https://www.rosswein.de/amtsblatt/",)),  # 12; 1
+    Stelle("Gemeinde Bad Klosterlausnitz", "TH", ("https://bad-klosterlausnitz.de/rathaus/buergerservice/amtsblatt",)),  # 17; 1
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
@@ -332,7 +350,10 @@ VERGABE_GEGENSTAND = re.compile(r"(?i)zuschlag|\bvergeben\b|\bvergabe\b|auftrag\
 NICHT_VERGABE = re.compile(r"(?i)städtebaulich|bebauungsplan|flächennutzungsplan|windvorrang|windenergie|windpark|photovoltaik.{0,40}vertrag|"
                            r"gesellschafterversammlung|jahresabschluss\s+(?:\d{4}\s+)?(?:festgestellt|feststell)|verlust|stimmrecht|bevollmächtig|"
                            r"jahresabschluss\b.{0,80}?\bfest\b|feststellung\s+des\s+jahresabschluss|\bentlast(?:en|ung)\b|"
-                           r"pachtvertrag|landpacht|regress|förderantr|abwägung")
+                           r"pachtvertrag|landpacht|regress|förderantr|abwägung|"
+                           # 23.12.2026 (Bad Klosterlausnitz, Infokurier 03/2026): Auslegung eines Flächennutzungsplans („Entwurf des
+                           # FNP … nach § 3 Abs. 2 Baugesetzbuch (BauGB)“), die Thüringer Landgesellschaft als Planerin ist keine Vergabe
+                           r"baugesetzbuch|\bbaugb\b|\bfnp\b|beteiligung\s+der\s+öffentlichkeit")
 # 10.12.2026: kein Namensende nach „Gebr.“, „Joh.“ usw. (``rs.NAMENSKUERZEL``)
 _ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|" + rs._NICHT_NACH_KUERZEL + r"\.(?:\s|$)|$))"
 HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Malermeister(?:betrieb)?|Malerbetrieb|Malerfachbetrieb|Elektromeister|Elektro|"
