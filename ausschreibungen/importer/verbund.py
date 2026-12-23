@@ -353,13 +353,15 @@ def _vergabetag_mehrdeutig(sitzung: Session, angaben: Angaben, wert: str, art: s
     je[angaben.quelle].add(angaben.quell_id)
     eigene = vortag_teile(angaben) if art == "titel_vortag" else None
     eintraege = [(eigene[2], angaben.quelle, angaben.quell_id)] if eigene else []
+    # dieselbe Stufe wie die eigene Bekanntmachung (seit 22.12.2026 auch Vorinformationen und Ausschreibungen ohne Frist,
+    # ``gruppen.nach_tag_verbindbar``); die Frist entscheidet dort, ob die andere den Schlüssel überhaupt trägt
     for r in sitzung.execute(
-        select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am).where(
-            B.bekanntmachungsart == "vergabebekanntmachung", B.veroeffentlicht_am >= tag - timedelta(days=3), B.veroeffentlicht_am <= tag + timedelta(days=3),
+        select(B.quelle, B.quell_id, B.titel, B.auftraggeber_name, B.veroeffentlicht_am, B.angebotsfrist).where(
+            B.bekanntmachungsart == angaben.bekanntmachungsart, B.veroeffentlicht_am >= tag - timedelta(days=3), B.veroeffentlicht_am <= tag + timedelta(days=3),
         )
     ):
-        andere = Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart="vergabebekanntmachung", titel=r.titel,
-                         auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am)
+        andere = Angaben(quelle=r.quelle, quell_id=r.quell_id, bekanntmachungsart=angaben.bekanntmachungsart, titel=r.titel,
+                         auftraggeber_name=r.auftraggeber_name, veroeffentlicht_am=r.veroeffentlicht_am, angebotsfrist=r.angebotsfrist)
         if eigene is not None:
             if (t := vortag_teile(andere)) and t[:2] == eigene[:2]:
                 eintraege.append((t[2], r.quelle, r.quell_id))

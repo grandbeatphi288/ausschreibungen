@@ -361,16 +361,16 @@ def _ersatz(e: Eintrag) -> tuple[str, str, date] | None:
 # ------------------------------------------------------------------ Umschreiben
 
 
-def umschreiben(sitzung: Session, alt: str, neu: str) -> int:
+def umschreiben(sitzung: Session, alt: str, neu: str, quelle: str = KENNUNG) -> int:
     """Alte Quell-ID ``alt`` wird ``neu``: ihre Versionen behalten ihre Nummern (zuerst), die schon vorhandenen Versionen von
     ``neu`` rücken dahinter. Unterlagen (und ihr Abholstand) wandern mit; der Eingang aller Versionen ist der früheste. Liefert
-    die Zahl der umgeschriebenen alten Zeilen."""
+    die Zahl der umgeschriebenen alten Zeilen. ``quelle``: auch für verschobene Dateien anderer Quellen (``verschoben.py``)."""
     B = BekanntmachungZeile
-    alte = list(sitzung.scalars(select(B).where(B.quelle == KENNUNG, B.quell_id == alt).order_by(B.version)))
+    alte = list(sitzung.scalars(select(B).where(B.quelle == quelle, B.quell_id == alt).order_by(B.version)))
     if not alte:
         return 0
     versatz = max(z.version for z in alte)
-    neue = list(sitzung.scalars(select(B).where(B.quelle == KENNUNG, B.quell_id == neu).order_by(B.version.desc())))
+    neue = list(sitzung.scalars(select(B).where(B.quelle == quelle, B.quell_id == neu).order_by(B.version.desc())))
     for z in neue:  # absteigend, damit keine Nummer zweimal belegt ist
         z.version += versatz
         sitzung.flush()
@@ -383,7 +383,7 @@ def umschreiben(sitzung: Session, alt: str, neu: str) -> int:
         for z in alte + neue:
             z.eingang_am = frueh
     for tabelle in (UnterlagenZeile, UnterlagenStandZeile):
-        sitzung.execute(update(tabelle).where(tabelle.quelle == KENNUNG, tabelle.quell_id == alt).values(quell_id=neu))
+        sitzung.execute(update(tabelle).where(tabelle.quelle == quelle, tabelle.quell_id == alt).values(quell_id=neu))
     sitzung.flush()
     return len(alte)
 

@@ -540,6 +540,37 @@ def _cmd_service_bund_alt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_verschobene_dateien(args: argparse.Namespace) -> int:
+    """Dieselbe Datei unter alter und neuer Adresse derselben Quelle (Kiel, 22.12.2026) zusammenführen; ohne --schreiben nur
+    Probelauf. Gibt jedes Paar aus (``PAAR`` Quelle, alt, neu, Titel)."""
+    from sqlalchemy.orm import Session
+
+    from ausschreibungen.importer import verschoben
+    from ausschreibungen.model import db
+
+    if args.probe and args.schreiben:
+        print("--probe und --schreiben schließen sich aus", file=sys.stderr)
+        return 2
+    try:
+        url = db.datenbank_url(args.url)
+    except ValueError as fehler:
+        print(fehler, file=sys.stderr)
+        return 2
+    engine = db.engine_fuer(url)
+    try:
+        with Session(engine) as sitzung:
+            paare, zahlen = verschoben.bestand(sitzung, schreiben=args.schreiben, melden=lambda z: print(z, flush=True))
+    finally:
+        engine.dispose()
+    for p in paare:
+        print("\t".join(("PAAR", p.quelle, p.alt, p.neu, p.titel)))
+    for schluessel, n in sorted(zahlen.items()):
+        print(f"{schluessel}\t{n}")
+    print(f"{len(paare)} Paare {'zusammengeführt' if args.schreiben else 'zusammenzuführen (Probelauf, --schreiben zum Eintragen)'}"
+          + ("; danach: ausschreibungen gruppen neu" if paare else ""))
+    return 0
+
+
 def _cmd_aufhebung(args: argparse.Namespace) -> int:
     """Merkmal „aufhebung“ im Bestand; ohne --schreiben nur Zahlen und Beispiele. Bei eForms-Quellen mit XML-Rohdatei (doe) kommt die
     Angabe der Quelle aus dem Archiv, ohne die Zeile neu zu lesen."""
@@ -984,6 +1015,13 @@ def _parser() -> argparse.ArgumentParser:
     p_sba.add_argument("--daten", type=Path, help="Datenverzeichnis mit raw/archive; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
     p_sba.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
     p_sba.set_defaults(func=_cmd_service_bund_alt)
+
+    p_vd = sub.add_parser("verschobene-dateien", help="Kiel u. a.: dieselbe PDF unter alter und neuer Adresse derselben Quelle zusammenführen "
+                          "(ältere Zeile wird erste Version der neuen Adresse, Server); ohne --schreiben nur Probelauf")
+    p_vd.add_argument("--probe", action="store_true", help="nur Paare und Zahlen ausgeben (Standard)")
+    p_vd.add_argument("--schreiben", action="store_true", help="ältere Zeile auf die neue Quell-ID umschreiben, neue Zeile wird nächste Version")
+    p_vd.add_argument("--url", help="Datenbank-URL; sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_vd.set_defaults(func=_cmd_verschobene_dateien)
 
     p_trenn = sub.add_parser("trennstriche", help="weiche Trennstriche und Zeichen ohne Breite in gespeicherten Volltexten auflösen, ohne "
                              "Neu-Import (Server); ohne --schreiben nur Probelauf")

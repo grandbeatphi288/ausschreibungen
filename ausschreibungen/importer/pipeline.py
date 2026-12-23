@@ -77,7 +77,7 @@ from ausschreibungen.config import region_bundesland
 from ausschreibungen.crawler.kommunal_ceasy import art_nach_dokument
 from ausschreibungen.crawler.kommunal_links import FAMILIEN as KOMMUNAL_FAMILIEN
 from ausschreibungen.geo import bundesland_aus_plz
-from ausschreibungen.importer import ausgeschlossen, felder, quellen, service_bund_alt, ted_nummern, verbund, volltext, zuschlag
+from ausschreibungen.importer import ausgeschlossen, felder, quellen, service_bund_alt, ted_nummern, verbund, verschoben, volltext, zuschlag
 from . import titel as titel_modul
 from ausschreibungen.importer.gruppen import Angaben
 from ausschreibungen.importer import frist
@@ -474,6 +474,9 @@ def datei_verarbeiten(
     # unter der Quell-ID des alten Portals steht, wird deren nächste Version (die alte Zeile bekommt die neue Quell-ID)
     if kennung == service_bund_alt.KENNUNG:
         service_bund_alt.beim_import(sitzung, modell, inhalt, archivdatei)
+    # Kiel hat seine Ordner umgebaut (22.12.2026): dieselbe PDF unter neuer Adresse wird die nächste Version der alten
+    if kennung in verschoben.QUELLEN:
+        verschoben.beim_import(sitzung, modell)
     modell, art = einordnen(sitzung, modell)
     zeile = zeile_aus_modell(modell, importiert_am=jetzt)
     zeile.rohdatei = rohdatei

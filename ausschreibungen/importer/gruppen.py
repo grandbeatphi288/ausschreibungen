@@ -52,7 +52,8 @@ Gruppenschlüssel (je Stufe ``exante``, ``ausschreibung``, ``expost``):
   Frühjahr 2027“: service.bund und DÖE je Dutzende Lose): Führt eine Quelle unter dem Schlüssel mehrere Bekanntmachungen,
   verbindet er gar nichts (``verbund.mehrdeutige_vergabetage``). Er verbindet auch keine Gruppen, in denen dieselbe Quelle
   verschiedene Bekanntmachungen führt oder deren beauftragte Unternehmen kein Wort teilen (``auftragnehmer_konflikt``,
-  ``verbund.VTAG_ARTEN``).
+  ``verbund.VTAG_ARTEN``). Seit 22.12.2026 auch Vorinformationen und Ausschreibungen ohne Angebotsfrist (``nach_tag_verbindbar``):
+  service.bund und das DÖE führten 238 solche Bekanntmachungen ohne jeden Schlüssel neben ihrem Gegenstück.
 * ``titel_vortag``: wie ``titel_vtag``, aber mit dem Bezugstag (``bezugstag``): beim DÖE der Tag vor seiner Veröffentlichung. Das
   DÖE veröffentlicht Vergaben meist einen Tag nach der Plattform (Messung 10.12.2026, ``VORTAG_QUELLEN``). Verbindet nichts, wenn
   eine Quelle den Titel bis einen Tag um den Bezugstag mehrfach führt (``vortag_mehrdeutig``: Serienvergaben, Lose an Folgetagen),
@@ -566,10 +567,22 @@ def ted_schluessel(nummer: str | None) -> str:
     return f"{m.group(1)}-{m.group(2)}" if m else ""
 
 
+def nach_tag_verbindbar(a: Angaben) -> bool:
+    """Bekanntmachung, die ``titel_vtag``/``titel_vortag`` tragen kann: jede Vergabe, dazu Vorinformationen und Ausschreibungen
+    *ohne* Angebotsfrist. Untersuchung 22.12.2026: von 11.645 Zeilen ohne Gruppe waren 238 Vorinformationen und Ausschreibungen
+    ohne Frist (service.bund 142 + 57, DÖE 24), deren Gegenstück gleicher Stufe bei genau einer anderen Quelle mit gleichem Titel,
+    Auftraggeber und Bezugstag (± 1 Tag) stand; ohne Frist und ohne gemeinsame Nummer gab es für sie keinen Schlüssel. Mit Frist
+    tragen ``titel_frist``/``titel_fristtag``; die Stufe steht im Schlüssel, Vorinformation und Ausschreibung bleiben getrennt."""
+    if a.bekanntmachungsart == "vergabebekanntmachung":
+        return True
+    return a.bekanntmachungsart in ("vorinformation", "auftragsbekanntmachung") and a.angebotsfrist is None
+
+
 def vergabetag_schluessel(a: Angaben) -> str | None:
-    """Schlüssel ``titel_vtag`` einer Vergabebekanntmachung: Titel + Tag der Veröffentlichung laut Quelle (deutsche Zeit) +
-    Auftraggeber; None ohne Veröffentlichungsdatum, ohne Auftraggeber oder bei nicht kennzeichnendem Titel („Bauleistungen“)."""
-    if a.bekanntmachungsart != "vergabebekanntmachung" or a.veroeffentlicht_am is None:
+    """Schlüssel ``titel_vtag`` einer Vergabebekanntmachung (oder einer Vorinformation bzw. Ausschreibung ohne Frist,
+    ``nach_tag_verbindbar``): Titel + Tag der Veröffentlichung laut Quelle (deutsche Zeit) + Auftraggeber; None ohne
+    Veröffentlichungsdatum, ohne Auftraggeber oder bei nicht kennzeichnendem Titel („Bauleistungen“)."""
+    if not nach_tag_verbindbar(a) or a.veroeffentlicht_am is None:
         return None
     titel = normalisieren(vergleichstitel(a.quelle, a.titel))
     auftraggeber = normalisieren(a.auftraggeber_name)
@@ -600,7 +613,7 @@ def bezugstag(a: Angaben) -> date | None:
 def vortag_teile(a: Angaben) -> tuple[str, str, date] | None:
     """(Titel, Auftraggeber, Bezugstag) für ``titel_vortag``; None wie bei ``vergabetag_schluessel`` und bei Titeln, die ohne
     Floskeln („Vergebener Auftrag gemäß …“) nicht kennzeichnend sind."""
-    if a.bekanntmachungsart != "vergabebekanntmachung" or a.veroeffentlicht_am is None:
+    if not nach_tag_verbindbar(a) or a.veroeffentlicht_am is None:
         return None
     titel = normalisieren(vergleichstitel(a.quelle, a.titel))
     auftraggeber = normalisieren(a.auftraggeber_name)
