@@ -24,8 +24,21 @@ Rohdatei = ZIP mit ``zeile.html`` (die Listenzeile, byte-genauer Ausschnitt der 
 (die ``displaySingle``-Antwort, unverändert) und ``abruf.json`` (Stelle, Liste, Vergabenummer, 30-Hex-Kennung aus der
 Weiterleitung). Quell-ID ist die Vergabenummer.
 
-Jeder Lauf liest alle Stellen (53 Stellen × 3 Listen ≈ 14 min bei 5 s), Freischaltung und Text nur für neue
+Jeder Lauf liest alle Stellen (57 Stellen × 3 Listen ≈ 15 min bei 5 s), Freischaltung und Text nur für neue
 Vergabenummern (2 Abrufe je Eintrag, der Weiterleitung auf die DAB-Seite wird nicht gefolgt). robots.txt und AGB: siehe ``config/dab-kommunal.yaml``; nur Testphase.
+
+**Einfache Links (23.12.2026, Nutzer: „Ja, umsetzen“):** ``/VN/<Vergabenummer>`` leitet inzwischen auch ohne ``svar`` und ohne
+Konto auf die Bekanntmachung (8 von 9 Proben mit vollem Text, die neunte abgelaufen → Startseite; am 22.11. waren es nur
+Kopfdaten). Solche Links stehen bei doe, service-bund und auf Kommunalseiten ohne Baustein. Der letzte Abschnitt ``vn-links``
+lädt ihre Texte nach, höchstens ``LINKS_JE_TAG`` je Kalendertag. Herkunft der Nummern:
+
+* ``state/dab-links.jsonl``: Nummern aus der Datenbank, zu denen wir nur Kurztext haben (``ausschreibungen dab-links holen`` nach
+  der Übergabe im Nachtlauf, ``crawler/dab_links.py``). Fehlt die Datei, entfällt der Teil.
+* ``VERWEISSEITEN``: Übersichten von Kommunen, deren Einzelseiten auf ``/VN/…`` verweisen (Bottrop). Gelesene Einzelseiten merkt sich
+  ``state/dab-links-stand.json``.
+
+Ihre Rohdatei hat eine leere ``zeile.html``; ``abruf.json`` nennt ``liste: "link"`` und den Titel der Fundstelle, die Art der
+Bekanntmachung ergibt sich aus dem Text (``liste_aus_text``).
 """
 
 from __future__ import annotations
@@ -33,11 +46,15 @@ from __future__ import annotations
 import html
 import io
 import json
+import os
 import re
 import zipfile
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime
+from pathlib import Path
+from urllib.parse import urljoin
 
+from ausschreibungen.crawler import begleit
 from ausschreibungen.crawler import html_hilfen as h
 from ausschreibungen.crawler import vergabe24_whitelabel as v24
 from ausschreibungen.crawler.basis import Modus
@@ -55,10 +72,22 @@ WEITER = re.compile(r"#/([0-9a-f]{30})\b")
 WASSERZEICHEN = re.compile(r"<span class='noprint watermark'>.*?</span>", re.S)
 ZIP_ZEIT = (2026, 1, 1, 0, 0, 0)
 
+# Einfache Links ohne Schlüssel (23.12.2026)
+LINK = "link"  # Wert von ``liste`` in abruf.json
+LINK_ABSCHNITT = "vn-links"
+LINKS_JE_TAG = 10  # je Kalendertag, 2 Abrufe je Link; die Listen (rund 171 Abrufe) gehen vor
+VN_LINK = re.compile(r"deutsches-ausschreibungsblatt\.de/VN/([A-Za-z0-9][\w.\-]*\d)(?![\w\-])", re.A)
+VERWEISSEITEN: dict[str, str] = {"bottrop.de": "https://www.bottrop.de/rathaus/vergaben/index.php"}
+_EINZELSEITE = re.compile(r'<a\b[^>]*\btitle="([^"]+)"[^>]*\bhref="(/rathaus/vergaben/[^"]+/[^"]+\.php)"')
+LISTE_DATEI, STAND_DATEI = "dab-links.jsonl", "dab-links-stand.json"
+
 # Stellen: Domain → tatsächlich einbettende Seite (Befund der Kommunal-Scan-Sitzung 22.11.2026, Datei
 # dab-wlp-zaehlung-2026-11-22.tsv; je Seite im HTML ``<script src=".../wlp.php?…">`` nachgewiesen, die vier der Nachsuche
 # und Alpen am 22.11. in der Hauptsession nachgeprüft). Nicht aufgenommen: Damme und Kreis Steinburg (betten den Baustein
 # ein, DAB antwortet auf diese Seiten aber mit 0 Byte, kein Mandant).
+# 23.12.2026: Sprockhövel, KV Nordrhein, KRZN und Lippstadt (dessen Seite ``wlp.php?sinepost`` einbindet; die drei Listen kommen
+# ebenso). Nicht aufgenommen: Gladbeck lädt den Baustein über einen Umweg auf dem eigenen Server (``/api/script_proxy``); ob das DAB
+# die Seite selbst als Mandant kennt, ist ungeprüft (keine Verbindung mehr), der Umweg wäre bei einer Sperre eine Umgehung.
 STELLEN: dict[str, str] = {
     "alpen.de": "https://www.alpen.de/de/inhalt/vergebene-auftraege/",
     "amt-eider.de": "https://www.amt-eider.de/aktuelles/ausschreibungen-vergaben",
@@ -88,8 +117,11 @@ STELLEN: dict[str, str] = {
     "kempen.de": "https://www.kempen.de/stadt-rathaus-politik/aktuelles/ausschreibungen",
     "kreis-oh.de": "https://www.kreis-oh.de/B%C3%BCrger-Kreis-Verwaltung/B%C3%BCrgerservice/Ausschreibungen-Vergabeverfahren/",
     "kreis-viersen.de": "https://www.kreis-viersen.de/landkreis/zentrale-vergabestelle",
+    "krzn.de": "https://www.krzn.de/aktuelles/ausschreibungen",  # 23.12.2026
+    "kvno.de": "https://www.kvno.de/bekanntmachungen/vergabeverfahren",  # 23.12.2026
     "landkreis-stade.de": "https://www.landkreis-stade.de/verwaltung-politik/kreisverwaltung/amtliche-meldungen/ausschreibungen/",
     "lkclp.de": "https://www.lkclp.de/ausschreibungen/aktuelle-ausschreibungen",
+    "lippstadt.de": "https://www.lippstadt.de/stadthaus/schnell-gefunden/veroeffentlichungen/ausschreibungen/aktuelle-ausschreibungen",  # 23.12.2026
     "loeningen.de": "https://www.loeningen.de/buergerservice-stadt/aktuelles/bekanntmachungen-ausschreibungen/vergaben-bekanntmachungen/",
     "lotte.de": "https://www.lotte.de/bauen-wohnen/ausschreibungen",
     "moers.de": "https://www.moers.de/rathaus-politik/aktuelles/oeffentliche-ausschreibungen",
@@ -102,6 +134,7 @@ STELLEN: dict[str, str] = {
     "rheinberg.de": "https://www.rheinberg.de/ausschreibungen-vergaben",
     "ruethen.de": "https://www.ruethen.de/rathaus/verwaltung/ausschreibungen-ab-15052023",
     "saterland.de": "https://www.saterland.de/Verwaltung-und-Politik/Aktuelles/Ausschreibungen-/",
+    "sprockhoevel.de": "https://www.sprockhoevel.de/service-und-verwaltung/vergabe-und-ausschreibungen/",  # 23.12.2026
     "stadt-rees.de": "https://www.stadt-rees.de/bauen-wirtschaft/oeffentliche-ausschreibungen/aktuelle-oeffentliche-ausschreibungen/",
     "stadt-stade.info": "https://www.stadt-stade.info/rathaus-politik/die-verwaltung/vergabewesen/",
     "swisttal.de": "https://www.swisttal.de/ausschreibungen/",
@@ -155,8 +188,8 @@ def freischalt_url(vn: str, svar: str) -> str:
 
 
 def kurzlink(vn: str) -> str:
-    """Fester Verweis auf die Bekanntmachung (der Schlüssel ``svar`` wechselt je Abruf der Liste, Befund 22.11.2026; ohne
-    ihn zeigt das DAB nur die Kopfdaten)."""
+    """Fester Verweis auf die Bekanntmachung (der Schlüssel ``svar`` wechselt je Abruf der Liste, Befund 22.11.2026). Seit
+    spätestens 23.12.2026 zeigt das DAB auch ohne ihn den vollen Text, solange die Bekanntmachung nicht abgelaufen ist."""
     return f"{DAB}/VN/{vn}"
 
 
@@ -264,14 +297,29 @@ def _beschaffer_der_stelle(z: list[str], stelle: str | None) -> str | None:
     return NAME_DER_STELLE.get(stelle)
 
 
+_AUFTRAGNEHMER = re.compile(r"^(?:[a-z]\)\s*|\d{1,2}\.\s*)?beauftragte[sn]? Unternehmen|^(?:\d+\.\s*)?Auftragnehmer:|^Der Gewinner\b|^Ergebnis$", re.I)
+_VORINFORMATION = re.compile(r"^Vorinformation\b|^\d{1,2}\.\s*Voraussichtlicher Zeitraum der Ausführung", re.I)
+
+
+def liste_aus_text(z: list[str]) -> str:
+    """Liste (``current``/``post``/``ante``) einer Bekanntmachung ohne Listenzeile, allein aus den Textzeilen."""
+    if any(_AUFTRAGNEHMER.match(x) for x in z):
+        return "post"
+    return "ante" if any(_VORINFORMATION.match(x) for x in z) else "current"
+
+
 def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffentlicht_am: datetime | None = None, **_) -> Bekanntmachung:
     zeile, text, abruf = entbuendeln(rohdaten)
     payload = text.get("payload") if isinstance(text, dict) else None
     if not isinstance(payload, str) or "tender-" not in payload:
         raise ValueError(f"{KENNUNG}: {abruf.get('vn')} ohne Bekanntmachungstext (nicht freigeschaltet?)")
-    vn, svar, listentitel, _datum, _ = zeilen_der_liste(zeile)[0]
+    if abruf["liste"] == LINK:
+        vn, listentitel = abruf["vn"], abruf["titel"]
+    else:
+        vn, _svar, listentitel, _datum, _ = zeilen_der_liste(zeile)[0]
     el = h.dokument(f"<div>{WASSERZEICHEN.sub('', payload)}</div>".encode("utf-8"))
     z = h.zeilen(el)
+    liste = liste_aus_text(z) if abruf["liste"] == LINK else abruf["liste"]
     text_ = "\n".join(z)
     f = v24.formularfelder(z, text_)
     _dab_felder(z, f)
@@ -280,7 +328,7 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         if "kontakt" in f:
             f["kontakt"] = None
     frist = f.pop("angebotsfrist")
-    if abruf["liste"] != "current":
+    if liste != "current":
         f.pop("eroeffnungstermin")
     titel = v24._wert(z, "Titel") or listentitel
     referenz = v24._wert(z, "Interne Kennung") or vn
@@ -291,10 +339,10 @@ def bekanntmachung_aus_datei(rohdaten: bytes, abgerufen_am: datetime, veroeffent
         quell_id=vn,
         quell_url=kurzlink(vn),
         abgerufen_am=abgerufen_am,
-        bekanntmachungsart=LISTEN[abruf["liste"]],
+        bekanntmachungsart=LISTEN[liste],
         titel=titel,
         referenznummer=referenz,
-        angebotsfrist=frist if abruf["liste"] == "current" else None,
+        angebotsfrist=frist if liste == "current" else None,
         veroeffentlicht_am=veroeffentlicht_am,
         volltext=voll,
         volltext_quelle="seite" if voll else None,
@@ -314,17 +362,31 @@ class DabKommunalAdapter(h.ListenAdapter):
     liste_sortiert = False  # je Stelle und Liste eine Antwort mit allen Zeilen: jede Stelle wird gelesen
     abschnitte_einzeln = True  # eine gescheiterte Stelle hält die übrigen nicht auf
     stellen: dict[str, str] | None = None  # Tests: Ausschnitt
+    verweisseiten: dict[str, str] | None = None  # Tests: Ausschnitt; ohne Angabe gehört zum Ausschnitt der Stellen keine
 
     def __init__(self, konfiguration, abrufer) -> None:
         super().__init__(konfiguration, abrufer)
         self.zeilen = 0
         self._listen: dict[tuple[str, str], list] = {}
+        self._status = None
+
+    def list(self, status, modus: Modus, seit: date | None = None):
+        self._status = status  # Zustandsordner und schon Geladenes für den Abschnitt ``vn-links``
+        yield from super().list(status, modus, seit)
 
     def _stellen(self) -> dict[str, str]:
         return self.stellen if self.stellen is not None else STELLEN
 
+    def _verweisseiten(self) -> dict[str, str]:
+        if self.verweisseiten is not None:
+            return self.verweisseiten
+        return VERWEISSEITEN if self.stellen is None else {}
+
     def abschnitte(self) -> Iterable[str | None]:
-        return list(self._stellen())
+        yield from self._stellen()
+        liste = self._zustand(LISTE_DATEI)
+        if liste is not None and (self._verweisseiten() or liste.exists()):
+            yield LINK_ABSCHNITT
 
     def _liste(self, stelle: str, liste: str) -> list[tuple[str, str, str, str, bytes]]:
         if (stelle, liste) in self._listen:
@@ -340,7 +402,87 @@ class DabKommunalAdapter(h.ListenAdapter):
         self._listen[(stelle, liste)] = zeilen
         return zeilen
 
+    # --- einfache Links ohne Schlüssel ---
+
+    def _zustand(self, name: str) -> Path | None:
+        return Path(self._status.pfad).parent / name if self._status is not None else None
+
+    def _stand(self) -> dict:
+        pfad = self._zustand(STAND_DATEI)
+        return json.loads(pfad.read_text(encoding="utf-8")) if pfad.exists() else {}
+
+    def _stand_sichern(self, stand: dict) -> None:
+        pfad = self._zustand(STAND_DATEI)
+        neu = pfad.with_suffix(".neu")
+        neu.write_text(json.dumps(stand, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(neu, pfad)
+
+    def _links_heute(self) -> int:
+        stand = self._stand()
+        return stand.get("anzahl", 0) if stand.get("tag") == h.heute_berlin().isoformat() else 0
+
+    def _link_buchen(self) -> None:
+        self._stand_sichern({**self._stand(), "tag": h.heute_berlin().isoformat(), "anzahl": self._links_heute() + 1})
+
+    def _verweise_lesen(self, stelle: str, url: str) -> list[dict]:
+        """Vergabenummern der Einzelseiten einer Übersicht; jede Einzelseite wird nur einmal gelesen."""
+        antwort = self.abrufer.get(url)
+        h.antwort_pruefen(antwort, f"Übersicht {stelle}")
+        seiten = {urljoin(url, html.unescape(pfad)): h.norm(html.unescape(titel)) for titel, pfad in _EINZELSEITE.findall(antwort.text)}
+        if not seiten:
+            raise RuntimeError(f"Übersicht {stelle}: keine Einzelseiten (umgebaut?)")
+        stand = self._stand()
+        alle = stand.setdefault("seiten", {})
+        alle[stelle] = bekannt = {u: vn for u, vn in alle.get(stelle, {}).items() if u in seiten}  # Entferntes vergessen
+        try:
+            for u in seiten:
+                if u not in bekannt:
+                    einzel = self.abrufer.get(u)
+                    h.antwort_pruefen(einzel, f"Einzelseite {u}")
+                    if m := VN_LINK.search(einzel.text):
+                        bekannt[u] = m.group(1)
+        finally:
+            self._stand_sichern(stand)
+        return [{"vn": vn, "titel": seiten[u], "quelle": stelle} for u, vn in bekannt.items()]
+
+    def _links(self) -> list[dict]:
+        """Noch nicht geladene Links, höchstens so viele, wie heute noch erlaubt sind: erst die Kommunalseiten, dann die Liste aus der
+        Datenbank in ihrer Reihenfolge; schon einmal gescheiterte zuletzt."""
+        gefunden: list[dict] = []
+        for stelle, url in self._verweisseiten().items():
+            try:
+                gefunden += self._verweise_lesen(stelle, url)
+            except Exception as fehler:  # noqa: BLE001 - die übrigen Links laufen weiter
+                self.abschnitt_fehler.append(f"{stelle}: {type(fehler).__name__}: {str(fehler)[:300]}")
+        if (pfad := self._zustand(LISTE_DATEI)).exists():
+            gefunden += [json.loads(x) for x in pfad.read_text(encoding="utf-8").splitlines() if x.strip()]
+        erledigt = self._status.fertige_schluessel(self.kennung) | self._status.schluessel_mit_status(self.kennung, "entfallen")
+        gescheitert = self._status.schluessel_mit_status(self.kennung, "fehler")
+        offen: dict[str, dict] = {}
+        for x in gefunden:
+            if x["vn"] not in erledigt and self._status.gesehen(self.kennung, x["vn"], 1) is None:
+                offen.setdefault(x["vn"], x)
+        rest = max(0, LINKS_JE_TAG - self._links_heute())
+        auswahl = sorted(offen.values(), key=lambda x: x["vn"] in gescheitert)[:rest]
+        self.abrufer.melden(f"{KENNUNG}: {len(offen)} einfache Links offen, heute noch {rest} erlaubt, {len(auswahl)} in diesem Lauf")
+        return auswahl
+
+    def _link_laden(self, vn: str, titel: str, quelle: str) -> tuple[bytes, str]:
+        self._link_buchen()
+        antwort = self.abrufer.get(kurzlink(vn), follow_redirects=False)
+        ziel = antwort.headers.get("location", "")
+        if antwort.status_code not in (301, 302, 303, 307):
+            raise RuntimeError(f"{vn}: Link ohne Weiterleitung (HTTP {antwort.status_code})")
+        if not (m := WEITER.search(ziel)):
+            raise begleit.NichtMehrVorhanden(f"{vn}: Link führt nicht mehr auf eine Bekanntmachung ({ziel[:80]})")
+        return self._text_laden(vn, m.group(1), b"", {"stelle": None, "liste": LINK, "titel": titel, "quelle": quelle})
+
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
+        if abschnitt == LINK_ABSCHNITT:
+            if self.abschnitt_fehler and len(self.abschnitt_fehler) >= len(self._stellen()):
+                return  # das DAB ist nicht erreichbar oder sperrt uns: keine weiteren Abrufe
+            yield [h.Eintrag(schluessel=x["vn"], daten={"liste": LINK, "titel": x["titel"], "quelle": x["quelle"]}) for x in self._links()]
+            return
         for liste in LISTEN:
             zeilen = self._liste(abschnitt, liste)
             self.zeilen += len(zeilen)
@@ -354,7 +496,10 @@ class DabKommunalAdapter(h.ListenAdapter):
         m = WEITER.search(antwort.headers.get("location", ""))
         if antwort.status_code not in (301, 302, 303, 307) or not m:
             raise RuntimeError(f"{vn}: Freischaltung ohne Weiterleitung auf die Bekanntmachung (HTTP {antwort.status_code})")
-        text = self.abrufer.get(text_url(m.group(1)), headers={"Referer": f"{DAB}/ausschreibung"})
+        return self._text_laden(vn, m.group(1), zeile, {"stelle": stelle, "liste": liste})
+
+    def _text_laden(self, vn: str, kennung: str, zeile: bytes, herkunft: dict) -> tuple[bytes, str]:
+        text = self.abrufer.get(text_url(kennung), headers={"Referer": f"{DAB}/ausschreibung"})
         h.antwort_pruefen(text, f"Text {vn}")
         try:
             payload = json.loads(text.content).get("payload")
@@ -362,10 +507,12 @@ class DabKommunalAdapter(h.ListenAdapter):
             payload = None
         if not isinstance(payload, str) or "tender-" not in payload:
             raise RuntimeError(f"{vn}: kein Bekanntmachungstext (Freischaltung nicht angenommen?)")
-        return buendel(zeile, text.content, {"stelle": stelle, "liste": liste, "vn": vn, "kennung": m.group(1)}), kurzlink(vn)
+        return buendel(zeile, text.content, {**herkunft, "vn": vn, "kennung": kennung}), kurzlink(vn)
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
         d = eintrag.daten
+        if d["liste"] == LINK:
+            return *self._link_laden(eintrag.schluessel, d["titel"], d["quelle"]), eintrag.schluessel
         inhalt, url = self._laden(d["stelle"], d["liste"], eintrag.schluessel, d["svar"], d["zeile"].encode("iso-8859-1"))
         return inhalt, url, eintrag.schluessel
 
@@ -384,7 +531,7 @@ class DabKommunalAdapter(h.ListenAdapter):
         """Eindeutige Vergabenummern aller Stellen; eine gescheiterte Stelle wird wie im Lauf übersprungen und genannt."""
         schluessel: set[str] = set()
         fehler: list[str] = []
-        stellen = list(self.abschnitte())
+        stellen = [*self._stellen()]
         for stelle in stellen:
             try:
                 for seite in self.seiten(stelle, "full", None):
@@ -416,6 +563,7 @@ PRAEFIXE: dict[str, str] = {
     "S-NIED": "kreis-viersen.de", "S-NKV": "neukirchen-vluyn.de", "S-OSTRHA": "ostrhauderfehn.de", "S-RHEINB": "rheinberg.de",
     "S-RHF": "rhauderfehn.de", "S-RUETHEN": "ruethen.de", "S-SATER": "saterland.de", "S-SCHW": "kreis-viersen.de",
     "S-SWIST": "swisttal.de", "S-TOENI": "kreis-viersen.de", "S-VECHTA": "vechta.de", "S-VIERSEN": "viersen.de",
+    "S-LIPS": "lippstadt.de", "S-SPROCK": "sprockhoevel.de", "X-KRZN": "krzn.de",
     "S-WEENER": "weener.de", "S-WEGB": "kreis-viersen.de", "S-WST": "westerstede.de", "X-BBS": "bbs-mannheim.de",
     "X-DBX2": "xanten.de", "X-HWKB": "hwk-bls.de", "X-SCHW": "kreis-viersen.de", "X-VGWIL": "vg-wittlich-land.de",
 }

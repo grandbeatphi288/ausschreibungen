@@ -4,7 +4,9 @@
 # (Fund der Kommunal-Scan-Sitzung, live nachgeprüft). Der Baustein wählt die Kommune über den Referer: der Adapter setzt
 # die tatsächlich einbettende Kommunalseite, eigener User-Agent (Entscheidung des Nutzers 22.11.2026 „Ja, Referer
 # erlaubt“, „Ja, DAB bauen“). Weser-Ems, Niederrhein, Schleswig-Holstein, Bernkastel-Wittlich, Stade, Hameln u. a.
-# (deshalb ohne Region). Jeder Lauf liest alle Stellen (~14 min), Freischaltung und Text nur für neue Vergabenummern.
+# (deshalb ohne Region). Jeder Lauf liest alle Stellen (~15 min), Freischaltung und Text nur für neue Vergabenummern.
+# 23.12.2026: vier weitere Stellen (57) und einfache Links ``/VN/<Vergabenummer>`` aus dem Bestand und von bottrop.de, höchstens
+# 10 je Kalendertag (``dab_kommunal.LINKS_JE_TAG``, 2 Abrufe je Link).
 # Kommerzieller Aggregator: die AGB erlauben Kopien nur zum eigenen dienstlichen/beruflichen Gebrauch und verbieten das
 # Einstellen in Dritten zugängliche, durchsuchbare Datenbanken; das Impressum behält Text- und Data-Mining vor (§ 44b
 # UrhG). Texte mit Herkunftsmarken (Rohdatei unverändert, der Parser lässt sie im Volltext weg): nur Testphase,
@@ -18,9 +20,10 @@ produktfamilie: Deutsches Ausschreibungsblatt / DAB-eVergabe
 rate_limit_sekunden: 5.0
 prioritaet: 2
 welle: 21
-# pausiert seit 05.12.2026 (Nutzerentscheidung „Als Sperre pausieren“): der Server lässt unsere IP nach einer Pause eine
+# Pausiert vom 05. bis 18.12.2026, seit 18.12. wieder aktiv (Test des Nutzers mit Browser-Kennung, Commit a983352). Befund der
+# Pause (Nutzerentscheidung „Als Sperre pausieren“): der Server lässt unsere IP nach einer Pause eine
 # Anfrage durch und verweigert danach die Verbindung („Connection refused“, auch curl), tagsüber wie nachts; siehe
-# docs/sperren.md. Keine Umgehung; die Bestandsdaten bleiben.
+# docs/sperren.md. Keine Umgehung; die Bestandsdaten bleiben. 23.12.2026 ab 16:41 wieder keine Verbindung (Zeitüberschreitung).
 status: aktiv
 befund_nutzung: verbot
 befund_robots: erlaubt  # Disallow nur /typo3/, /dabl/, /bietercockpit-oeffnen u. a.; wlp.php, /VN/, /lookup/ frei (22.11.2026)

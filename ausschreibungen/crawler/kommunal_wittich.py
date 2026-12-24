@@ -320,11 +320,14 @@ AUSSERHALB: tuple[Stelle, ...] = (
     _aussen(1206, "Gemeinde Weilmünster", "HE", 52),
     _aussen(1207, "Gemeinde Weimar (Lahn)", "HE", 52),
     _aussen(1398, "Stadt Zierenberg", "HE", 49, stadt=True),
+    # 24.12.2026 (Recherche-Sitzung, Archive der 43 Gemeinden; Katalogseite „newest“ am 24.12.2026 geprüft)
+    _aussen(2177, "Gemeinde Fränkisch-Crumbach", "HE", 51),
     # Saarland, Thüringen
     _aussen(129, "Gemeinde Illingen", "SL", 51),
     _aussen(154, "Gemeinde Oberthal", "SL", 51),  # Stichprobe 51/2026 ohne Vergabe
     _aussen(161, "Gemeinde Rehlingen-Siersburg", "SL", 51),
     _aussen(1800, "Gemeinde Unterbreizbach", "TH", 25),  # „Vorderrhönkurier“
+    _aussen(1652, "Stadt Friedrichroda", "TH", 12, stadt=True),  # „Reinhardsbrunner Echo“, monatlich (24.12.2026)
 )
 # Reihenfolge der Rotation: die neuen mit Befund, die alten, die übrigen neuen, zuletzt die außerhalb von RLP
 STELLEN: tuple[Stelle, ...] = NEU_BELEGT + ALT + NEU_REST + AUSSERHALB

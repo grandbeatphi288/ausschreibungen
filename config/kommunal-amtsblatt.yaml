@@ -5,6 +5,10 @@
 # (PDF, einmal gelesen) die Beschlüsse; Bekanntmachung nur mit Auftragnehmer im Beschluss.
 # 09.12.2026: + Stützengrün; Welle 62 (Stufe 2): + 11 Kommunen beider Probeläufe mit Regeltreffern und Archivseite (45 insgesamt).
 # 23.12.2026 (Stufe 4): + 12 kleine Gemeinden aus dem Probelauf der Recherche-Sitzung (BW, BY, SN, TH; 72 insgesamt).
+# 24.12.2026 (Stufe 5): + 19 Archive, die der Probelauf nicht fand (12 bei verwaltungsportal.de mit Download per Formular, 7 Einzelwege;
+# 91 insgesamt). Der Download per Formular schickt nur die zwei verborgenen Felder der Seite (hash, form), wie die Seite selbst.
+# Dazu 12 Blätter bei eBlättle (myeblaettle.de, Primo-Verlag, BW) mit echten Vergaben im Probelauf vom 23.12.2026 (103 insgesamt):
+# dort 12 s Abstand statt 5 s und nach HTTP 503 kein weiterer Abruf im Lauf (Probelauf: 503 nach 406 Abrufen mit 6 s Abstand).
 kennung: kommunal-amtsblatt
 name: Kommunale Amtsblätter, Vergabebeschlüsse
 basis_url: https://www.apolda.de/rathaus-service/buergerservice/amtsblaetter

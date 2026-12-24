@@ -9,6 +9,11 @@ Aufträge (Nutzer 26.11.2026). Angebunden sind die Kommunen, deren Archivseite d
 fand (Stufe 1), seit Welle 62 (09.12.2026) dazu Kommunen beider Probeläufe, in deren gesicherten Texten die Regeln Vergaben finden und
 deren Archivseite Ausgaben 2026 liefert (Stufe 2, 11 Kommunen), seit Welle 63 (10.12.2026) Kommunen einer neuen Probe (Ratsbericht-Proben
 und Städte in SN/ST/TH/BB, je 3–7 Ausgaben 2026 gelesen), in deren Ausgaben die Regeln Vergaben fanden (Stufe 3, 15 Kommunen).
+Stufe 4 (23.12.2026): 12 kleine Gemeinden aus dem Probelauf der Recherche-Sitzung. Stufe 5 (24.12.2026): Archive, die der Probelauf nicht
+fand – 12 Gemeinden bei verwaltungsportal.de (Download per Formular, ``vp_ausgaben``) und 7 Einzelwege (Jahr aus der Überschrift,
+Ausgabe-Seite eine Ebene höher, Download-Liste als JSON in der Seite, Jahresseite, nur die Ausgabe der Woche). Dazu 12 Blätter bei
+eBlättle (myeblaettle.de, ``eblaettle_ausgaben``): Feed der Ausgaben je Blatt, ganzes PDF je Ausgabe ab ``EBLAETTLE_AB``, 12 s Abstand
+und Halt nach HTTP 503 (``AmtsblattAdapter._holen``).
 
 Ablauf je Stelle (Kommune):
 
@@ -65,6 +70,12 @@ JAHR_AB = 2026  # erste Ausgaben (Probelauf: Jahrgang 2026)
 HTML_JE_STELLE = 12  # Beschluss-Seiten (HTML) je Archivseite höchstens (Leubsdorf: Bekanntmachungen und Einladungen gemischt)
 
 
+# eBlättle (Primo-Verlag, 24.12.2026): Mitteilungsblätter in Süd-Baden-Württemberg auf einem Host (``eblaettle_ausgaben``)
+EBLAETTLE_HOST = "myeblaettle.de"
+EBLAETTLE_FEED = "https://myeblaettle.de/frontend/mvc/issueFeed/groupsAndIssues?position=0&group={gruppe}&allMode=false&mode=public"
+EBLAETTLE_PDF = "https://myeblaettle.de/frontend/catalogs/{katalog}/1/pdf/complete.pdf"
+EBLAETTLE_AB = date(2026, 12, 14)  # erste gelesene Ausgaben (keine zeitliche Tiefe nachholen, Projektregel 07.12.2026)
+EBLAETTLE_ABSTAND = 12.0  # Sekunden zwischen zwei Abrufen bei myeblaettle.de (Probelauf 23.12.2026: HTTP 503 nach 406 Abrufen mit 6 s)
 JAHR = "{jahr}"  # Platzhalter in Archivseiten, die je Jahrgang eine eigene Adresse haben (Ilmenau „…/jahrgang-2026/“)
 VORJAHR_BIS_MONAT = 3  # Jahrgangsseiten: bis Ende März auch noch die des Vorjahrs (Dezember-Ausgaben erscheinen spät)
 
@@ -76,10 +87,20 @@ class Stelle:
     archiv: tuple[str, ...]  # Archivseiten mit den Ausgaben; ``{jahr}`` = Jahrgangsseite (``archiv_urls``)
     # Mitgliedsgemeinden einer Verwaltungsgemeinschaft, deren Beschlüsse die Stadt im eigenen Blatt abdruckt (``auftraggeber``)
     mitglieder: tuple[str, ...] = ()
+    # 24.12.2026: Jahr aus der letzten Überschrift „<h2>2026</h2>“ vor dem Link, wenn Adresse und Linktext keins nennen (Tegernheim:
+    # „Mitteilungsblatt Nr. 1“ unter je einer Überschrift je Jahrgang)
+    ueberschrift_jahr: bool = False
+    # 24.12.2026: Muster für Ausgabe-Seiten (HTML) desselben Hosts, deren PDF eine Ebene tiefer liegt (Aying: ein Beitrag je Ausgabe
+    # „/gemeindeblatt-6-26/“); ohne die Grenze ``HTML_JE_STELLE``
+    ausgabe_seiten: str | None = None
 
     @property
     def host(self) -> str:
-        return urlsplit(self.archiv[0]).netloc.lower()
+        """Host der Archivseite; bei eBlättle (ein Host für alle Blätter) Host und Gruppe, damit Fortschritt und Abgleich je Blatt gelten."""
+        teile = urlsplit(self.archiv[0])
+        if teile.netloc.lower() == EBLAETTLE_HOST:
+            return f"{EBLAETTLE_HOST}/{dict(parse_qsl(teile.query)).get('group', '')}"
+        return teile.netloc.lower()
 
 
 def archiv_jahre(heute: date) -> list[int]:
@@ -198,6 +219,53 @@ STELLEN: tuple[Stelle, ...] = (
     Stelle("Gemeinde Hergatz", "BY", ("https://www.hergatz.de/buergerservice/gemeindeblatt",)),  # nur die neueste Ausgabe verlinkt; 1
     Stelle("Stadt Roßwein", "SN", ("https://www.rosswein.de/amtsblatt/",)),  # 12; 1
     Stelle("Gemeinde Bad Klosterlausnitz", "TH", ("https://bad-klosterlausnitz.de/rathaus/buergerservice/amtsblatt",)),  # 17; 1
+    # Stufe 5 (24.12.2026, Nutzer über die Recherche-Sitzung: „Machen“): Archive der 43 Gemeinden, bei denen der Probelauf vom 23.12.2026
+    # keine Ausgaben fand (``amtsblatt-archivseiten-43-2026-12-23.tsv``). Vergaben dort noch nicht gezählt; Kommentar: Ausgaben 2026.
+    # Verwaltungsportal: Download per Formular (``vp_ausgaben``)
+    Stelle("Gemeinde Neukirch", "BW", ("https://www.neukirch-gemeinde.de/amtsblatt/index.php",)),  # 41
+    Stelle("Gemeinde Eckersdorf", "BY", ("https://www.eckersdorf.de/veroeffentlichung/typ/656",)),  # 12 (monatlich, 40–64 MB)
+    Stelle("Gemeinde Heinersreuth", "BY", ("https://www.heinersreuth.de/amtsblatt/index.php",)),
+    Stelle("Gemeinde Meißner", "HE", ("https://www.gemeinde-meissner.de/amtsblatt/index.php",)),  # 50
+    Stelle("Gemeinde Großhartmannsdorf", "SN", ("https://www.grosshartmannsdorf.de/amtsblatt/index.php",)),  # 11
+    Stelle("Gemeinde Göda", "SN", ("https://www.goeda.de/amtsblatt/index.php",)),  # 39
+    Stelle("Gemeinde Jahnatal", "SN", ("https://www.gemeinde-jahnatal.de/amtsblatt/index.php",)),  # 13
+    # Spreetal nur über http (24.12.2026: https „Network is unreachable“, http liefert die Seite)
+    Stelle("Gemeinde Spreetal", "SN", ("http://www.spreetal.de/amtsblatt/index.php",)),  # Spreetaler Infoblatt
+    Stelle("Gemeinde Wechselburg", "SN", ("https://www.wechselburg.de/amtsblatt/index.php",)),  # 12
+    Stelle("Stadt Ebeleben", "TH", ("https://www.ebeleben.de/amtsblatt/index.php",)),  # 24 (erfüllende Gemeinde)
+    # Hohenstein (gemeindehohenstein-harz.de, 5 Ausgaben, ~10 Vergaben je Ausgabe) noch nicht: die Regeln lesen dort Los-Titel als Firma
+    # („Los 2: Brandschutzschottungen Leitungen Decke KG zu EG – Vergabe an: Fa. Mock Isoliertechnik GmbH“) und die gesperrt gesetzte
+    # Beschluss-Nr. („B e s c h l u s s – Nr. 108 – 08.GR/2026“) nicht; die Satztrennung dafür änderte die erste Lesung aller Stellen
+    Stelle("Gemeinde Kraftsdorf", "TH", ("https://www.kraftsdorf.de/amtsblatt/index.php",)),  # 15
+    Stelle("Stadt Leutenberg", "TH", ("https://www.leutenberg.de/amtsblatt/index.php",)),  # 13
+    # Einzelwege
+    Stelle("Gemeinde Tegernheim", "BY", ("https://www.tegernheim.de/Rathaus/Mitteilungsblatt/",), ueberschrift_jahr=True),  # 4 je Jahr
+    Stelle("Gemeinde Werther", "TH", ("https://www.gemeinde-werther.de/inhalte/gemeinde-werther/_inhalt/gemeindeverwaltung/amtsblatt/amtsblatt",)),  # 12
+    Stelle("Gemeinde Aying", "BY", ("https://aying.de/ayinger-gemeindeblatt/",), ausgabe_seiten=r"aying\.de/gemeindeblatt-\d+-\d\d/?$"),  # 6
+    Stelle("Gemeinde Pfaffenhofen a.d.Glonn", "BY",
+           ("https://www.pfaffenhofen-glonn.de/unsere-gemeinde/buergerinformationen-gemeindeblaetter/{jahr}",)),  # 3 (Jahresseite)
+    # nur die Ausgabe der laufenden Woche (kein Archiv), je Mitgliedsgemeinde ein Blatt; der Nachtlauf holt sie jede Woche ab
+    Stelle("Verwaltungsgemeinschaft Dirlewang", "BY", ("https://www.vg-dirlewang.de/aktuelle-ausgabe.html",),
+           mitglieder=("Apfeltrach", "Dirlewang", "Stetten", "Unteregg")),
+    Stelle("Stadt Johanngeorgenstadt", "SN", ("https://www.johanngeorgenstadt.de/startseite/buergerservice/stadtverwaltung/amtsblatt/",)),  # 12 (JSON)
+    Stelle("Gemeinde Waldaschaff", "BY", ("https://amtsblatt-bhw.de/archiv",)),  # ~48 (MEDIAatrium, PDF je Kalenderwoche)
+    # eBlättle (Primo-Verlag, myeblaettle.de): 182 Blätter in 13 Kreisen Süd-Baden-Württembergs, 81 davon für Gemeinden ohne Treffer in
+    # der DB. Probelauf 23.12.2026 (Recherche-Sitzung, 58 Blätter, 348 Ausgaben, Regeln V3): 42 Treffer, 34 echte Vergaben, in 16
+    # Blättern. Angebunden zuerst die Blätter mit echten Vergaben (ohne Friedenweiler, das eine eigene Stelle hat; ohne Breitnau,
+    # Bollschweil, Mühlhausen-Ehingen mit nur Fehltreffern). Je Blatt der Feed der Ausgaben, je Ausgabe das ganze PDF, 12 s Abstand
+    # (``EBLAETTLE_ABSTAND``), bei HTTP 503 keine weiteren Abrufe im Lauf. Kommentar: echte Vergaben im Probelauf (6 Ausgaben).
+    Stelle("Gemeinde Mühlingen", "BW", (EBLAETTLE_FEED.format(gruppe=1361),)),  # 6
+    Stelle("Gemeinde St. Märgen", "BW", (EBLAETTLE_FEED.format(gruppe=1299),)),  # 4
+    Stelle("Gemeinde Ertingen", "BW", (EBLAETTLE_FEED.format(gruppe=24481),)),  # 2 (+ 2 ältere, nur erwähnt)
+    Stelle("Gemeinde Maulburg", "BW", (EBLAETTLE_FEED.format(gruppe=1375),)),  # 4
+    Stelle("Gemeinde Frickingen", "BW", (EBLAETTLE_FEED.format(gruppe=1285),)),  # 3
+    Stelle("Gemeinde Eisenbach (Hochschwarzwald)", "BW", (EBLAETTLE_FEED.format(gruppe=1329),)),  # 2
+    Stelle("Gemeinde St. Peter", "BW", (EBLAETTLE_FEED.format(gruppe=1313),)),  # 2
+    Stelle("Gemeinde Schwörstadt", "BW", (EBLAETTLE_FEED.format(gruppe=1377),)),  # 2
+    Stelle("Gemeinde Sipplingen", "BW", (EBLAETTLE_FEED.format(gruppe=1286),)),  # 1
+    Stelle("Stadt Bad Schussenried", "BW", (EBLAETTLE_FEED.format(gruppe=1619),)),  # 1
+    Stelle("Gemeinde Gottenheim", "BW", (EBLAETTLE_FEED.format(gruppe=1320),)),  # 1
+    Stelle("Gemeinde Krauchenwies", "BW", (EBLAETTLE_FEED.format(gruppe=23001),)),  # 1
 )
 NACH_HOST = {s.host: s for s in STELLEN}
 NACH_ARCHIV = {u: s for s in STELLEN for u in s.archiv}
@@ -215,7 +283,7 @@ PDFISCH = re.compile(r"(?i)\.pdf\b|download|getlink|datei/anzeigen|loaddocument|
 # Kein Amtsblatt: Termine, Preislisten, Satzungen, Formulare … (Probelauf)
 WEG = re.compile(r"(?i)redaktionsschluss|redaktionsstatut|erscheinungs|termine?_|terminplan|termine\s+20|anzeigenpreis|mediadaten|preisliste|"
                  r"datenschutz|impressum|satzung|haushalt|wahl|formular|antrag|flyer|plakat|kalender|abfall|müll|muell|bebauungsplan|"
-                 r"bestellschein")
+                 r"bestellschein|gottesdienst|gd-anzeiger")  # 24.12.2026 (Dirlewang): Gottesdienstanzeiger neben den Blättern
 BESCHL_HTML = re.compile(r"(?i)beschl|sitzung|gemeinderat|stadtrat|gemeindevertret|hauptausschuss|bauausschuss")
 FLUECHTIG = {"tmstv"}  # Zeitstempel in Download-Adressen (Zeitlofs): wechselt, die Datei bleibt
 
@@ -250,17 +318,90 @@ class Dokument:
     url: str
     linktext: str
     html: bool  # Beschluss-Seite statt PDF
+    # 24.12.2026: Download über das Formular der Seite (Verwaltungsportal: verborgene Felder ``hash`` und ``form``), sonst leer
+    post: tuple[tuple[str, str], ...] = ()
 
 
-def dokumente(roh: bytes, url: str, jahr: int) -> list[Dokument]:
-    """Ausgaben des Jahres auf einer Archivseite (PDF-artige Links) und Beschluss-Seiten desselben Hosts (HTML)."""
+# --- Verwaltungsportal (24.12.2026) ---------------------------------------------------------------------------------------------
+# Befund der Recherche-Sitzung (Archivseiten der 43 Gemeinden ohne Archiv im Probelauf 23.12.2026): Gemeinden mit einer Seite bei
+# verwaltungsportal.de führen ihr Blatt als Tabelle „Ausgabe | Erschienen | Download“; der Download ist kein Link, sondern ein Formular
+# mit zwei verborgenen Feldern (``hash``, ``form=gazette_<n>``, Eckersdorf ``publication_<n>``), das die Seite selbst per POST an
+# sich schickt und das PDF zurückbekommt. Kein Eingabefeld, keine Daten von uns; ``hash`` ist je Ausgabe fest (Göda 24.12.2026: 39
+# von 39 gleich nach dem Neuladen, POST ohne Cookie lieferte das PDF). Die Ausgabe bekommt eine eigene Adresse mit dem
+# Formularnamen (``FORMULAR``), der Abruf geht per POST an die Seite ohne diesen Zusatz (``formular_ziel``). „Erschienen“ ist das
+# Ausgabedatum der Quelle („Nr. 43/2026 vom 28.10.2026“ im Linktext, ``ausgabe_datum``).
+FORMULAR = "vp-formular"
+VP_FORM = re.compile(r"<form\b[^>]*?\baction=\"([^\"]*)\"[^>]*>(?:(?!</form>).)*?\bname=\"hash\"\s+value=\"([0-9a-f]+)\""
+                     r"(?:(?!</form>).)*?\bname=\"form\"\s+value=\"((?:gazette|publication)_\d+)\"", re.S | re.I)
+# Zusammenhang je Formular: ab der letzten Tabellenzeile bzw. Kachel davor (Heinersreuth 24.12.2026: Kacheln „<article class=
+# "gazette-tab"><time …>15.12.2026</time><h3>Ausgabe Nr. 563/2026</h3><form …>“ statt einer Tabelle)
+VP_ANFANG = re.compile(r"<tr\b|<article\b", re.I)
+VP_ZELLE = re.compile(r"<td\b[^>]*>(.*?)</td>", re.S | re.I)
+VP_KOPF = re.compile(r"<h[2-6]\b[^>]*>(.*?)</h[2-6]>", re.S | re.I)
+_DATUM_ZELLE = re.compile(r"^\d{1,2}\.\d{1,2}\.20\d\d$")
+_DATUM_IM_TEXT = re.compile(r"(?<![\d.])\d{1,2}\.\d{1,2}\.20\d\d(?![\d.])")
+VP_ZUSAMMENHANG_MAX = 3000  # Zeichen vor dem Formular höchstens
+
+
+def formular_ziel(url: str) -> str:
+    """Adresse für den POST: die Ausgabe-Adresse ohne den Zusatz ``vp-formular``."""
+    teile = urlsplit(url)
+    q = [(k, v) for k, v in parse_qsl(teile.query, keep_blank_values=True) if k != FORMULAR]
+    return teile._replace(query=urlencode(q), fragment="").geturl()
+
+
+def vp_ausgaben(seite: str, url: str) -> list[Dokument]:
+    """Ausgaben einer Verwaltungsportal-Seite: je Download-Formular Ausgabe und Erschienen aus der Tabellenzeile (``<td>``) bzw. der
+    Kachel (Überschrift, ``<time>``) davor."""
+    aus = []
+    for m in VP_FORM.finditer(seite):
+        action, hash_, form = m.groups()
+        vor = seite[max(0, m.start() - VP_ZUSAMMENHANG_MAX):m.start()]
+        anfaenge = list(VP_ANFANG.finditer(vor))
+        vor = vor[anfaenge[-1].start():] if anfaenge else ""
+        zellen = [_text(z).replace("\u200b", "").strip() for z in VP_ZELLE.findall(vor)]
+        koepfe = [_text(z).replace("\u200b", "").strip() for z in VP_KOPF.findall(vor)]
+        ausgabe = (zellen[0] if zellen else koepfe[-1] if koepfe else "") or form
+        datum = next((z for z in zellen[1:] if _DATUM_ZELLE.match(z)), None)
+        if datum is None and not zellen and (d := _DATUM_IM_TEXT.search(_text(vor).replace("\u200b", ""))):
+            datum = d.group(0)  # Kachel: „<time …>15.12.2026</time>“
+        ziel = urljoin(url, html_modul.unescape(action.split("#")[0])) or url
+        teile = urlsplit(ziel)
+        q = parse_qsl(teile.query, keep_blank_values=True) + [(FORMULAR, form)]
+        aus.append(Dokument(teile._replace(query=urlencode(q)).geturl(), f"{ausgabe} vom {datum}" if datum else ausgabe, False,
+                            (("hash", hash_), ("form", form))))
+    return aus
+
+
+# JSON in der Seite (Johanngeorgenstadt, 24.12.2026: ``:initial-download-items="[{… "fileName":"…","downloadHref":"…"}]"``)
+DOWNLOAD_JSON = re.compile(r'"fileName"\s*:\s*"([^"]{1,200})".{0,800}?"downloadHref"\s*:\s*"(https?://[^"]+)"', re.S)
+UEBERSCHRIFT_JAHR = re.compile(r"<h[1-6]\b[^>]*>\s*(20\d\d)\s*</h[1-6]>", re.I)
+
+
+def dokumente(roh: bytes, url: str, jahr: int, stelle: Stelle | None = None) -> list[Dokument]:
+    """Ausgaben des Jahres auf einer Archivseite (PDF-artige Links) und Beschluss-Seiten desselben Hosts (HTML); seit 24.12.2026 auch
+    Download-Formulare des Verwaltungsportals (``vp_ausgaben``), Download-Listen als JSON in der Seite und – je nach Stelle – Jahr aus
+    der Überschrift bzw. Ausgabe-Seiten eine Ebene höher (``Stelle.ueberschrift_jahr``, ``Stelle.ausgabe_seiten``)."""
+    if urlsplit(url).netloc.lower() == EBLAETTLE_HOST:
+        return [d for d in eblaettle_ausgaben(roh) if ist_jahrgang(d.url, d.linktext, jahr)]
     seite = roh.decode("utf-8", "replace")
     if b := BASIS.search(seite):
         url = urljoin(url, html_modul.unescape(b.group(1).strip()))  # <base href> (Unterwellenborn)
     host = urlsplit(url).netloc.lower()
     aus: dict[str, Dokument] = {}
+    for d in vp_ausgaben(seite, url):
+        if ist_jahrgang(d.url, d.linktext, jahr) and not WEG.search(d.linktext):
+            aus[d.url] = d
+    json_seite = html_modul.unescape(seite) if "downloadHref" in seite else ""
+    for t, u in DOWNLOAD_JSON.findall(json_seite):
+        u = ohne_fluechtiges(u.replace("\\/", "/"))
+        if not WEG.search(unquote(u) + " " + t) and ist_jahrgang(u, t, jahr):
+            aus.setdefault(u, Dokument(u, t[:160], False))
+    jahre_kopf = [(m.start(), int(m.group(1))) for m in UEBERSCHRIFT_JAHR.finditer(seite)] if stelle and stelle.ueberschrift_jahr else []
+    muster = re.compile(stelle.ausgabe_seiten) if stelle and stelle.ausgabe_seiten else None
     html_n = 0
-    for u, t in LINK.findall(seite):
+    for m in LINK.finditer(seite):
+        u, t = m.groups()
         u = urljoin(url, html_modul.unescape(u.strip()))
         if not u.startswith("http"):
             continue
@@ -268,14 +409,43 @@ def dokumente(roh: bytes, url: str, jahr: int) -> list[Dokument]:
         ziel = unquote(u) + " " + t
         if WEG.search(ziel) or u in aus:
             continue
+        gleicher_host = urlsplit(u).netloc.lower() == host
         if PDFISCH.search(u):
-            if ist_jahrgang(u, t, jahr):
+            if ist_jahrgang(u, t, jahr) or (jahre_kopf and _kopf_jahr(jahre_kopf, m.start()) == jahr
+                                            and not re.search(r"(?<!\d)20\d\d(?!\d)", ziel)):
                 aus[u] = Dokument(u, t[:160], False)
-        elif (urlsplit(u).netloc.lower() == host and BESCHL_HTML.search(ziel) and str(jahr) in ziel and u.split("#")[0] != url
+        elif muster and gleicher_host and muster.search(u) and ist_jahrgang(u, t, jahr):
+            aus[u] = Dokument(u, t[:160], True)
+        elif (gleicher_host and BESCHL_HTML.search(ziel) and str(jahr) in ziel and u.split("#")[0] != url
               and html_n < HTML_JE_STELLE):
             html_n += 1
             aus[u] = Dokument(u, t[:160], True)
     return list(aus.values())
+
+
+def eblaettle_ausgaben(roh: bytes) -> list[Dokument]:
+    """Ausgaben aus dem eBlättle-Feed (JSON: ``issues`` mit ``id``, ``title`` „Mühlingen Nr. 51/2026“, ``published``) ab ``EBLAETTLE_AB``;
+    Dokument = ganzes PDF der Ausgabe, Linktext mit dem Erscheinungsdatum der Quelle („… vom 17.12.2026“, ``ausgabe_datum``)."""
+    try:
+        feed = json.loads(roh)
+    except ValueError as fehler:
+        raise RuntimeError(f"eBlättle-Feed ohne JSON: {roh[:120]!r}") from fehler
+    aus = []
+    for a in feed.get("issues") or []:
+        try:
+            tag = date.fromisoformat(str(a["published"])[:10])
+        except (KeyError, ValueError):
+            continue
+        if tag < EBLAETTLE_AB or a.get("type", "catalog") != "catalog" or not a.get("id"):
+            continue
+        aus.append(Dokument(EBLAETTLE_PDF.format(katalog=int(a["id"])), f"{a.get('title') or 'Ausgabe'} vom {tag:%d.%m.%Y}", False))
+    return aus
+
+
+def _kopf_jahr(jahre_kopf: list[tuple[int, int]], pos: int) -> int | None:
+    """Jahr der letzten Jahres-Überschrift vor ``pos`` (None, wenn keine davor steht)."""
+    vor = [j for p, j in jahre_kopf if p < pos]
+    return vor[-1] if vor else None
 
 
 def dokument_schluessel(d: Dokument) -> str:
@@ -326,7 +496,9 @@ def html_text(roh: bytes) -> str:
 
 def seitentext(roh: str) -> str:
     """Fließtext einer Seite: weiche Trennstriche weg (sonst „Kul\\xadturbau“), Seitenzahlen „Seite | 3“ weg."""
-    return re.sub(r"S\s?e\s?i\s?t\s?e\s*\|\s*\d+", " ", rs.fliesstext(roh.replace("\xad", "")))
+    # 24.12.2026 (eBlättle Eisenbach „Adrion Knöpﬂ“): Ligaturen ﬁ/ﬂ als zwei Buchstaben
+    roh = roh.replace("\xad", "").replace("\ufb01", "fi").replace("\ufb02", "fl")
+    return re.sub(r"S\s?e\s?i\s?t\s?e\s*\|\s*\d+", " ", rs.fliesstext(roh))
 
 
 # --- Regeln (Fassung V3 der Recherche-Sitzung, ``ab_regel.py``) --------------------------------------------------------------
@@ -353,7 +525,12 @@ NICHT_VERGABE = re.compile(r"(?i)städtebaulich|bebauungsplan|flächennutzungspl
                            r"pachtvertrag|landpacht|regress|förderantr|abwägung|"
                            # 23.12.2026 (Bad Klosterlausnitz, Infokurier 03/2026): Auslegung eines Flächennutzungsplans („Entwurf des
                            # FNP … nach § 3 Abs. 2 Baugesetzbuch (BauGB)“), die Thüringer Landgesellschaft als Planerin ist keine Vergabe
-                           r"baugesetzbuch|\bbaugb\b|\bfnp\b|beteiligung\s+der\s+öffentlichkeit")
+                           r"baugesetzbuch|\bbaugb\b|\bfnp\b|beteiligung\s+der\s+öffentlichkeit|"
+                           # 24.12.2026 (eBlättle Breitnau 47/2026): Kapitalerhöhung beim Energieversorger ist keine Vergabe
+                           r"kapitalerhöhung")
+# 24.12.2026 (eBlättle-Probelauf): Gremien und Tagesordnungspunkte sind keine Auftragnehmer („Geschäftsführung der Hegau-Bodensee-Klinikum
+# GmbH“, „Aufsichtsrat der Badenova AG“, „TOP 5.3 Kapitalerhöhung Badenova AG“)
+KEIN_AUFTRAGNEHMER = re.compile(r"(?i)^(?:TOP\s*\d|Geschäftsführung\b|Aufsichtsrat\b|Kapitalerhöhung\b|Vorstand\b)")
 # 10.12.2026: kein Namensende nach „Gebr.“, „Joh.“ usw. (``rs.NAMENSKUERZEL``)
 _ENDE3 = r"(?=\s*(?:,|;|\(|\baus\b|\bin\s+Höhe\b|\bzu(?:m)?\s|\bfür\b|\bmit\b|\bals\b|\bzum\b|\bwird\b|" + rs._NICHT_NACH_KUERZEL + r"\.(?:\s|$)|$))"
 HANDWERK = re.compile(r"(?P<n>(?:Zimmerei|Tischlerei|Schreinerei|Dachdeckerei|Malermeister(?:betrieb)?|Malerbetrieb|Malerfachbetrieb|Elektromeister|Elektro|"
@@ -496,6 +673,8 @@ def _treffer(e: rs.Ergebnis, s: str, nr: int) -> Treffer | None:
     if i > 0 and (daten := re.findall(r"(?<![\d.])\d{1,2}\.\s?\d{1,2}\.\s?(20[12]\d)(?!\d)", s[:i])):
         jahre.append(int(daten[-1]))
     name = re.sub(r"^(?:Unternehmens?|Unternehmung|Baufirma|Firma)\s+(?=[A-ZÄÖÜ0-9])", "", e.auftragnehmer)  # „Unternehmen Verdie GmbH“
+    if KEIN_AUFTRAGNEHMER.search(name):
+        return None
     nummer = _nummer(e.satz, vor, e.auftragnehmer)
     # Jahr des Beschlusses: aus der Nummer („Hei/BA/055/2026“, „SR-334/26“), sonst das jüngste im Umfeld (Peitz: ein Satz über zwei
     # Beschlüsse nennt „die Jahre 2021, 2022 und 2023“ vor der Vergabe von 2026)
@@ -975,6 +1154,8 @@ class AmtsblattAdapter(h.ListenAdapter):
         self._status = None
         self._fertig: set[str] = set()
         self._jahrgang: dict[str, int] = {}  # Jahrgangsseite → Jahr
+        self._eb_zuletzt: float | None = None  # letzter Abruf bei eBlättle (``Abrufer.uhr``)
+        self._eb_halt: str | None = None  # Grund, aus dem eBlättle in diesem Lauf nicht mehr abgerufen wird
 
     def abschnitte(self) -> Iterable[str | None]:
         heute = h.heute_berlin()
@@ -984,15 +1165,16 @@ class AmtsblattAdapter(h.ListenAdapter):
 
     def seiten(self, abschnitt: str | None, modus: Modus, seit: date | None) -> Iterator[list[h.Eintrag]]:
         stelle = stelle_der_url(abschnitt)
-        antwort = self.abrufer.get(abschnitt)
+        antwort = self._holen(abschnitt)
         heute = h.heute_berlin()
         if antwort.status_code == 404 and self._jahrgang.get(abschnitt) == heute.year and heute.month <= VORJAHR_BIS_MONAT:
             return  # die Seite des neuen Jahrgangs gibt es am Jahresanfang oft noch nicht (keine Ausgabe, kein Fehler)
         h.antwort_pruefen(antwort, f"Archiv {abschnitt}")
         jahre = range(JAHR_AB, h.heute_berlin().year + 1)
-        docs = {d.url: d for j in jahre for d in dokumente(antwort.content, str(getattr(antwort, "url", abschnitt)), j)}
+        docs = {d.url: d for j in jahre for d in dokumente(antwort.content, str(getattr(antwort, "url", abschnitt)), j, stelle)}
         yield [h.Eintrag(schluessel=dokument_schluessel(d),
-                         daten={"stelle": stelle.name, "url": d.url, "linktext": d.linktext, "html": d.html, "quell_id_aus_detail": True})
+                         daten={"stelle": stelle.name, "url": d.url, "linktext": d.linktext, "html": d.html, "quell_id_aus_detail": True,
+                                **({"post": [list(p) for p in d.post]} if d.post else {})})
                for d in docs.values()]
 
     def list(self, status, modus, seit=None) -> Iterator[Auftrag]:
@@ -1000,8 +1182,31 @@ class AmtsblattAdapter(h.ListenAdapter):
         self._fertig = set(status.fertige_schluessel(self.kennung))
         yield from super().list(status, modus, seit)
 
-    def _lesen(self, url: str, html: bool) -> tuple[bytes, list[str], bool]:
-        antwort = self.abrufer.get(url)
+    def _holen(self, url: str, felder: dict[str, str] | None = None):
+        """Ein Abruf. Verwaltungsportal: das Download-Formular der Seite (zwei verborgene Felder, kein Eingabefeld), wie es die Seite
+        selbst schickt. eBlättle (ein Host für alle Blätter): mindestens ``EBLAETTLE_ABSTAND`` zwischen zwei Abrufen; nach HTTP 503
+        bzw. 429 oder einem Abbruch keine weiteren Abrufe dort in diesem Lauf (Probelauf 23.12.2026: 503 nach 406 Abrufen)."""
+        eb = urlsplit(url).netloc.lower() == EBLAETTLE_HOST
+        if eb:
+            if self._eb_halt:
+                raise RuntimeError(f"eBlättle: nach {self._eb_halt} in diesem Lauf kein Abruf mehr ({url})")
+            if self._eb_zuletzt is not None and (rest := EBLAETTLE_ABSTAND - (self.abrufer.uhr() - self._eb_zuletzt)) > 0:
+                self.abrufer.schlafen(rest)
+        try:
+            antwort = self.abrufer.post(formular_ziel(url), data=felder) if felder else self.abrufer.get(url)
+        except Exception as fehler:
+            if eb:
+                self._eb_halt = type(fehler).__name__
+            raise
+        finally:
+            if eb:
+                self._eb_zuletzt = self.abrufer.uhr()
+        if eb and antwort.status_code in (429, 503):
+            self._eb_halt = f"HTTP {antwort.status_code}"
+        return antwort
+
+    def _lesen(self, url: str, html: bool, post: Iterable[Iterable[str]] = ()) -> tuple[bytes, list[str], bool]:
+        antwort = self._holen(url, {k: v for k, v in post})
         h.antwort_pruefen(antwort, f"Dokument {url}")
         roh = antwort.content
         if roh[:5] == b"%PDF-":
@@ -1034,7 +1239,7 @@ class AmtsblattAdapter(h.ListenAdapter):
     def fetch(self, auftrag: Auftrag) -> list[Rohdatei]:
         d = auftrag.daten
         stelle = next(s for s in STELLEN if s.name == d["stelle"])
-        roh, seiten, html = self._lesen(d["url"], d.get("html", False))
+        roh, seiten, html = self._lesen(d["url"], d.get("html", False), d.get("post", ()))
         neu = self._rohdateien(stelle, d, roh, seiten, html, self._fertig)
         if html:
             # Beschluss-Seite (Leubsdorf: je Bekanntmachung eine News mit PDF): ihre PDFs des Jahres eine Ebene tiefer, jedes einmal
@@ -1071,17 +1276,17 @@ class AmtsblattAdapter(h.ListenAdapter):
         url = self.einzel_url(qid, version)
         host = urlsplit(url).netloc.lower()
         stelle = NACH_HOST.get(host) or next(s for s in STELLEN if any(urlsplit(u).netloc.lower() == host for u in s.archiv))
-        linktext = ""
+        linktext, post = "", ()
         jahre = range(JAHR_AB, h.heute_berlin().year + 1)
         for archiv, jahrgang in archiv_urls(stelle, jahre):  # Jahrgangsseiten: alle seit JAHR_AB (ältere Einträge)
             a = self.abrufer.get(archiv)
             if jahrgang is not None and a.status_code == 404:
                 continue
             h.antwort_pruefen(a, f"Archiv {archiv}")
-            if d := next((d for j in jahre for d in dokumente(a.content, archiv, j) if d.url == url), None):
-                linktext = d.linktext
+            if d := next((d for j in jahre for d in dokumente(a.content, archiv, j, stelle) if d.url == url), None):
+                linktext, post = d.linktext, d.post
                 break
-        roh, seiten, html = self._lesen(url, False)
+        roh, seiten, html = self._lesen(url, False, post)
         for r in self._rohdateien(stelle, {"url": url, "linktext": linktext}, roh, seiten, html, set()):
             if r.quell_id == qid:
                 return r.inhalt, url

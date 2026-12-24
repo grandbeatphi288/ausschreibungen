@@ -356,6 +356,37 @@ def _cmd_unterlagen(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_dab_links(args: argparse.Namespace) -> int:
+    """Einfache DAB-Links (23.12.2026): ``liste`` auf dem Server, ``holen`` auf dem Notebook."""
+    import json
+
+    from ausschreibungen.crawler import dab_links
+
+    if args.aktion == "liste":
+        from sqlalchemy.orm import Session
+
+        from ausschreibungen.model import db
+
+        engine = db.engine_fuer(db.datenbank_url(args.url))
+        with Session(engine) as sitzung:
+            for z in dab_links.liste(sitzung):
+                print(json.dumps(z, ensure_ascii=False))
+        engine.dispose()
+        return 0
+
+    from ausschreibungen import server, sync
+    from ausschreibungen.crawler.ablage import Ablage
+
+    try:
+        if server.wecken() != 0:
+            raise sync.SyncFehler("Server nicht geweckt")
+        print(f"DAB-Links: {dab_links.holen(sync.ziel_aus(args.ziel), Ablage(args.daten).state)} Nummern abgelegt")
+    except sync.SyncFehler as fehler:
+        print(f"Abbruch: {fehler}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _cmd_sync(args: argparse.Namespace) -> int:
     from ausschreibungen import sync
     from ausschreibungen.crawler.ablage import Ablage
@@ -1109,6 +1140,13 @@ def _parser() -> argparse.ArgumentParser:
     p_unt.add_argument("--nur-laden", action="store_true")
     p_unt.add_argument("--nur-uebergabe", action="store_true")
     p_unt.set_defaults(func=_cmd_unterlagen)
+
+    p_dab = sub.add_parser("dab-links", help="Vergabenummern mit einfachem DAB-Link und nur Kurztext: liste (Server, nur lesend), holen (Notebook, für den nächsten Lauf von dab-kommunal)")
+    p_dab.add_argument("aktion", choices=("liste", "holen"))
+    p_dab.add_argument("--url", help="Datenbank-URL (liste); sonst Umgebungsvariable AUSSCHREIBUNGEN_DB_URL")
+    p_dab.add_argument("--ziel", help="wie bei sync (holen)")
+    p_dab.add_argument("--daten", type=Path, help="Datenverzeichnis; sonst AUSSCHREIBUNGEN_DATEN oder ~/daten")
+    p_dab.set_defaults(func=_cmd_dab_links)
 
     p_db = sub.add_parser("db", help="Datenbank migrieren oder Stand prüfen (SQLite oder PostgreSQL)")
     p_db.add_argument("aktion", choices=("upgrade", "status"))

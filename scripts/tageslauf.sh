@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tageslauf in WSL (systemd-Timer 11:00, seit 05.12.2026; deploy/wsl/): Plattformen mit `abruf: tag` in der
 # Konfiguration inkrementell abrufen, weil ihre Website abends und nachts nicht antwortet. Eingerichtet für den
-# DAB-Kommunalbaustein; der erwies sich als IP-Sperre und ist seit 05.12.2026 pausiert, der Lauf ist zurzeit leer. Nur Crawl, keine Übergabe: die Rohdateien übergibt der
+# DAB-Kommunalbaustein; der erwies sich als IP-Sperre und war vom 05. bis 18.12.2026 pausiert (seitdem im Nachtlauf), der Lauf ist zurzeit leer. Nur Crawl, keine Übergabe: die Rohdateien übergibt der
 # nächste Nachtlauf mit allen übrigen (sync nimmt alle unbestätigten Dateien).
 #
 #   bash scripts/tageslauf.sh            # protokolliert nach ~/daten/logs/tageslauf-<Datum>.log

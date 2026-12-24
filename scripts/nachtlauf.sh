@@ -157,6 +157,11 @@ if [ "$rc" -ne 0 ]; then
   rc_gesamt=1
 fi
 
+# Einfache DAB-Links (23.12.2026): Vergabenummern mit nur Kurztext für den nächsten Lauf von dab-kommunal; der Server ist noch wach.
+# Ein Fehler lässt die letzte Liste liegen.
+echo "== dab-links ($(date '+%T'))"
+cli dab-links holen || echo "dab-links mit Fehler beendet, die letzte Liste bleibt"
+
 echo "== cleanup ($(date '+%T'))"
 # 16.12.2026: ohne --no-wake. Seit 13.12. gibt es Rohdateien über der Vorhaltefrist, und der Server hatte sich nach der Übergabe
 # (Sperrdatei entfernt) bis zum Aufräumen schon abgeschaltet: Archivprüfung per ssh „Connection timed out“. cleanup weckt ihn
