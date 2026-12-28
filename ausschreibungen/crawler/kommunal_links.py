@@ -3186,13 +3186,14 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
         art_muster=((r"341|Beauftragung|Zuschlag|vergeben", _V), (r"beabsichtigt", _P), (r"Ausschreibung|Bekanntm", _A)), ausschluss=r"^Lageplan"),)),
 ))
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
-    # VG Kastellaun: Ordner „Erfolge_Ausschreibungen“ = Bekanntmachungen der Zuschlagserteilung. Die Dateien antworten
-    # unserem User-Agent mit HTTP 403 (Abruf 27.11.2026), die Listenseite ist frei – Sperre, nur Listenangaben (docs/sperren.md)
+    # VG Kastellaun: Ordner „Erfolge_Ausschreibungen“ = Bekanntmachungen der Zuschlagserteilung. Die Dateien antworteten
+    # unserem User-Agent am 27.11.2026 mit HTTP 403 (bis 27.12. nur Listenangaben). Seit 28.12.2026 Nutzer-Test (4f37f26, c3575e7):
+    # die Dateien werden geladen; antwortet eine mit 404, bleibt der Eintrag mit den Listenangaben (docs/sperren.md)
     Stelle("kastellaun.de", "Verbandsgemeinde Kastellaun", "RP", (Liste(
         "/rathaus/verwaltung/oeffentliche-ausschreibungen/",
         r"^/fileadmin/user_upload/downloads/2019/Rathaus/Öffentl\. Ausschreibung/(?:Erfolge|Beschraenkte)_Ausschreibungen/[^/]+\.pdf$", _V,
         # 02.12.2026: vier Vergaben liegen im Ordner der beschränkten Ausschreibungen, maßgeblich ist der Abschnitt der Seite
-        bereich=(r"<h2[^>]*>\s*Erfolgte Ausschreibungen", r"</main>|<footer"), gesperrt=r"^/fileadmin/"),)),
+        bereich=(r"<h2[^>]*>\s*Erfolgte Ausschreibungen", r"</main>|<footer"), tote_links_aus_liste=True),)),
     # Bad Friedrichshall „Vergebene Aufträge“: Maßnahme als Überschrift, Linktext „Hier finden Sie die Informationen“
     Stelle("friedrichshall.de", "Stadt Bad Friedrichshall", "BW", (Liste(
         "/de/unser-bfh/ausschreibungen/vergebene-auftraege", r"^/fileadmin/Dateien/Ausschreibungen/Vergabe_Informationen/[^/]+\.pdf$", _V,
