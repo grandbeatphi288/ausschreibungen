@@ -55,7 +55,9 @@ SPERRE_403_FOLGE = 3
 # Systeme laufen weiter, ``RatssystemeAdapter.tagesbudget_je_host``).
 # 19.12.2026: Komm.ONE sperrte auch mit 60 s Abstand, nach 32 Anfragen (18.12., 32 min nach dem Start; am 17.12. nach 63, ebenfalls
 # 32 min) – jetzt 20 je Tag. Auf Dauer hilft nur eine Absprache mit dem Betreiber.
-TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 12, "sitzungsdienst.komm.one": 20, "deutsche-rentenversicherung-bund.de": 25,
+# 28.12.2026 (Nutzer über die Sperren-Sitzung, eine Woche Test): plattform.aumass.de 5 statt 12 – nach Abenden mit 7–12 Abrufen folgten
+# seit 14.12. meist 1–3 Tage ConnectTimeout (25.–27.12. ohne Ergebnis)
+TAGESBUDGET: dict[str, int] = {"plattform.aumass.de": 5, "sitzungsdienst.komm.one": 20, "deutsche-rentenversicherung-bund.de": 25,
                                "buergerinfo.stadt-koeln.de": 20}
 # Obergrenze für den Unterlagen-Lauf innerhalb des Tagesbudgets (19.12.2026): er läuft meist nach Mitternacht und verbrauchte am
 # 18.12. alle 25 DRV-Abrufe des Tages, der Nachtlauf um 19:00 bekam nicht einmal die Liste. Der Rest bleibt für den Nachtlauf (5–12).

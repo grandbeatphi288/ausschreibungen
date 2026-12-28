@@ -94,6 +94,10 @@ OPTION = re.compile(rb'<option[^>]*value="([^"]+)"')
 LIMIT = re.compile(rb'id="limit"[^>]*value="(\d+)"|value="(\d+)"[^>]*id="limit"')
 MAX_DETAILS = 10  # Detailseiten je Lauf (15.12.2026: mit höchstens 2 POST zusammen 12 = Tagesbudget)
 FRIST_PLATZHALTER = re.compile(r"^\s*31\.12\.(?:2040|2099)")  # Übernahmen aus dem Datenservice (siehe plattform_aumass)
+# 28.12.2026 (Test mit 5 Abrufen je Tag): Rabattverträge und Open-House-Verfahren laufen über Jahre (Fristen 2028); am 24.12. waren
+# sie 6 von 7 Detailabrufen. Sie kommen wie die Platzhalter ganz ans Ende, ebenso Fristen mehr als ein Jahr voraus.
+DAUERVERFAHREN = re.compile(r"(?i)rabatt\s*vertr|rabattvereinbarung|open[\s-]*house")
+FERNE_FRIST_TAGE = 365
 FRIST = re.compile(r"^\s*(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?")
 AV_NUMMER = re.compile(r"AV[0-9A-F]{6}(?:-[A-Z]{1,3})?")
 AV_DATEI = "aumass-av-bestand.txt"  # AV-Nummern, die doe und service-bund schon führen (Übergabe, ``ausschreibungen aumass-av``)
@@ -164,7 +168,8 @@ def rang(t: dict, bekannt: set[str] | frozenset[str], jetzt: datetime) -> tuple:
     danach (Listenreihenfolge bleibt sonst erhalten, ``sorted`` ist stabil)."""
     av = (t.get("avnummer") or "").upper()
     frist = frist_zeit(t.get("frist"))
-    if FRIST_PLATZHALTER.match(t.get("frist") or ""):
+    if (FRIST_PLATZHALTER.match(t.get("frist") or "") or DAUERVERFAHREN.search(t.get("titel") or "")
+            or (frist is not None and (frist - jetzt).days > FERNE_FRIST_TAGE)):
         stufe = 3
     elif av.endswith("-P"):
         stufe = 0

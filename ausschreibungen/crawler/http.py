@@ -63,6 +63,9 @@ EIGENE_KOPFZEILEN = {"User-Agent": EIGENE_KENNUNG, "Accept": "*/*", "Accept-Lang
 HOSTS_EIGENE_KENNUNG = frozenset({"alfter.de", "amt-mittelholstein.de", "md-nordrhein.de"})
 UMGEBUNGSVARIABLE_KONTAKT = "AUSSCHREIBUNGEN_KONTAKT"
 WIEDERHOLUNGEN = 3
+# 28.12.2026 (aumass-Test, Nutzer über die Sperren-Sitzung): nach ConnectTimeout/ConnectError keine sofortige Wiederholung – bei diesen
+# Hosts verlängerten die Wiederholungen eine Sperre nur (Muster seit 14.12.: nach 7–12 Abrufen 1–3 Tage ohne Verbindung)
+OHNE_WIEDERHOLUNG_NACH_VERBINDUNGSFEHLER = frozenset({"plattform.aumass.de", "mp.aumass.de", "pnp.aumass.de", "sk.aumass.de", "vergabe-nord.aumass.de"})
 BACKOFF_SEKUNDEN = (2.0, 5.0, 15.0)
 # Längste Wartezeit (``Retry-After``), die ein Lauf absitzt (20.12.2026: der Unterlagen-Lauf stand ab 02:52 über acht Stunden bei
 # meinauftrag.rib.de). Verlangt der Host mehr, wird er nicht früher gefragt, sondern bis dahin ausgelassen (``HostPause``).
@@ -341,6 +344,8 @@ class Abrufer:
                 letzter_fehler = fehler
                 antwort = None
                 nur_verbindungsfehler &= isinstance(fehler, (httpx.ConnectError, httpx.ConnectTimeout))
+                if nur_verbindungsfehler and schluessel in OHNE_WIEDERHOLUNG_NACH_VERBINDUNGSFEHLER:
+                    break
             if antwort is not None:
                 nur_verbindungsfehler = False
                 if antwort.headers.get("x-amzn-waf-action") == "challenge" or antwort.status_code == 202 and not antwort.content:

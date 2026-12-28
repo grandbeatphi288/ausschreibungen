@@ -254,6 +254,10 @@ class Liste:
     # Nacht derselbe Abruf (Grabow: Lauf „fehler“). Mit dieser Option zählt dann der Listeneintrag allein (Titel, Datum,
     # Rubrik), wie bei ``gesperrt``; ohne sie bleibt 404 ein Fehler.
     tote_links_aus_liste: bool = False
+    # 28.12.2026 (VG Kastellaun, Prüfung der Sperren-Sitzung): die Dateien unter ``/fileadmin/`` haben einen Hotlink-Schutz – ohne
+    # Referer HTTP 403 (auch im Browser), mit der Listenseite als Referer 200. Beim Laden der Datei bzw. Detailseite geht die
+    # Listenseite, auf der der Link steht, als Referer mit (wie beim Klick im Browser); keine andere Kopfzeile wird verändert.
+    referer: bool = False
     # 15.12.2026 (Kevelaer, IONAS „filterable-downloads“): die Dateiliste steht nicht als Links im HTML, sondern als JSON im Attribut
     # ``:initial-download-items`` (``fileName`` und ``downloadHref`` je Datei, HTML-kodiert); daraus werden Links „<a href=…>Dateiname</a>“
     downloads_json: bool = False
@@ -981,18 +985,20 @@ class KommunalLinksAdapter(h.ListenAdapter):
             return f"https://{pfad[2:]}"
         return f"{stelle.basis}{pfad}"
 
-    def _abruf(self, url: str):
+    def _abruf(self, url: str, referer: str | None = None):
         """GET mit Weiterleitungen von Hand: iKISS (Gardelegen, Ortenaukreis) leitet ``download.php`` auf Adressen mit
         unkodierten Umlauten (ISO-8859-1) weiter, an denen httpx scheitert; die Bytes der Zieladresse werden
-        prozentkodiert übernommen. Jeder Schritt geht durch den Abrufer (robots.txt, Mindestabstand)."""
-        antwort = self.abrufer.get(url, follow_redirects=False)
+        prozentkodiert übernommen. Jeder Schritt geht durch den Abrufer (robots.txt, Mindestabstand). ``referer``:
+        ``Liste.referer`` (Kastellaun, 28.12.2026)."""
+        kopf = {"headers": {"Referer": referer}} if referer else {}
+        antwort = self.abrufer.get(url, follow_redirects=False, **kopf)
         for _ in range(5):
             if antwort.status_code not in (301, 302, 303, 307, 308):
                 break
             ziel = next((v for k, v in antwort.headers.raw if k.lower() == b"location"), None)
             if not ziel:
                 break
-            antwort = self.abrufer.get(urljoin(str(antwort.url), quote(ziel, safe=b":/?&=%;#+,~-._!$'()*@[]")), follow_redirects=False)
+            antwort = self.abrufer.get(urljoin(str(antwort.url), quote(ziel, safe=b":/?&=%;#+,~-._!$'()*@[]")), follow_redirects=False, **kopf)
         return antwort
 
     def detail(self, eintrag: h.Eintrag) -> tuple[bytes, str, str]:
@@ -1000,8 +1006,8 @@ class KommunalLinksAdapter(h.ListenAdapter):
         fragment = d["li"].encode("utf-8", "surrogateescape")
         seite, datei = None, None
         if not d["pdf"] and not d.get("ohne_detail") and not BILD.search(urlsplit(d["url"]).path):  # ``Liste.zeilen``: die Tabellenzeile ist die Bekanntmachung
-            antwort = h.ohne_hinweisseite(self._abruf, d["url"])
             lst = stelle_und_liste(self.familie, d["seite"])[1]
+            antwort = h.ohne_hinweisseite(lambda u: self._abruf(u, d["seite"] if lst.referer else None), d["url"])
             if antwort.status_code in (404, 410):
                 if not lst.tote_links_aus_liste:
                     raise LookupError(f"{eintrag.schluessel}: HTTP {antwort.status_code}, nicht (mehr) veröffentlicht")
@@ -1028,8 +1034,12 @@ class KommunalLinksAdapter(h.ListenAdapter):
 
     def begleitdateien(self, inhalt: bytes, qid: str) -> list[bytes]:
         pdfs = []
-        for url in pdf_links(self.familie, inhalt):
-            antwort = self._abruf(url)
+        referer = None
+        if (links := pdf_links(self.familie, inhalt)):
+            seiten_url = entbuendeln(inhalt, self.familie.kennung)[0]
+            referer = seiten_url if stelle_und_liste(self.familie, seiten_url)[1].referer else None
+        for url in links:
+            antwort = self._abruf(url, referer)
             if antwort.status_code in (404, 410):
                 # Welle 12 (iKISS Plön): ``download.php`` antwortet unserem User-Agent mit HTTP 404, die Bekanntmachung steht
                 # auf der Detailseite; die Datei ist für uns nicht verfügbar, kein Fehler
@@ -3188,12 +3198,14 @@ VERWALTUNGSPORTAL = replace(VERWALTUNGSPORTAL, stellen=VERWALTUNGSPORTAL.stellen
 TYPO3 = replace(TYPO3, stellen=TYPO3.stellen + (
     # VG Kastellaun: Ordner „Erfolge_Ausschreibungen“ = Bekanntmachungen der Zuschlagserteilung. Die Dateien antworteten
     # unserem User-Agent am 27.11.2026 mit HTTP 403 (bis 27.12. nur Listenangaben). Seit 28.12.2026 Nutzer-Test (4f37f26, c3575e7):
-    # die Dateien werden geladen; antwortet eine mit 404, bleibt der Eintrag mit den Listenangaben (docs/sperren.md)
+    # die Dateien werden geladen. Das 403 ist ein Hotlink-Schutz (Prüfung der Sperren-Sitzung 28.12.: ohne Referer 403, auch im
+    # Browser; mit der Listenseite als Referer 200) – ``referer``; bei 404 bleibt der Eintrag mit den Listenangaben (docs/sperren.md)
     Stelle("kastellaun.de", "Verbandsgemeinde Kastellaun", "RP", (Liste(
         "/rathaus/verwaltung/oeffentliche-ausschreibungen/",
         r"^/fileadmin/user_upload/downloads/2019/Rathaus/Öffentl\. Ausschreibung/(?:Erfolge|Beschraenkte)_Ausschreibungen/[^/]+\.pdf$", _V,
         # 02.12.2026: vier Vergaben liegen im Ordner der beschränkten Ausschreibungen, maßgeblich ist der Abschnitt der Seite
-        bereich=(r"<h2[^>]*>\s*Erfolgte Ausschreibungen", r"</main>|<footer"), tote_links_aus_liste=True),)),
+        bereich=(r"<h2[^>]*>\s*Erfolgte Ausschreibungen", r"</main>|<footer"), tote_links_aus_liste=True,
+        referer=True),)),  # 28.12.2026: Hotlink-Schutz, ohne Referer 403 (Prüfung der Sperren-Sitzung)
     # Bad Friedrichshall „Vergebene Aufträge“: Maßnahme als Überschrift, Linktext „Hier finden Sie die Informationen“
     Stelle("friedrichshall.de", "Stadt Bad Friedrichshall", "BW", (Liste(
         "/de/unser-bfh/ausschreibungen/vergebene-auftraege", r"^/fileadmin/Dateien/Ausschreibungen/Vergabe_Informationen/[^/]+\.pdf$", _V,
