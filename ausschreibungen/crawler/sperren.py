@@ -134,9 +134,13 @@ class Entscheidung:
 class Sperrgedaechtnis:
     def __init__(self, pfad: Path, uhr: Callable[[], datetime] = _jetzt, probe_abstand: timedelta = PROBE_ABSTAND,
                  hoechstens: dict[str, int] | None = None) -> None:
-        """``hoechstens``: je Host eine kleinere Grenze als das Tagesbudget für diesen Nutzer (``UNTERLAGEN_HOECHSTENS``)."""
+        """``hoechstens``: je Host höchstens so viele Abrufe dieses Prozesses (``UNTERLAGEN_HOECHSTENS``), zusätzlich zum Tagesbudget.
+        Bis 28.12.2026 galt die Zahl für den ganzen Kalendertag: seit der Unterlagen-Lauf vor Mitternacht endet (25.–27.12.), hatte
+        der Nachtlauf desselben Tages die 3 schon verbraucht (DRV Bund: 31 Verfahren drei Nächte ohne Abruf, Meldung „heute schon
+        25 Abrufe“). Gezählt werden jetzt die eigenen Abrufe; die Liste behält den Vorrang (der Rest des Tagesbudgets bleibt frei)."""
         self.pfad = Path(pfad)
         self.hoechstens = hoechstens or {}
+        self._eigene: dict[str, int] = {}
         self.uhr = uhr
         self.probe_abstand = probe_abstand
         self.pfad.parent.mkdir(parents=True, exist_ok=True)
@@ -215,7 +219,8 @@ class Sperrgedaechtnis:
         """Bucht einen Abruf an ``host`` für heute, wenn noch Budget da ist: liefert die neue Zahl des Tages, sonst None
         (nichts gebucht, kein Abruf). Mehrere Prozesse gleichzeitig: ``BEGIN IMMEDIATE`` wie bei der Probe."""
         host, tag = host_schluessel(host), self._tag()
-        budget = min(budget, self.hoechstens.get(host, budget))
+        if host in self.hoechstens and self._eigene.get(host, 0) >= self.hoechstens[host]:
+            return None
         with self._verbindung() as v:
             v.execute("BEGIN IMMEDIATE")
             try:
@@ -224,6 +229,7 @@ class Sperrgedaechtnis:
                 if anzahl >= budget:
                     return None
                 v.execute("INSERT INTO tagesabrufe (host, tag, anzahl) VALUES (?, ?, 1) ON CONFLICT(host, tag) DO UPDATE SET anzahl = anzahl + 1", (host, tag))
+                self._eigene[host] = self._eigene.get(host, 0) + 1
                 return anzahl + 1
             finally:
                 v.execute("COMMIT")

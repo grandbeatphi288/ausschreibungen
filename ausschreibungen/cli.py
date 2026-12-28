@@ -135,6 +135,7 @@ def _cmd_crawl(args: argparse.Namespace) -> int:
         f"Lauf {ergebnis.lauf_id} ({modus}): Aufträge {ergebnis.auftraege}, verarbeitet {ergebnis.verarbeitet}, "
         f"neu {ergebnis.neu}, geändert {ergebnis.geaendert}, unverändert {ergebnis.unveraendert}, {fundstellen}Fehler {ergebnis.fehler}, "
         + (f"Quellenmängel {ergebnis.quellenmaengel}, " if ergebnis.quellenmaengel else "")
+        + (f"aufgegeben {ergebnis.aufgegeben}, " if getattr(ergebnis, "aufgegeben", 0) else "")
         + f"Anfragen {abrufer.anfragen}, Status {ergebnis.status}; Rohdateien unter {ablage.raw / args.kennung}"
     )
     return 0 if ergebnis.status in ("ok", "limit") else 1

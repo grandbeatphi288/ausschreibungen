@@ -154,6 +154,8 @@ def begleitdatei_anwenden(sitzung: Session, quelle: str, quell_id: str, text: st
     from ausschreibungen.importer.leistung import leistung_aus_text
 
     zeilen = list(sitzung.scalars(select(BekanntmachungZeile).where(BekanntmachungZeile.quelle == quelle, BekanntmachungZeile.quell_id == quell_id)))
+    if not zeilen:
+        zeilen = zeilen_zum_dateinamen(sitzung, quelle, quell_id)
     leistung = leistung_aus_text(text)
     for zeile in zeilen:
         zeile.volltext, zeile.volltext_quelle, zeile.volltext_html = text, "pdf", html
@@ -164,6 +166,22 @@ def begleitdatei_anwenden(sitzung: Session, quelle: str, quell_id: str, text: st
         _neu_kategorisieren(zeile)
         _felder_fuellen(sitzung, zeile)
     return len(zeilen)
+
+
+_LIKE_SONDER = re.compile(r"([%\\])")
+_GEKUERZT = re.compile(r"^(.+)-[0-9a-f]{16}$")
+
+
+def zeilen_zum_dateinamen(sitzung: Session, quelle: str, name: str) -> list[BekanntmachungZeile]:
+    """Zeilen, deren Quell-ID im Dateinamen ``name`` ergibt (``begleit.sicher``). Fehler 25.12.2026 (iKISS-Nachladen): der
+    Import kennt bei einer nachgeladenen Begleitdatei nur den Dateinamen; Quell-IDs mit ``?``, ``=``, ``&`` oder ``/`` heißen
+    dort mit ``_``, der Vergleich auf Gleichheit traf keine Zeile, das PDF blieb ohne Wirkung. Jedes ``_`` des Namens steht für
+    genau ein Zeichen der Quell-ID; als LIKE-Muster (``_`` = ein beliebiges Zeichen) findet die Datenbank die Kandidaten,
+    ``sicher`` entscheidet. Gekürzte Namen (über ``SICHER_HOECHSTENS`` Zeichen, mit Prüfsumme) über ihren Anfang."""
+    gekuerzt = _GEKUERZT.match(name) if len(name) == begleit.SICHER_HOECHSTENS else None
+    muster = _LIKE_SONDER.sub(r"\\\1", gekuerzt.group(1) if gekuerzt else name) + ("%" if gekuerzt else "")
+    kandidaten = sitzung.scalars(select(BekanntmachungZeile).where(BekanntmachungZeile.quelle == quelle, BekanntmachungZeile.quell_id.like(muster, escape="\\")))
+    return [z for z in kandidaten if begleit.sicher(z.quell_id) == name]
 
 
 def _felder_fuellen(sitzung: Session, zeile: BekanntmachungZeile) -> None:

@@ -428,6 +428,72 @@ def auftragnehmer_eforms_organisationen(text: str) -> list[Auftragnehmer]:
     return auftragnehmer_liste(aus)
 
 
+# Zeilengebundene Vordrucke kommunaler PDFs (iKISS, Nachladen 25.12.2026, Prüfung der Sperren-Sitzung 28.12.2026: 78 Vergaben mit
+# Unternehmen im Text, aber ohne Auftragnehmer). Der flache Textleser verliert hier den Zeilenbezug:
+#   Amt Lütjenburg:   „Verfahrensart: Auftragserteilung an:; Bauleistung (VOB): Zimmerei Steen GmbH“ / „Bauleistung (VOB): Karkdoor 1, 24321 …“
+#                     (aufgehoben: „…: Das Verfahren wurde aufgrund § 17 … aufgehoben.“ – kein Name)
+#   Amt Stralendorf:  „Ausführendes Unternehmen: TSS … GmbH“, „Auftragsvergabe: Räber Elektrotechnik GmbH & Co.KG,“ / „Eugen-Langen-Straße 8,
+#                     19061 Schwerin“, „Bauausführung: Hoorter Brunnenbau GmbH“ / „19230 Hoort“, und die Beschriftung um den Namen herum:
+#                     „Bezeichnung des Hagenower Putz GmbH“ / „Wirtschaftsteilnehmers“ / „PLZ 19230“ / „Ort Hagenow“
+#   Gemeinde Giesen:  „Name und Anschrift des Kuhn & Witte GmbH & Co.KG“ / „Auftragnehmers: Lüneburger Straße 9“ / „21244 Buchholz …“
+#   Stadt Haan:       „Name des beauftragten Unternehmens; soweit es sich um eine natürliche Person handelt, ist deren Name anonymisiert; Die
+#                     Gartenstadt Haan, … 42781 Haan: Raddatronik Schaltanlagen Hansestraße 87d 59425 Unna“ (Auftraggeber, dann der Wert)
+#   Stadt Wittenburg: „Beauftragtes Unternehmen:  Kleinfeldt GmbH Limburg-Eschhofen“ (flach lief der folgende Absatz in den Namen)
+# Nur wenn der flache Leser nichts findet.
+_VZ_FOLGE = r"(?P<folge>(?:(?:[ \t]*\n){1,2}[^\n]{0,120}(?:\n[^\n]{0,120})?)?)"
+# (Muster, eindeutig): bei „Auftragsvergabe:“ und „Bauausführung:“ kann auch die Vergabeart folgen („Auftragsvergabe: Freihändige
+# Vergabe“), dort zählt der Name nur mit Rechtsform oder Postleitzahl in der Folgezeile
+_VZ_MUSTER = (
+    (re.compile(r"Auftragserteilung an:;?[ \t]*[^:\n]{0,40}:[ \t]*(?P<name>[^\n]{3,150})\n(?:[^:\n]{0,40}:[ \t]*)?(?P<folge>[^\n]{0,150})"), True),
+    (re.compile(r"(?m)^[ \t]*(?:(?:Ausführende[sn]?|Beauftragte[sn]?)\s+Unternehmen|Bauausführung(?:/Unternehmen)?)[ \t]*:[ \t]*(?P<name>\S[^\n]{2,200})"
+                + _VZ_FOLGE), True),
+    (re.compile(r"(?m)^[ \t]*Auftragsvergabe[ \t]*:[ \t]*(?P<name>\S[^\n]{2,150})" + _VZ_FOLGE), False),
+    (re.compile(r"Bezeichnung des[ \t]+(?P<name>[^\n]{3,150})\n[ \t]*Wirtschaftsteilnehmers[ \t]*\n(?P<folge>(?:[^\n]*\n?){0,4})"), True),
+    (re.compile(r"Name und Anschrift des[ \t]+(?P<name>[^\n]{3,150})\n[ \t]*Auftragnehmers[ \t]*:(?P<folge>(?:[^\n]*\n?){0,4})"), True),
+)
+_VZ_HAAN = re.compile(r"Name des beauftragten Unternehmens;\s*soweit es sich um eine natürliche Person handelt,\s*ist deren Name anonymisiert;"
+                      r"[^:]{0,300}?\b\d{5}\s+[A-ZÄÖÜ][^:\n]{1,40}:\s*(?P<rest>[^\n]{3,250})")
+_VZ_KEIN = re.compile(r"(?i)aufgehoben|verfahren wurde|keine[rn]?\s+(?:zuschlag|vergabe)|entfällt|siehe\s|^\s*(?:vom|bis|am)\s|^\s*\d|^\s*Lose?\s+[IVX]+\s*$")
+# Platzhalter-Rahmen im Formular („XXXEnergieservice Sandmann GmbHXXX“, Bestandsvergleich 28.12.2026)
+_VZ_RAHMEN = re.compile(r"^X{3,}(.+?)X{3,}$")
+
+
+def auftragnehmer_vordruck_zeilen(text: str) -> list[Auftragnehmer]:
+    """Unternehmen aus den zeilengebundenen Vordrucken (siehe oben): Name aus der Zeile, PLZ und Ort aus den Folgezeilen."""
+    aus: list[Auftragnehmer] = []
+    gesehen: set = set()
+    for muster, eindeutig in _VZ_MUSTER:
+        for m in muster.finditer(text):
+            name = m.group("name").strip(" ,;:–-")
+            name = _VZ_RAHMEN.sub(r"\1", name).strip()
+            if _VZ_KEIN.search(name):
+                continue
+            name = re.sub(r"\s{2,}", " ", name)
+            folge = re.sub(r"\s+", " ", m.group("folge") or "")
+            # „Ausführende Unternehmen: Los 1: Hoorter Brunnenbau GmbH Los 2: Seemann Tiefbau GmbH“ (Stralendorf): je Los ein Eintrag
+            if (teile := an_lose_teilen(name)) is not None:
+                for teil, los in teile:
+                    if (a := _an_eintrag(teil, los, gesehen)) is not None:
+                        aus.append(a)
+                continue
+            # Ort ohne PLZ hinter der Rechtsform („Kleinfeldt GmbH Limburg-Eschhofen“) bzw. hinter dem Komma
+            name, ort_hinten = _an_name_ort(name)
+            if (a := _an_eintrag(name, None, gesehen)) is None:
+                continue
+            # „21244 Buchholz …“, „37170: Uslar“ (Giesen), „PLZ 19057 Ort Schwerin“ (Stralendorf; dort einmal „Ort DE“: kein Ort)
+            folge = re.sub(r"\b(\d{5}):\s+(?=[A-ZÄÖÜ])", r"\1 ", folge)
+            po = next((p for p in _AN_PLZ_ORT.finditer(folge) if re.search(r"[a-zäöüß]", p.group(2)) and p.group(2) not in _KEIN_ORT), None)
+            plz = po.group(1) if po else (pm.group(1) if (pm := re.search(r"PLZ\s+(\d{5})\b", folge)) else None)
+            if not eindeutig and not plz and not _RECHTSFORM.search(a.name):
+                continue
+            ort = po.group(2) if po else (om.group(1).strip() if (om := re.search(r"Ort\s+([A-ZÄÖÜ][a-zäöüß][^\n]{0,40}?)(?:\s+Land\b|$)", folge)) else ort_hinten)
+            aus.append(Auftragnehmer(name=a.name, plz=plz, ort=ort or a.ort, land="DE" if plz else None))
+    for m in _VZ_HAAN.finditer(text):
+        if (a := _an_eintrag(m.group("rest"), None, gesehen)) is not None:
+            aus.append(a)
+    return auftragnehmer_liste(aus)
+
+
 def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
     """Beauftragte Unternehmen aus beschrifteten Angaben (Formulare nach § 20 VOB/A bzw. § 30 UVgO, Kommunal- und Länderseiten,
     Ratssysteme); mehrere, wenn die Quelle mehrere nennt (1., 2. Auftragnehmer). Name bis zur Anschrift, PLZ und Ort dahinter."""
@@ -465,7 +531,19 @@ def auftragnehmer_aus_text(text: str) -> list[Auftragnehmer]:
                 aus.append(a)
         if len(aus) >= 20:
             break
-    return auftragnehmer_liste(aus)
+    flach_liste = auftragnehmer_liste(aus)
+    zeilen = auftragnehmer_vordruck_zeilen(text) if not flach_liste or "\n" in text else []
+    if not flach_liste:
+        return zeilen
+    # flach lief der folgende Absatz in den Namen („Kleinfeldt GmbH Limburg-Eschhofen Die Beschaffung von …“, Wittenburg): die Zeile gilt
+    # – nur wenn der Überhang ein Satz ist (mindestens vier Wörter, keine Rechtsform), nicht „… GmbH“ + „& Co. KG“ (Ratssysteme)
+    def _satz_ueberhang(f, z) -> bool:
+        rest = f.name[len(z.name) + 1:] if f.name.startswith(z.name + " ") else ""
+        return len(rest.split()) >= 4 and not _RECHTSFORM.search(rest)
+
+    if zeilen and all(any(_satz_ueberhang(f, z) for z in zeilen) for f in flach_liste):
+        return zeilen
+    return flach_liste
 
 
 # Mehrere Unternehmen mit Losen in einem Feld (Probelauf Nachzug 11.12.2026): hinter dem Namen („ASS Einrichtungssysteme GmbH – Los 1 &

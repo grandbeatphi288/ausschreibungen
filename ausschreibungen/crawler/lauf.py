@@ -38,6 +38,8 @@ from ausschreibungen.crawler.status import Status
 from ausschreibungen.messung import Lastmesser
 from ausschreibungen.model.eforms import felder_kurz, geaenderte_bekanntmachung, inhalts_hash
 
+AUFGEBEN_NACH = 4  # Läufe mit demselben Inhaltsfehler, danach „aufgegeben“ (28.12.2026)
+
 
 @dataclass
 class Ergebnis:
@@ -50,6 +52,7 @@ class Ergebnis:
     auftraege: int = 0
     begleitdateien: int = 0  # Bekanntmachungs-PDFs und Verfahrensangaben (zählen auch in verarbeitet und neu)
     entfallen: int = 0  # gelistet, Detailseite aber gelöscht (kein Fehler)
+    aufgegeben: int = 0  # nach ``AUFGEBEN_NACH`` Läufen mit Inhaltsfehler nicht mehr versucht (28.12.2026; kein Fehler)
     quellenmaengel: int = 0  # Rohdatei ohne Pflichtangabe schon in der Quelle (``quellenmangel``, 16.12.2026; kein Fehler)
     fundstellen_gesehen: int | None = None  # nur Spiegel: gelistet, aber schon bei einer anderen Plattform geladen
     fundstellen_neu: int | None = None  # davon erstmals vermerkt
@@ -83,7 +86,8 @@ def lauf_ausfuehren(
     hält ein großer Rückstand einer Plattform (Erstimport, Ausfall) die Übergabe der anderen nicht auf."""
     lauf_id = status.lauf_beginnen("crawl", adapter.kennung, modus)
     ergebnis = Ergebnis(lauf_id=lauf_id)
-    fertig = status.fertige_schluessel(adapter.kennung) | status.schluessel_mit_status(adapter.kennung, "entfallen")
+    fertig = (status.fertige_schluessel(adapter.kennung) | status.schluessel_mit_status(adapter.kennung, "entfallen")
+              | status.schluessel_mit_status(adapter.kennung, "aufgegeben"))
     messer = Lastmesser().__enter__()  # CPU/RAM des Laufs (Phase 12, Messwerte)
     beginn = uhr()
     if hasattr(adapter, "frist_erreicht"):  # Listen-Adapter: Blättern endet nach der Seite, an der das Budget abläuft
@@ -123,8 +127,18 @@ def lauf_ausfuehren(
                 melden(f"Tagesbudget erreicht, Rest im nächsten Lauf: {hinweis}")
                 break
             except Exception as fehler:  # Abruf-, Robots- oder Bot-Sperren-Fehler: Auftrag bleibt offen
+                # 28.12.2026 (had 5-4911: seit 23.12. jede Nacht „keine Bekanntmachung in der Antwort“; als einziger Auftrag galt der
+                # ganze Lauf als Fehler): scheitert ein Auftrag am Inhalt (kein Abruf-, Sperr- oder robots-Fehler) in
+                # ``AUFGEBEN_NACH`` Läufen, wird er aufgegeben und nicht mehr versucht. Abruffehler bleiben offen wie bisher.
+                frueher = status.fortschritt(adapter.kennung, auftrag.schluessel)
+                versuche = (frueher.anzahl or 0) + 1 if frueher is not None and frueher.status == "fehler" else 1
+                if not isinstance(fehler, (AbrufFehler, BotSperre, RobotsVerbot)) and versuche >= AUFGEBEN_NACH:
+                    ergebnis.aufgegeben += 1
+                    status.fortschritt_setzen(adapter.kennung, auftrag.schluessel, "aufgegeben", versuche)
+                    melden(f"  aufgegeben nach {versuche} Läufen: {fehler}")
+                    continue
                 ergebnis.fehler += 1
-                status.fortschritt_setzen(adapter.kennung, auftrag.schluessel, "fehler", 0)
+                status.fortschritt_setzen(adapter.kennung, auftrag.schluessel, "fehler", versuche)
                 melden(f"  Fehler: {fehler}")
                 continue
             vollstaendig = True
@@ -183,7 +197,7 @@ def lauf_ausfuehren(
             ergebnis.neu,
             ergebnis.geaendert,
             ergebnis.fehler,
-            details={"unveraendert": ergebnis.unveraendert, "auftraege": ergebnis.auftraege, "begleitdateien": ergebnis.begleitdateien, "entfallen": ergebnis.entfallen, "limit": limit, "seit": seit.isoformat() if seit else None,
+            details={"unveraendert": ergebnis.unveraendert, "auftraege": ergebnis.auftraege, "begleitdateien": ergebnis.begleitdateien, "entfallen": ergebnis.entfallen, "aufgegeben": ergebnis.aufgegeben, "limit": limit, "seit": seit.isoformat() if seit else None,
                      "zeitbudget_s": zeitbudget_s, "last": messer.ergebnis(),
                      **({"quellenmaengel": ergebnis.quellenmaengel} if ergebnis.quellenmaengel else {}),
                      **({"listenfehler": ergebnis.listenfehler} if ergebnis.listenfehler else {}),

@@ -132,8 +132,21 @@ class Fund:
     ersatz: dict[str, str] = field(default_factory=dict)
 
 
+# 28.12.2026 (Nachtlauf 25.-27.12., je 2–3 Fehler „Hostname mismatch“ bzw. ConnectError): das Zertifikat von vergabe.rlp.de gilt seit
+# dem 10.12. nur noch für www.vergabe.rlp.de. Links ohne „www.“ (Datenservice, service.bund) gehen auf den Host mit gültigem
+# Zertifikat; die Zertifikatsprüfung bleibt an.
+HOST_ERSATZ = {"vergabe.rlp.de": "www.vergabe.rlp.de"}
+
+
+def host_ersetzen(url: str) -> str:
+    teile = urlsplit(url)
+    if (neu := HOST_ERSATZ.get(teile.netloc.lower())) is not None:
+        return teile._replace(netloc=neu).geturl()
+    return url
+
+
 def _seite(abrufer: Abrufer, url: str) -> httpx.Response:
-    antwort = abrufer.get(url)
+    antwort = abrufer.get(host_ersetzen(url))
     if antwort.status_code in (401, 403, 418):
         raise BotSperre(f"HTTP {antwort.status_code} für {urlsplit(str(antwort.url)).netloc}")
     if antwort.status_code not in (200, 404, 410):
